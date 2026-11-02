@@ -12,7 +12,7 @@ export const onlineAppointmentsTable = pgTable("online_appointments", {
   // Array of { name, objectPath, contentType, size }
   documents: json("documents").$type<DocumentFile[]>().notNull().default([]),
   meetingLink: text("meeting_link"),
-  // pending | confirmed | completed | cancelled
+  // pending | confirmed | completed | cancelled | reschedule_proposed
   status: varchar("status", { length: 30 }).notNull().default("pending"),
   // Join meeting control — admin enables when doctor is ready
   joinEnabled: boolean("join_enabled").notNull().default(false),
@@ -23,6 +23,9 @@ export const onlineAppointmentsTable = pgTable("online_appointments", {
   livekitRoomName: varchar("livekit_room_name", { length: 255 }),
   // Pre-generated guest token for caregiver sharing
   guestToken: text("guest_token"),
+  // Reschedule flow
+  rescheduleDates: text("reschedule_dates"),
+  rescheduleChosen: varchar("reschedule_chosen", { length: 10 }),
   deleteColumn: integer("delete_column").notNull().default(0),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });

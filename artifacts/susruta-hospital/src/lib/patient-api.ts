@@ -75,8 +75,8 @@ export const patientApi = {
   confirmFollowup: (id: number) =>
     req(`/appointments/${id}/confirm-followup`, { method: "PATCH" }),
 
-  chooseReschedule: (id: number, chosenDate: string) =>
-    req(`/appointments/${id}/choose-reschedule`, { method: "PATCH", body: JSON.stringify({ chosenDate }) }),
+  chooseReschedule: (id: number, chosenDate: string, chosenTime?: string, slotId?: number, type?: string) =>
+    req(`/appointments/${id}/choose-reschedule`, { method: "PATCH", body: JSON.stringify({ chosenDate, chosenTime, slotId, type }) }),
 
   updateName: (name: string) =>
     req("/profile/name", { method: "PATCH", body: JSON.stringify({ name }) }),

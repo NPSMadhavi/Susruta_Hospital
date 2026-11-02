@@ -7,6 +7,7 @@ import QRCode from "qrcode";
 import { isOfflineSessionExceeded, getDefaultOfflineSession } from "@/lib/ist";
 import { COUNTRIES, validatePatientPhone, detectCountryFromPhone } from "@workspace/patient-contact";
 import logoImg from "@assets/logo_1773840200056.png";
+import { formatToken } from "@/lib/token-utils";
 
 const API = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/api`;
 
@@ -374,7 +375,7 @@ export default function AdminOfflineRegister() {
 
     setIsSubmitting(true);
     const currentBooked = selectedSessionId === "morning" ? slotStatus.morning.booked : slotStatus.evening.booked;
-    const tokenComputed = `T${String(currentBooked + 1).padStart(3, "0")}`;
+    const tokenComputed = String(currentBooked + 1).padStart(3, "0");
 
     try {
       const phoneWithCountry = phoneValidation.e164;
@@ -417,7 +418,7 @@ export default function AdminOfflineRegister() {
 
       setBookingResult({
         id: data.id || Date.now(),
-        token: data.token || tokenComputed,
+        token: formatToken(data.token) || tokenComputed,
         patientId: data.patientId || selectedPatient?.id,
         patientCode: data.patientCode || selectedPatient?.patientCode || "",
         patientName: patientName.trim(),
@@ -1120,7 +1121,7 @@ export default function AdminOfflineRegister() {
                   Token
                 </p>
                 <h2 className="text-6xl sm:text-7xl font-extrabold text-[#D95B2F] tracking-tight mb-8">
-                  {bookingResult.token}
+                  {formatToken(bookingResult.token)}
                 </h2>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 text-left">
@@ -1278,7 +1279,7 @@ export default function AdminOfflineRegister() {
                       Token Number
                     </p>
                     <h1 className="text-4xl font-extrabold text-[#D95B2F] tracking-tight mt-1 mb-1 text-center">
-                      {bookingResult.token}
+                      {formatToken(bookingResult.token)}
                     </h1>
 
                     <div className="border-t border-dashed border-[#CBD5E1] my-4" />
@@ -1375,7 +1376,7 @@ export default function AdminOfflineRegister() {
                       {qrCodeUrl ? (
                         <img
                           src={qrCodeUrl}
-                          alt={`Token ${bookingResult.token} QR Code`}
+                          alt={`Token ${formatToken(bookingResult.token)} QR Code`}
                           className="w-32 h-32 mx-auto rounded-lg"
                         />
                       ) : (
@@ -1385,7 +1386,7 @@ export default function AdminOfflineRegister() {
                       )}
 
                       <p className="font-bold text-xs text-[#1E293B] tracking-wider uppercase mt-2 text-center">
-                        TOKEN: {bookingResult.token}
+                        TOKEN: {formatToken(bookingResult.token)}
                       </p>
                       <p className="text-[11px] font-semibold text-[#D95B2F] mt-1.5 max-w-[260px] mx-auto leading-tight text-center">
                         Scan this QR code to upload medical documents for your offline consultation.
@@ -1432,6 +1433,11 @@ export default function AdminOfflineRegister() {
               margin: 8mm auto;
             }
             @media print {
+              .grecaptcha-badge {
+                visibility: hidden !important;
+                opacity: 0 !important;
+                display: none !important;
+              }
               html, body {
                 margin: 0 !important;
                 padding: 0 !important;

@@ -117,10 +117,10 @@ function CalendarGrid({ month, openMonths, availability, selectedDate, onSelect 
           <button key={dateStr} disabled={isDisabled} onClick={() => onSelect(dateStr)}
             className={[
               "w-full aspect-square rounded-xl text-xs sm:text-sm font-medium transition-all flex items-center justify-center",
-              isSelected ? "bg-[#1a3d2b] text-white shadow-md font-bold sm:scale-105"
+              isSelected ? "bg-[#D95B2F] text-white shadow-md font-bold sm:scale-105"
                 : isDisabled ? "text-gray-300 cursor-not-allowed"
-                : isToday ? "bg-[#1a3d2b]/10 text-[#1a3d2b] font-bold ring-1 ring-[#1a3d2b]/30 hover:bg-[#1a3d2b]/20"
-                : "hover:bg-[#1a3d2b]/10 text-gray-800",
+                : isToday ? "bg-[#D95B2F]/10 text-[#D95B2F] font-bold ring-1 ring-[#D95B2F]/30 hover:bg-[#D95B2F]/20"
+                : "hover:bg-[#D95B2F]/10 text-gray-800",
             ].join(" ")}
           >
             {day}
@@ -230,7 +230,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
     }
     const months: string[] = [];
     const [currYear, currMon] = currentMonthStr.split("-").map(Number);
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 122; i++) {
       const d = new Date(currYear, currMon - 1 + i, 1);
       const mStr = format(d, "yyyy-MM");
       const isOpen = rawMap.has(mStr) ? rawMap.get(mStr)! : true;
@@ -485,14 +485,16 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
         animate={{ scale: 1, opacity: 1, y: 0 }}
         exit={{ scale: 0.95, opacity: 0, y: 15 }}
         transition={{ type: "spring", stiffness: 350, damping: 30 }}
-        className="bg-white w-full max-w-[420px] sm:max-w-2xl md:max-w-3xl rounded-3xl shadow-2xl overflow-hidden flex flex-col my-auto overscroll-contain select-text sm:h-[88vh] md:h-[90vh]"
+        className={`bg-white w-full max-w-[420px] sm:max-w-2xl md:max-w-3xl rounded-3xl shadow-2xl overflow-hidden flex flex-col my-auto overscroll-contain select-text ${
+                    wizType === null ? "h-auto" : "sm:h-[88vh] md:h-[90vh]"
+                  }`}
         style={{ maxHeight: "90vh", touchAction: "auto" }}
       >
         {/* Modal header */}
         <div className="bg-[#D95B2F] px-5 py-3.5 sm:px-7 sm:py-5 flex items-center gap-3 sm:gap-4 shrink-0">
           <div className="flex-1">
             <p className="text-white/80 text-[11px] sm:text-xs font-semibold tracking-wide">
-              {wizType === null ? "Appointment" : wizType === "offline" ? "Offline Consultation" : "Online Consultation"}
+              {wizType === null ? "" : wizType === "offline" ? "Offline Consultation" : "Online Consultation"}
             </p>
             <p className="text-white font-extrabold text-base sm:text-lg md:text-xl leading-tight">
               {isDone ? "Booking Confirmed!" : "Book Appointment"}
@@ -524,7 +526,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                     onClick={() => handleTypeSelect("offline")}
                     className="w-full bg-white border sm:border-2 border-gray-200 hover:border-[#1a3d2b] hover:bg-[#1a3d2b]/5 rounded-2xl p-3 sm:p-5 md:p-6 text-left transition-all group cursor-pointer shadow-xs sm:shadow-none"
                   >
-                    <div className="flex items-start gap-3 sm:gap-5">
+                    <div className="flex items-center gap-3 sm:gap-5">
                       <div className="w-10 h-10 sm:w-14 sm:h-14 md:w-16 md:h-16 rounded-xl sm:rounded-2xl bg-green-50 sm:bg-green-100 flex items-center justify-center shrink-0 group-hover:bg-green-100 sm:group-hover:bg-green-200 transition-colors">
                         <MapPin size={20} className="text-green-600 sm:hidden" />
                         <MapPin size={28} className="text-[#1a3d2b] hidden sm:block" />
@@ -532,11 +534,9 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                       <div className="min-w-0 flex-1">
                         <p className="font-bold text-gray-900 text-sm sm:text-base md:text-lg leading-tight group-hover:text-[#1a3d2b] transition-colors">Offline Consultation</p>
                         <p className="text-gray-500 text-xs sm:text-sm mt-1 sm:mt-1.5 leading-snug sm:leading-relaxed">
-                          Visit the clinic in Tirupati. Book a offline slot and get Ayurvedic treatment.
+                          Visit the clinic in Tirupati. Book a offline slot and get treatment.
                         </p>
-                        <p className="text-[11px] sm:text-xs text-green-700 font-semibold mt-1.5 sm:mt-2 flex items-center gap-1.5">
-                          <span>📍</span> 119, Ramulavari North Mada Street
-                        </p>
+                      
                       </div>
                     </div>
                   </button>
@@ -547,18 +547,15 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                       onClick={() => handleTypeSelect("online")}
                       className="w-full bg-white border sm:border-2 border-gray-200 hover:border-[#D95B2F] hover:bg-red-50/50 rounded-2xl p-3 sm:p-5 md:p-6 text-left transition-all group cursor-pointer shadow-xs sm:shadow-none"
                     >
-                      <div className="flex items-start gap-3 sm:gap-5">
+                      <div className="flex items-center gap-3 sm:gap-5">
                         <div className="w-10 h-10 sm:w-14 sm:h-14 md:w-16 md:h-16 rounded-xl sm:rounded-2xl bg-red-50 sm:bg-red-100 flex items-center justify-center shrink-0 group-hover:bg-red-100 sm:group-hover:bg-red-200 transition-colors">
-                          <Video size={20} className="text-[#D95B2F] sm:hidden" />
+                          {/* <Video size={20} className="text-[#D95B2F] sm:hidden" /> */}
                           <Video size={28} className="text-[#D95B2F] hidden sm:block" />
                         </div>
                         <div className="min-w-0 flex-1">
                           <p className="font-bold text-gray-900 text-sm sm:text-base md:text-lg leading-tight group-hover:text-[#D95B2F] transition-colors">Online Consultation</p>
                           <p className="text-gray-500 text-xs sm:text-sm mt-1 sm:mt-1.5 leading-snug sm:leading-relaxed">
                             Video call with Dr. Murali Krishna from the comfort of your home. Sunday slots only.
-                          </p>
-                          <p className="text-[11px] sm:text-xs text-gray-600 font-semibold mt-1.5 sm:mt-2 flex items-center gap-1.5">
-                            <span>👥</span> Requires uploading medical reports
                           </p>
                         </div>
                       </div>
@@ -577,7 +574,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
               <motion.div key="offline-date" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
                 <StepBar steps={["Choose Date", "Choose Time", "Confirm"]} current={0} />
                 <p className="text-base sm:text-lg font-bold text-gray-900 mb-2 sm:mb-2.5 flex items-center gap-2">
-                  <Calendar size={18} className="text-[#D95B2F]" /> Pick a Date
+                  <Calendar size={18} className="text-[#D95B2F]" /> Choose a Date
                 </p>
 
                 {openMonths.length === 0 ? (

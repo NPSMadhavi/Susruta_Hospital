@@ -182,9 +182,9 @@ export function MedicalDocumentUploader({
                   {/* Modal Header (Susruta Hospital Orange Theme) */}
                   <div className="bg-[#D95B2F] px-5 py-4 sm:px-6 sm:py-5 flex items-center justify-between gap-3 shrink-0">
                     <div className="flex-1 min-w-0">
-                      <p className="text-white/90 sm:text-white/80 text-[11px] sm:text-xs font-normal sm:font-medium tracking-wide sm:tracking-wider">
+                      {/* <p className="text-white/90 sm:text-white/80 text-[11px] sm:text-xs font-normal sm:font-medium tracking-wide sm:tracking-wider">
                         Upload or capture your medical documents
-                      </p>
+                      </p> */}
                       <h2 className="text-white font-bold text-lg sm:text-xl md:text-2xl leading-tight mt-0.5 sm:mt-0">
                         Medical Documents
                       </h2>
@@ -218,7 +218,7 @@ export function MedicalDocumentUploader({
                           Take Photo
                         </p>
                         <p className="hidden sm:block text-lg sm:text-xl font-bold text-gray-900 group-hover:text-[#D95B2F] transition-colors mb-1">
-                          📷 Take Photo
+                          Take Photo
                         </p>
                         <p className="sm:hidden text-[10px] text-gray-500 mt-1 leading-tight max-w-[120px]">
                           Capture a medical document
@@ -243,7 +243,7 @@ export function MedicalDocumentUploader({
                           Upload Document
                         </p>
                         <p className="hidden sm:block text-lg sm:text-xl font-bold text-gray-900 transition-colors mb-1">
-                          📄 Upload Document
+                          Upload
                         </p>
                         <p className="sm:hidden text-[10px] text-gray-500 mt-1 leading-tight max-w-[120px]">
                           Choose a document from your device

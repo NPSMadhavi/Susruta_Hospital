@@ -40,6 +40,9 @@ export function broadcastAppointmentUpdated(payload: {
   patientName?: string;
   patientCode?: string | null;
   roomName?: string;
+  rescheduleDates?: string | null;
+  rescheduleChosen?: string | null;
+  slot?: any;
 }) {
   broadcast("appointment_updated", payload);
 }

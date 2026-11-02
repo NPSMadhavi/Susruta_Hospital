@@ -1019,7 +1019,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                       className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-bold text-[#D95B2F] bg-[#FFF2EC] border border-[#FCD9C8] hover:bg-[#FEE5D8] transition-colors shrink-0 active:scale-95 cursor-pointer font-sans"
                     >
                       <Pencil size={12} />
-                      Change Email
+                      Edit
                     </button>
                   </div>
 
@@ -1058,7 +1058,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                       className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-bold text-[#D95B2F] bg-[#FFF2EC] border border-[#FCD9C8] hover:bg-[#FEE5D8] transition-colors shrink-0 active:scale-95 cursor-pointer font-sans"
                     >
                       <Pencil size={12} />
-                      Change Phone
+                      Edit
                     </button>
                   </div>
 
@@ -1255,9 +1255,9 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                   setExportError("");
                   setShowDeleteModal(true);
                 }}
-                className="px-6 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition-all shadow-sm active:scale-95 shrink-0 font-sans cursor-pointer self-start sm:self-auto"
+                className="px-6 py-2.5 rounded-xl border border-[#D95B2F] hover:bg-[#D95B2F]/10 text-[#D95B2F] text-xs font-bold transition-all shadow-sm active:scale-95 shrink-0 font-sans cursor-pointer self-start sm:self-auto"
               >
-                Delete Account
+                Delete
               </button>
             </div>
           )}
@@ -1273,7 +1273,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                 <User size={20} />
               </div>
               <div>
-                <DialogTitle className="text-lg font-bold text-gray-900">Edit Full Name</DialogTitle>
+                <DialogTitle className="text-lg font-bold text-gray-900"style={{ fontFamily: "'DM Sans'"}}>Edit Full Name</DialogTitle>
                 <DialogDescription className="text-xs text-gray-500">Update your official full name.</DialogDescription>
               </div>
             </div>
@@ -1310,7 +1310,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                 className="px-5 py-2.5 rounded-xl bg-[#D95B2F] hover:bg-[#C84F27] text-xs font-bold text-white transition-colors flex items-center gap-1.5 shadow-sm active:scale-95 disabled:opacity-50"
               >
                 {savingName ? <Loader2 size={13} className="animate-spin" /> : null}
-                Save Changes
+                Save
               </button>
             </div>
           </div>
@@ -1326,7 +1326,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                 <Calendar size={20} />
               </div>
               <div>
-                <DialogTitle className="text-lg font-bold text-gray-900">Edit Age</DialogTitle>
+                <DialogTitle className="text-lg font-bold text-gray-900"style={{ fontFamily: "'DM Sans'"}}>Edit Age</DialogTitle>
                 <DialogDescription className="text-xs text-gray-500">Update your age in years.</DialogDescription>
               </div>
             </div>
@@ -1365,7 +1365,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                 className="px-5 py-2.5 rounded-xl bg-[#D95B2F] hover:bg-[#C84F27] text-xs font-bold text-white transition-colors flex items-center gap-1.5 shadow-sm active:scale-95 disabled:opacity-50"
               >
                 {savingAge ? <Loader2 size={13} className="animate-spin" /> : null}
-                Save Changes
+                Save
               </button>
             </div>
           </div>
@@ -1381,7 +1381,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                 <User size={20} />
               </div>
               <div>
-                <DialogTitle className="text-lg font-bold text-gray-900">Edit Gender</DialogTitle>
+                <DialogTitle className="text-lg font-bold text-gray-900"style={{ fontFamily: "'DM Sans'"}}>Edit Gender</DialogTitle>
                 <DialogDescription className="text-xs text-gray-500">Select your gender.</DialogDescription>
               </div>
             </div>
@@ -1420,7 +1420,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                 className="px-5 py-2.5 rounded-xl bg-[#D95B2F] hover:bg-[#C84F27] text-xs font-bold text-white transition-colors flex items-center gap-1.5 shadow-sm active:scale-95 disabled:opacity-50"
               >
                 {savingGender ? <Loader2 size={13} className="animate-spin" /> : null}
-                Save Changes
+                Save
               </button>
             </div>
           </div>
@@ -1436,7 +1436,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                 <MapPin size={20} />
               </div>
               <div>
-                <DialogTitle className="text-lg font-bold text-gray-900">Edit Address</DialogTitle>
+                <DialogTitle className="text-lg font-bold text-gray-900" style={{ fontFamily: "'DM Sans'"}}>Edit Address</DialogTitle>
                 <DialogDescription className="text-xs text-gray-500">Update your residential address.</DialogDescription>
               </div>
             </div>
@@ -1472,7 +1472,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                 className="px-5 py-2.5 rounded-xl bg-[#D95B2F] hover:bg-[#C84F27] text-xs font-bold text-white transition-colors flex items-center gap-1.5 shadow-sm active:scale-95 disabled:opacity-50"
               >
                 {savingAddress ? <Loader2 size={13} className="animate-spin" /> : null}
-                Save Changes
+                Save
               </button>
             </div>
           </div>

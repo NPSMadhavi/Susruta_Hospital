@@ -790,7 +790,7 @@ export default function AdminPatients() {
                            disabled={!!actionLoading[p.id]}
                            title={`Edit ${p.name}`}
                            aria-label={`Edit ${p.name}`}
-                           className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-primary bg-primary/5 hover:bg-primary/10 border border-primary/20 rounded-lg transition-colors disabled:opacity-50 shrink-0"
+                           className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-bold text-[#D95B2F] bg-[#FFF2EC] border border-[#FCD9C8] hover:bg-[#FEE5D8] transition-colors shrink-0 active:scale-95 cursor-pointer font-sans"
                          >
                            <Pencil size={12} />
                            <span>Edit</span>

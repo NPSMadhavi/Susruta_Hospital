@@ -17,6 +17,7 @@ import { dateSearchTerms, matchesPortalSearch } from "@/lib/portal-search";
 import { usePortalSectionBadges } from "@/hooks/use-portal-section-badges";
 import { playAppointmentChime } from "@/lib/sound";
 import { BookingWizard } from "./BookingWizard";
+import { patientApi } from "@/lib/patient-api";
 import { VideoCall, GuestLinkCard, CallDocumentUpload } from "@/components/VideoCall";
 import { useActiveCall } from "@/context/ActiveCallContext";
 import PatientProfile from "@/components/portal/PatientProfile";
@@ -41,11 +42,13 @@ type OnlineAppt = {
   liveKitRoomName: string | null; guestToken: string | null;
   documents: DocFile[];
   slot: { id: number; date: string; startTime: string; endTime: string };
+  rescheduleDates?: string | null; rescheduleChosen?: string | null;
   prescription: { photoObjectPath: string | null; notes: string | null; updatedAt: string } | null;
 };
 type PhysicalAppt = {
   id: number; date: string; timeSlot: string; status: string;
   reason?: string; followUpStatus?: string; patientName: string; patientPhone?: string;
+  rescheduleDates?: string | null; rescheduleChosen?: string | null;
   prescription?: { photoObjectPath: string | null; notes: string | null; updatedAt: string } | null;
   documents?: DocFile[];
 };
@@ -115,6 +118,7 @@ function hasAppointmentPrescription(rx: { photoObjectPath?: string | null; notes
   return !!cleanDoctorNotes(t) || t.includes("AYURVEDIC MEDICINAL FORMULATIONS:");
 }
 function isUpcoming(date: string, status: string) {
+  if (status === "reschedule_proposed") return true;
   const today = todayIST();
   return date >= today && !["cancelled", "completed"].includes(status);
 }
@@ -135,17 +139,43 @@ function playChime() {
   }, 1500);
 }
 
-const STATUS_CONFIG: Record<string, { label: string; cls: string; dot: string }> = {
-  pending:     { label: "Awaiting Approval", cls: "bg-amber-100 text-amber-700 border-amber-200",   dot: "bg-amber-400" },
-  confirmed:   { label: "Confirmed",         cls: "bg-blue-100 text-blue-700 border-blue-200",       dot: "bg-blue-500" },
-  completed:   { label: "Completed",         cls: "bg-emerald-100 text-emerald-700 border-emerald-200", dot: "bg-emerald-500" },
-  cancelled:   { label: "Cancelled",         cls: "bg-gray-100 text-gray-500 border-gray-200",       dot: "bg-gray-400" },
-  rescheduled: { label: "Rescheduled",       cls: "bg-purple-100 text-purple-700 border-purple-200", dot: "bg-purple-500" },
+const STATUS_CONFIG: Record<string, { label: string; cls: string; }> = {
+  pending:             { label: "Awaiting Approval",   cls: "bg-amber-100 text-amber-700 border-amber-200" },
+  confirmed:           { label: "Confirmed",           cls: "bg-blue-100 text-blue-700 border-blue-200" },
+  completed:           { label: "Completed",           cls: "bg-emerald-100 text-emerald-700 border-emerald-200" },
+  cancelled:           { label: "Cancelled",           cls: "bg-gray-100 text-gray-500 border-gray-200" },
+  rescheduled:         { label: "Rescheduled",         cls: "bg-purple-100 text-purple-700 border-purple-200" },
+  reschedule_proposed: { label: "Rescheduled",         cls: "bg-orange-100 text-orange-800 border-orange-200" },
+  reschedule_accepted: { label: "Reschedule Accepted", cls: "bg-purple-100 text-purple-700 border-purple-200" },
 };
 
 type AppointmentItem =
   | { type: "online"; date: string; data: OnlineAppt }
   | { type: "physical"; date: string; data: PhysicalAppt };
+
+function isRescheduleActionRequired(item: AppointmentItem): boolean {
+  return item.data.status === "reschedule_proposed";
+}
+
+function compareAppointmentDateTime(a: AppointmentItem, b: AppointmentItem): number {
+  const dateComp = b.date.localeCompare(a.date);
+  if (dateComp !== 0) return dateComp;
+  const timeA = a.type === "online" ? a.data.slot?.startTime || "" : a.data.timeSlot || "";
+  const timeB = b.type === "online" ? b.data.slot?.startTime || "" : b.data.timeSlot || "";
+  return String(timeB).localeCompare(String(timeA));
+}
+
+function sortUpcomingAppointments(items: AppointmentItem[]): AppointmentItem[] {
+  return [...items].sort((a, b) => {
+    const aNeedsAction = isRescheduleActionRequired(a);
+    const bNeedsAction = isRescheduleActionRequired(b);
+
+    if (aNeedsAction && !bNeedsAction) return -1;
+    if (!aNeedsAction && bNeedsAction) return 1;
+
+    return compareAppointmentDateTime(a, b);
+  });
+}
 
 function appointmentTime(item: AppointmentItem) {
   if (item.type === "physical") return item.data.timeSlot.replace(/\s*-\s*/g, " – ").replace(/\s*IST$/i, "") + " IST";
@@ -162,8 +192,130 @@ function AppointmentStatus({ status }: { status: string }) {
     status === "pending" ? "border-[#ffda75] bg-[#fffbeb] text-[#bd5900]" :
     status === "confirmed" ? "border-[#99ebc5] bg-[#ecfdf5] text-[#008568]" :
     status === "completed" ? "border-[#cccfcc] bg-[#e4e6e3] text-[#505650]" :
+    status === "reschedule_proposed" ? "border-orange-300 bg-orange-100 text-orange-800" :
+    status === "reschedule_accepted" ? "border-purple-300 bg-purple-100 text-purple-800" :
     STATUS_CONFIG[status]?.cls || "border-gray-200 bg-gray-100 text-gray-600"
-  )}><span className="size-1 rounded-full bg-current" />{status === "pending" ? "Pending" : STATUS_CONFIG[status]?.label || status}</span>;
+  )}>{status === "reschedule_proposed" ? "Rescheduled" : status === "pending" ? "Pending" : STATUS_CONFIG[status]?.label || status}</span>;
+}
+
+function parseRescheduleOptions(item: AppointmentItem): Array<{ date: string; time: string; slotId?: number }> {
+  try {
+    const raw = (item.data as any).rescheduleDates;
+    const defaultTime = item.type === "physical" ? item.data.timeSlot : appointmentTime(item);
+    if (raw) {
+      const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed.map((p: any) => ({
+          date: typeof p === "string" ? p : p.date,
+          time: typeof p === "object" && p.time ? p.time : defaultTime,
+          slotId: typeof p === "object" && p.slotId ? Number(p.slotId) : undefined,
+        }));
+      }
+    }
+  } catch {}
+  return [];
+}
+
+function RescheduleProposalChoiceCard({
+  item,
+  onChosen,
+}: {
+  item: AppointmentItem;
+  onChosen: () => void;
+}) {
+  const options = parseRescheduleOptions(item);
+  const [loadingChoice, setLoadingChoice] = useState<string | null>(null);
+  const [error, setError] = useState("");
+
+  async function handleSelect(date: string, time: string, slotId?: number) {
+    setError("");
+    setLoadingChoice(date);
+    try {
+      await patientApi.chooseReschedule(item.data.id, date, time, slotId, item.type);
+      onChosen();
+    } catch (err: any) {
+      setError(err?.message || "Failed to confirm schedule. Please try again.");
+      setLoadingChoice(null);
+    }
+  }
+
+  if (options.length === 0) {
+    return null;
+  }
+
+  return (
+    <div className="w-full rounded-2xl border-2 border-orange-300 bg-orange-50/80 p-4 sm:p-5 shadow-sm space-y-3.5 animate-in fade-in duration-200">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-orange-200/80 pb-3">
+        <div className="flex items-center gap-2">
+          <div className="w-7 h-7 rounded-full bg-orange-200 text-orange-800 flex items-center justify-center shrink-0">
+            <Calendar size={15} />
+          </div>
+          <div>
+            <h4 className="font-sans font-bold text-sm sm:text-base text-gray-900 leading-tight">
+              Rescheduled
+            </h4>
+            <p className="text-[11px] text-gray-600 font-sans mt-0.5">
+              {item.type === "online" ? "Online Consultation" : "Offline Consultation"}
+            </p>
+          </div>
+        </div>
+        <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-orange-100 text-orange-800 border border-orange-200">
+          Action Required
+        </span>
+      </div>
+
+      <p className="text-xs sm:text-sm text-gray-700 font-sans font-medium">
+        Please select one of the following schedules:
+      </p>
+
+      {error && (
+        <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
+          {error}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {options.slice(0, 2).map((opt, idx) => {
+          const isCurrentLoading = loadingChoice === opt.date;
+          return (
+            <div
+              key={idx}
+              className="bg-white border-2 border-orange-200 rounded-xl p-3.5 sm:p-4 flex flex-col justify-between gap-3 hover:border-orange-400 transition-all shadow-xs"
+            >
+              <div>
+                <span className="text-[11px] font-bold uppercase tracking-wider text-orange-700 block mb-1">
+                  Option {idx + 1}
+                </span>
+                <p className="font-bold text-sm sm:text-base text-gray-900 font-sans">
+                  {fmtDateShort(opt.date)}
+                </p>
+                <p className="text-xs text-gray-600 mt-1 flex items-center gap-1.5 font-medium">
+                  <Clock size={12} className="text-gray-500 shrink-0" />
+                  {opt.time}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                disabled={Boolean(loadingChoice)}
+                onClick={() => handleSelect(opt.date, opt.time, opt.slotId)}
+                className="w-full py-2 px-3 rounded-lg bg-[#D95B2F] hover:bg-[#c24f26] text-white text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 active:scale-98"
+              >
+                {isCurrentLoading ? (
+                  <>
+                    <Loader2 size={13} className="animate-spin shrink-0" />
+                    Confirming...
+                  </>
+                ) : (
+                  "Select Option " + (idx + 1)
+                )}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
 }
 
 const PORTAL_ACTION_BTN_CLASS =
@@ -710,7 +862,8 @@ function DonationPopup({
 
               <div className="bg-[#FFF9EE] border border-[#F6E1B7] rounded-2xl p-3 text-center">
                 <p className="text-xs sm:text-[13px] font-bold text-[#8A5300] leading-snug">
-                  📝 Important — In the UPI "Message / Note" field, please type:
+                  Important — In the UPI "Message / Note" field,<br></br>
+                   please type:
                 </p>
                 <p className="font-extrabold text-[#7A4500] text-lg sm:text-xl font-mono tracking-wider mt-1">
                   {patientCode || "A001"}
@@ -1276,7 +1429,9 @@ export default function PatientDashboard() {
     ...physicalAppts.map(a => ({ type: "physical" as const, date: a.date, data: a })),
   ].sort((a, b) => b.date.localeCompare(a.date));
 
-  const upcomingAppointments = allAppointments.filter(a => isUpcoming(a.date, a.data.status));
+  const upcomingAppointments = sortUpcomingAppointments(
+    allAppointments.filter(a => isUpcoming(a.date, a.data.status))
+  );
   const upcomingCount = upcomingAppointments.length;
   const pastAppts = allAppointments.filter(a => !isUpcoming(a.date, a.data.status));
   const allApptsForRx = [
@@ -1745,10 +1900,18 @@ export default function PatientDashboard() {
               </div>
 
               <div className="space-y-3">
-  {allAppointments.filter(a => isUpcoming(a.date, a.data.status)).length > 0 ? (
-    allAppointments
-      .filter(a => isUpcoming(a.date, a.data.status))
+  {upcomingAppointments.length > 0 ? (
+    upcomingAppointments
       .map((item, i) => {
+        if (item.data.status === "reschedule_proposed") {
+          return (
+            <RescheduleProposalChoiceCard
+              key={item.type + item.data.id}
+              item={item}
+              onChosen={() => loadData(true)}
+            />
+          );
+        }
         const isOnline = item.type === "online";
         const date = item.date;
         const status = item.data.status;
@@ -1805,10 +1968,12 @@ export default function PatientDashboard() {
                     "text-xs font-bold font-sans px-3 py-1 rounded-full border capitalize shrink-0",
                     status === "confirmed"
                       ? "bg-emerald-100 text-emerald-800 border-emerald-200"
+                      : status === "reschedule_proposed"
+                      ? "bg-orange-100 text-orange-800 border-orange-200"
                       : "bg-amber-100 text-amber-800 border-amber-200"
                   )}
                 >
-                  {status}
+                  {status === "reschedule_proposed" ? "Rescheduled" : status === "pending" ? "Pending" : STATUS_CONFIG[status]?.label || status}
                 </span>
               )}
             </div>
@@ -1956,12 +2121,20 @@ export default function PatientDashboard() {
                 {/* Mobile view: direct cards with NO extra nested padding */}
                 <div className="md:hidden space-y-3 flex-1">
                   {pagedUpcoming.items.map(item => (
-                    <AppointmentMobileCard
-                      key={item.type + item.data.id}
-                      item={item}
-                      onJoin={handleJoinCall}
-                      onViewPrescription={handleViewApptRx}
-                    />
+                    item.data.status === "reschedule_proposed" ? (
+                      <RescheduleProposalChoiceCard
+                        key={item.type + item.data.id}
+                        item={item}
+                        onChosen={() => loadData(true)}
+                      />
+                    ) : (
+                      <AppointmentMobileCard
+                        key={item.type + item.data.id}
+                        item={item}
+                        onJoin={handleJoinCall}
+                        onViewPrescription={handleViewApptRx}
+                      />
+                    )
                   ))}
                   {upcomingCount === 0 && (
                     <p className="rounded-[13px] border border-[#eee8e3] bg-white p-5 text-center text-sm text-gray-500">No upcoming appointments scheduled</p>
@@ -1971,35 +2144,43 @@ export default function PatientDashboard() {
                 {/* Desktop view: Unchanged row */}
                 <div className="hidden md:block space-y-3 flex-1">
                   {pagedUpcoming.items.map(item => (
-                    <div
-                      key={item.type + item.data.id}
-                      className="flex min-h-16 flex-wrap items-center gap-4 rounded-[13px] border border-[#ffb29b] bg-white py-[11px] pl-[18px] pr-[17px]"
-                    >
+                    item.data.status === "reschedule_proposed" ? (
+                      <RescheduleProposalChoiceCard
+                        key={item.type + item.data.id}
+                        item={item}
+                        onChosen={() => loadData(true)}
+                      />
+                    ) : (
                       <div
-                        className={cn(
-                          "flex size-10 shrink-0 items-center justify-center rounded-full",
-                          item.type === "online"
-                            ? "bg-blue-50 text-blue-500"
-                            : "bg-orange-50 text-[#D95B2F]"
-                        )}
+                        key={item.type + item.data.id}
+                        className="flex min-h-16 flex-wrap items-center gap-4 rounded-[13px] border border-[#ffb29b] bg-white py-[11px] pl-[18px] pr-[17px]"
                       >
-                        {item.type === "online" ? (
-                          <Video size={20} />
-                        ) : (
-                          <MapPin size={20} />
-                        )}
+                        <div
+                          className={cn(
+                            "flex size-10 shrink-0 items-center justify-center rounded-full",
+                            item.type === "online"
+                              ? "bg-blue-50 text-blue-500"
+                              : "bg-orange-50 text-[#D95B2F]"
+                          )}
+                        >
+                          {item.type === "online" ? (
+                            <Video size={20} />
+                          ) : (
+                            <MapPin size={20} />
+                          )}
+                        </div>
+                        <div className="flex flex-1 flex-wrap items-center gap-x-3 gap-y-1 sm:ml-[19px]">
+                          <p className="text-base font-bold text-black">{fmtDateShort(item.date)}</p>
+                          <p className="text-sm text-black">
+                            {appointmentTime(item)} · {item.type === "online" ? "Online Consultation" : "Offline Consultation"}
+                          </p>
+                        </div>
+                        <div className="ml-auto flex items-center gap-1.5">
+                          <AppointmentStatus status={item.data.status} />
+                          <AppointmentActions item={item} onJoin={handleJoinCall} onViewPrescription={handleViewApptRx} />
+                        </div>
                       </div>
-                      <div className="flex flex-1 flex-wrap items-center gap-x-3 gap-y-1 sm:ml-[19px]">
-                        <p className="text-base font-bold text-black">{fmtDateShort(item.date)}</p>
-                        <p className="text-sm text-black">
-                          {appointmentTime(item)} · {item.type === "online" ? "Online Consultation" : "Offline Consultation"}
-                        </p>
-                      </div>
-                      <div className="ml-auto flex items-center gap-1.5">
-                        <AppointmentStatus status={item.data.status} />
-                        <AppointmentActions item={item} onJoin={handleJoinCall} onViewPrescription={handleViewApptRx} />
-                      </div>
-                    </div>
+                    )
                   ))}
                   {upcomingCount === 0 && (
                     <p className="rounded-[13px] border border-[#eee8e3] p-5 text-sm text-gray-500 bg-white">No upcoming appointments scheduled</p>

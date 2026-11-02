@@ -14,6 +14,7 @@ import {
   Building2,
 } from "lucide-react";
 import logoImg from "@assets/logo_1773840200056.png";
+import { formatToken } from "@/lib/token-utils";
 
 const API_BASE = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/api`;
 
@@ -320,7 +321,7 @@ export default function OfflineUploadPage() {
                   </span>
                 </div>
                 <span className="text-[10px] sm:text-[11px] font-mono font-bold bg-slate-100 text-slate-700 px-2 sm:px-2.5 py-0.5 rounded-md border border-slate-200 shrink-0">
-                  Token: {tokenInfo.token}
+                  Token: {formatToken(tokenInfo.token)}
                 </span>
               </div>
 

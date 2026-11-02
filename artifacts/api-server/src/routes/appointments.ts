@@ -7,10 +7,12 @@ import { CreateAppointmentBody, UpdateAppointmentBody } from "@workspace/api-zod
 import { validatePatientPhone, detectCountryFromPhone } from "@workspace/patient-contact";
 import { requireAdmin } from "../lib/auth";
 import { verifyPatientSession } from "../lib/patient-auth";
-import { sendAppointmentAckEmail } from "../lib/email";
+import { sendAppointmentAckEmail, sendAppointmentRescheduleEmail } from "../lib/email";
 import { findOrRegisterPatient, findExistingPatientByPhoneOrEmail, registerNewPatientWithNextId } from "../lib/patient-id";
 import { notifyPatientAppointmentUpdated, getFrontendUrl } from "./patient";
+import { broadcastAppointmentUpdated } from "../lib/appointmentSse";
 import { verifyRecaptcha } from "../lib/recaptcha";
+import { formatToken, computeNextDailyToken } from "../lib/token-utils";
 
 const router = Router();
 
@@ -135,7 +137,7 @@ function serializeAppt(a: any, uploadToken?: string | null, uploadUrl?: string |
   if (a.notes && typeof a.notes === "string" && a.notes.startsWith("{")) {
     try {
       const parsed = JSON.parse(a.notes);
-      if (parsed.token) extra.token = parsed.token;
+      if (parsed.token) extra.token = formatToken(parsed.token);
       if (parsed.amount) extra.amount = parsed.amount;
       if (parsed.patientCode) extra.patientCode = parsed.patientCode;
       if (parsed.paymentThrough) extra.paymentThrough = parsed.paymentThrough;
@@ -169,11 +171,13 @@ function serializeAppt(a: any, uploadToken?: string | null, uploadUrl?: string |
     paymentStatus: a.paymentStatus,
     paymentMode: a.paymentMode ?? null,
     paymentThrough: extra.paymentThrough,
-    token: extra.token ?? null,
+    token: extra.token ? formatToken(extra.token) : null,
     patientCode: extra.patientCode,
     amount: extra.amount,
     followUpDate: a.followUpDate ?? null,
     followUpConfirmed: !!a.followUpConfirmed,
+    rescheduleDates: a.rescheduleDates ?? null,
+    rescheduleChosen: a.rescheduleChosen ?? null,
     createdAt: a.createdAt?.toISOString() ?? null,
     uploadToken: finalUploadToken,
     uploadUrl: finalUploadUrl,
@@ -424,27 +428,7 @@ async function getNextDailyToken(date: string): Promise<string> {
       )
     );
 
-  let maxSeq = 0;
-  for (const a of existingForDate) {
-    if (a.notes) {
-      try {
-        const parsed = JSON.parse(a.notes);
-        if (parsed.token) {
-          const m = parsed.token.match(/^T(\d+)/i);
-          if (m) {
-            const num = parseInt(m[1], 10);
-            if (num > maxSeq) maxSeq = num;
-          }
-        }
-      } catch {}
-    }
-  }
-
-  const nextSeq = maxSeq + 1;
-  if (nextSeq > 500) {
-    throw new Error("Daily token limit of 500 reached for this date.");
-  }
-  return `T${String(nextSeq).padStart(3, "0")}`;
+  return computeNextDailyToken(existingForDate);
 }
 
 // ── Admin: Offline Register Patient & Generate Token ─────────
@@ -725,7 +709,7 @@ router.post("/offline", requireAdmin, async (req, res) => {
     age: patient.age,
     gender: patient.gender,
     address: patient.address || "",
-    token,
+    token: formatToken(token),
     amount: amount ? Number(amount) : 200,
     paymentThrough: resolvedPaymentThrough,
     uploadToken,
@@ -965,7 +949,13 @@ router.get("/", requireAdmin, async (req, res) => {
   const { status, date, month } = req.query as Record<string, string>;
 
   const conditions = [eq(appointmentsTable.deleteColumn, 0)];
-  if (status) conditions.push(eq(appointmentsTable.status, status));
+  if (status && status !== "all") {
+    if (status === "rescheduled" || status === "reschedule_proposed") {
+      conditions.push(inArray(appointmentsTable.status, ["rescheduled", "reschedule_proposed", "reschedule_accepted"]));
+    } else {
+      conditions.push(eq(appointmentsTable.status, status));
+    }
+  }
   if (date) conditions.push(eq(appointmentsTable.date, date));
 
   const appts = await db
@@ -1285,10 +1275,10 @@ router.get([
     return;
   }
 
-  let tokenStr = "A-101";
+  let tokenStr = "001";
   try {
     const parsed = JSON.parse(appointment.notes || "{}");
-    if (parsed.token) tokenStr = parsed.token;
+    if (parsed.token) tokenStr = formatToken(parsed.token);
   } catch {}
 
   res.json({
@@ -1297,7 +1287,7 @@ router.get([
     patientCode: patient.patientCode || `ID #${patient.id}`,
     appointmentDate: appointment.date,
     timeSlot: appointment.timeSlot,
-    token: tokenStr,
+    token: formatToken(tokenStr),
     expiresAt: qrRecord.expiresAt,
   });
 });
@@ -1395,6 +1385,23 @@ router.patch("/:id", requireAdmin, async (req, res) => {
   }
   const updates: Record<string, unknown> = {};
   if (parsed.data.status !== undefined) updates.status = parsed.data.status;
+  if (parsed.data.status === "confirmed") {
+    const [existing] = await db.select().from(appointmentsTable).where(eq(appointmentsTable.id, id));
+    if (existing && existing.status === "reschedule_proposed" && existing.rescheduleDates) {
+      try {
+        const rawOptions = JSON.parse(existing.rescheduleDates);
+        const chosen = existing.rescheduleChosen;
+        const opt = rawOptions.find((o: any) => (typeof o === "string" ? o : o.date) === chosen) || rawOptions[0];
+        if (opt) {
+          const optDate = typeof opt === "string" ? opt : opt.date;
+          const optTime = typeof opt === "object" && opt.time ? opt.time : existing.timeSlot;
+          if (optDate) updates.date = optDate.slice(0, 10);
+          if (optTime) updates.timeSlot = optTime.slice(0, 20);
+          updates.rescheduleChosen = optDate.slice(0, 10);
+        }
+      } catch {}
+    }
+  }
   if (parsed.data.notes !== undefined) {
     const [existing] = await db.select().from(appointmentsTable).where(eq(appointmentsTable.id, id));
     if (existing && existing.notes && existing.notes.startsWith("{")) {
@@ -1459,8 +1466,10 @@ router.patch("/:id/pay", requireAdmin, async (req, res) => {
     try {
       token = await getNextDailyToken(appt.date);
     } catch {
-      token = `T${String(appt.id).padStart(3, "0")}`;
+      token = formatToken(appt.id);
     }
+  } else {
+    token = formatToken(token);
   }
 
   notesObj.token = token;
@@ -1492,42 +1501,216 @@ router.patch("/:id/pay", requireAdmin, async (req, res) => {
 // ── Admin: Propose Reschedule ─────────────────────────────────
 router.patch("/:id/reschedule", requireAdmin, async (req, res) => {
   const id = parseInt(req.params.id);
-  const { dates } = req.body;
-  if (!Array.isArray(dates) || dates.length === 0) {
-    res.status(400).json({ error: "invalid_dates" }); return;
+  const { dates, date: directDate, timeSlot: directTimeSlot, option1, option2 } = req.body;
+
+  // Parse options from option1/option2 or dates array
+  const formattedDates: Array<{ date: string; time: string }> = [];
+  if (option1 && typeof option1 === "object" && option1.date) {
+    formattedDates.push({
+      date: String(option1.date).trim().slice(0, 10),
+      time: String(option1.time || "").trim().slice(0, 20),
+    });
   }
-  const [updated] = await db.update(appointmentsTable)
-    .set({ rescheduleDates: JSON.stringify(dates), status: "reschedule_proposed" })
-    .where(and(eq(appointmentsTable.id, id), eq(appointmentsTable.deleteColumn, 0)))
-    .returning();
-  if (!updated) {
-    const [onlineUpdated] = await db.update(onlineAppointmentsTable)
-      .set({ status: "reschedule_proposed" })
-      .where(and(eq(onlineAppointmentsTable.id, id), eq(onlineAppointmentsTable.deleteColumn, 0)))
-      .returning();
-    if (!onlineUpdated) {
-      res.status(404).json({ error: "not_found" });
+  if (option2 && typeof option2 === "object" && option2.date) {
+    formattedDates.push({
+      date: String(option2.date).trim().slice(0, 10),
+      time: String(option2.time || "").trim().slice(0, 20),
+    });
+  }
+
+  if (formattedDates.length === 0 && Array.isArray(dates)) {
+    for (const item of dates) {
+      if (!item) continue;
+      if (typeof item === "string" && item.trim()) {
+        formattedDates.push({ date: item.trim().slice(0, 10), time: directTimeSlot ? String(directTimeSlot).trim().slice(0, 20) : "" });
+      } else if (typeof item === "object" && item.date) {
+        formattedDates.push({
+          date: String(item.date).trim().slice(0, 10),
+          time: item.time ? String(item.time).trim().slice(0, 20) : (directTimeSlot ? String(directTimeSlot).trim().slice(0, 20) : ""),
+        });
+      }
+    }
+  }
+
+  if (formattedDates.length === 0 && directDate) {
+    formattedDates.push({
+      date: String(directDate).trim().slice(0, 10),
+      time: String(directTimeSlot || "10:00 AM – 1:30 PM").trim().slice(0, 20),
+    });
+  }
+
+  // Check if offline appointment exists
+  const [existingAppt] = await db
+    .select()
+    .from(appointmentsTable)
+    .where(and(eq(appointmentsTable.id, id), eq(appointmentsTable.deleteColumn, 0)));
+
+  if (!existingAppt) {
+    // 1. Validation: exactly two options required with date and time
+    if (formattedDates.length < 2 || !formattedDates[0].date || !formattedDates[0].time || !formattedDates[1].date || !formattedDates[1].time) {
+      res.status(400).json({ error: "invalid_dates", message: "Option 1 and Option 2 dates and times are required." });
       return;
     }
+
+    const todayStr = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    if (formattedDates[0].date < todayStr || formattedDates[1].date < todayStr) {
+      res.status(400).json({ error: "past_date", message: "Past dates are not allowed. Please choose upcoming dates." });
+      return;
+    }
+
+    const normTime1 = formattedDates[0].time.toLowerCase().replace(/[\s–-]+/g, "");
+    const normTime2 = formattedDates[1].time.toLowerCase().replace(/[\s–-]+/g, "");
+    if (formattedDates[0].date === formattedDates[1].date && normTime1 === normTime2) {
+      res.status(400).json({ error: "duplicate_options", message: "Option 1 and Option 2 cannot have the same date and time range." });
+      return;
+    }
+
+    const onlineRows = await db
+      .select({
+        appt: onlineAppointmentsTable,
+        patient: patientsTable,
+        slot: onlineSlotsTable,
+      })
+      .from(onlineAppointmentsTable)
+      .innerJoin(patientsTable, and(eq(onlineAppointmentsTable.patientId, patientsTable.id), eq(patientsTable.deleteColumn, 0)))
+      .innerJoin(onlineSlotsTable, and(eq(onlineAppointmentsTable.slotId, onlineSlotsTable.id), eq(onlineSlotsTable.deleteColumn, 0)))
+      .where(and(eq(onlineAppointmentsTable.id, id), eq(onlineAppointmentsTable.deleteColumn, 0)));
+
+    if (onlineRows.length === 0) {
+      res.status(404).json({ error: "not_found", message: "Appointment not found." });
+      return;
+    }
+
+    const { appt: onlineAppt, patient: onlinePatient, slot: onlineSlot } = onlineRows[0];
+
+    // Resolve slotId for options if possible
+    const resolvedDates = [...formattedDates];
+    for (const opt of resolvedDates as any[]) {
+      if (!opt.slotId) {
+        const dateSlots = await db
+          .select()
+          .from(onlineSlotsTable)
+          .where(and(eq(onlineSlotsTable.date, opt.date), eq(onlineSlotsTable.deleteColumn, 0)));
+        const matchedSlot = dateSlots.find((s) => {
+          const timeFormatted = `${s.startTime} – ${s.endTime}`;
+          return s.startTime === opt.time.trim() || timeFormatted === opt.time.trim();
+        });
+        if (matchedSlot) {
+          opt.slotId = matchedSlot.id;
+        }
+      }
+    }
+
+    const [onlineUpdated] = await db.update(onlineAppointmentsTable)
+      .set({
+        status: "reschedule_proposed",
+        rescheduleDates: JSON.stringify(resolvedDates),
+        rescheduleChosen: null,
+        joinEnabled: false,
+      })
+      .where(and(eq(onlineAppointmentsTable.id, id), eq(onlineAppointmentsTable.deleteColumn, 0)))
+      .returning();
+
+    // Send ONE reschedule proposal notification email containing both options
+    if (onlinePatient.email && onlinePatient.email.includes("@")) {
+      try {
+        await sendAppointmentRescheduleEmail({
+          to: onlinePatient.email,
+          patientName: onlinePatient.name,
+          type: "online",
+          originalDate: onlineSlot.date,
+          originalTimeSlot: `${onlineSlot.startTime} – ${onlineSlot.endTime}`,
+          options: resolvedDates,
+        });
+      } catch (emailErr) {
+        console.error("[email] Failed to send online reschedule notification email:", emailErr);
+      }
+    }
+
+    broadcastAppointmentUpdated({
+      id: onlineAppt.id,
+      joinEnabled: false,
+      status: "reschedule_proposed",
+      rescheduleDates: JSON.stringify(resolvedDates),
+      rescheduleChosen: null,
+    });
+
     if (onlineUpdated.patientId) {
       notifyPatientAppointmentUpdated(onlineUpdated.patientId);
     }
+
     res.json({
       id: onlineUpdated.id,
-      patientName: "",
-      patientPhone: "",
-      date: "",
-      timeSlot: "",
+      patientName: onlinePatient.name,
+      patientPhone: onlinePatient.phone || "",
+      date: resolvedDates[0]?.date || onlineSlot.date,
+      timeSlot: resolvedDates[0]?.time || "",
       status: "reschedule_proposed",
+      rescheduleDates: JSON.stringify(resolvedDates),
+      rescheduleChosen: null,
       paymentStatus: "paid",
       followUpConfirmed: false,
       createdAt: onlineUpdated.createdAt,
     });
     return;
   }
+
+  // Validation: exactly two options required with date and time
+  if (formattedDates.length < 2 || !formattedDates[0].date || !formattedDates[0].time || !formattedDates[1].date || !formattedDates[1].time) {
+    res.status(400).json({ error: "invalid_dates", message: "Option 1 and Option 2 dates and times are required." });
+    return;
+  }
+
+  const todayStr = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  if (formattedDates[0].date < todayStr || formattedDates[1].date < todayStr) {
+    res.status(400).json({ error: "past_date", message: "Past dates are not allowed. Please choose upcoming dates." });
+    return;
+  }
+
+  const normTime1 = formattedDates[0].time.toLowerCase().replace(/[\s–-]+/g, "");
+  const normTime2 = formattedDates[1].time.toLowerCase().replace(/[\s–-]+/g, "");
+  if (formattedDates[0].date === formattedDates[1].date && normTime1 === normTime2) {
+    res.status(400).json({ error: "duplicate_options", message: "Option 1 and Option 2 cannot have the same date and time range." });
+    return;
+  }
+
+  // 5. DATABASE:
+  // Do NOT immediately overwrite the appointment's original date/time with Option 1 or Option 2.
+  // Store both proposed schedules in rescheduleDates. Set status to reschedule_proposed.
+  const [updated] = await db.update(appointmentsTable)
+    .set({
+      rescheduleDates: JSON.stringify(formattedDates),
+      rescheduleChosen: null,
+      status: "reschedule_proposed",
+    })
+    .where(and(eq(appointmentsTable.id, id), eq(appointmentsTable.deleteColumn, 0)))
+    .returning();
+
   if (updated.patientId) {
     notifyPatientAppointmentUpdated(updated.patientId);
   }
+
+  // 6. EMAIL: Send ONE reschedule notification email containing both proposed schedules
+  try {
+    let recipientEmail = updated.patientEmail;
+    if (!recipientEmail && updated.patientId) {
+      const [p] = await db.select({ email: patientsTable.email }).from(patientsTable).where(eq(patientsTable.id, updated.patientId));
+      recipientEmail = p?.email || null;
+    }
+    if (recipientEmail && recipientEmail.includes("@")) {
+      await sendAppointmentRescheduleEmail({
+        to: recipientEmail,
+        patientName: updated.patientName,
+        type: "offline",
+        originalDate: existingAppt.date,
+        originalTimeSlot: existingAppt.timeSlot,
+        options: formattedDates,
+      });
+    }
+  } catch (emailErr) {
+    console.error("[email] Failed to send reschedule notification email:", emailErr);
+  }
+
   const serialized = await getFullAppointment(id, req);
   res.json(serialized);
 });

@@ -15,9 +15,10 @@ import { format, parseISO } from "date-fns";
 
 import { AdminVideoRoom } from "@/components/VideoCall";
 import { cn } from "@/lib/utils";
-import { todayIST, fmtTimestamp, fmtTimeIST, isAppointmentDatePassed } from "@/lib/ist";
+import { todayIST, fmtTimestamp, fmtTimeIST, isAppointmentDatePassed, getDefaultOfflineSession } from "@/lib/ist";
 import { AdminPagination } from "@/components/admin/AdminPagination";
 import { playAppointmentChime } from "@/lib/sound";
+import { formatToken } from "@/lib/token-utils";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 const API = `${BASE}/api`;
@@ -117,6 +118,8 @@ type OnlineAppt = {
   patient: { id: number; patientCode: string | null; name: string; email: string; phone: string | null };
   prescription: Prescription | null;
   permissions: ParticipantPerm[];
+  rescheduleDates?: string | null;
+  rescheduleChosen?: string | null;
 };
 
 // ── Helpers ──────────────────────────────────────────────────────
@@ -136,6 +139,7 @@ function fmtTime(t: string) {
 const STATUS_COLORS: Record<string, string> = {
   pending: "bg-yellow-100 text-yellow-800 border-yellow-300",
   confirmed: "bg-blue-100 text-blue-800 border-blue-300",
+  rescheduled: "bg-orange-100 text-orange-800 border-orange-300",
   reschedule_proposed: "bg-orange-100 text-orange-800 border-orange-300",
   reschedule_accepted: "bg-purple-100 text-purple-800 border-purple-300",
   arrived: "bg-teal-100 text-teal-800 border-teal-300",
@@ -144,15 +148,31 @@ const STATUS_COLORS: Record<string, string> = {
   missed: "bg-gray-100 text-gray-600 border-gray-200",
 };
 const STATUS_LABELS: Record<string, string> = {
-  pending: "Pending", confirmed: "Confirmed", reschedule_proposed: "Reschedule Proposed",
-  reschedule_accepted: "Reschedule Accepted", arrived: "Arrived", completed: "Completed",
-  cancelled: "Cancelled", missed: "Missed",
+  pending: "Pending",
+  confirmed: "Confirmed",
+  rescheduled: "Rescheduled",
+  reschedule_proposed: "Rescheduled",
+  reschedule_accepted: "Reschedule Accepted",
+  arrived: "Arrived",
+  completed: "Completed",
+  cancelled: "Cancelled",
+  missed: "Missed",
 };
 const ONLINE_STATUS_COLORS: Record<string, string> = {
   pending: "bg-amber-100 text-amber-700 border-amber-200",
   confirmed: "bg-blue-100 text-blue-700 border-blue-200",
   completed: "bg-emerald-100 text-emerald-700 border-emerald-200",
   cancelled: "bg-gray-100 text-gray-500 border-gray-200",
+  rescheduled: "bg-orange-100 text-orange-800 border-orange-300",
+  reschedule_proposed: "bg-orange-100 text-orange-800 border-orange-300",
+};
+const ONLINE_STATUS_LABELS: Record<string, string> = {
+  pending: "Pending",
+  confirmed: "Confirmed",
+  completed: "Completed",
+  cancelled: "Cancelled",
+  rescheduled: "Rescheduled",
+  reschedule_proposed: "Rescheduled",
 };
 
 // ── Modals (In-Person) ───────────────────────────────────────────
@@ -169,7 +189,8 @@ function OfflineReceiptModal({ appt, onClose }: { appt: Appt; onClose: () => voi
     }
   }
 
-  const token = (appt as any).token || notesObj.token || `T${String(appt.id).padStart(3, "0")}`;
+  const rawToken = (appt as any).token || notesObj.token || String(appt.id).padStart(3, "0");
+  const token = formatToken(rawToken);
   const patientCode = (appt as any).patientCode || notesObj.patientCode || "—";
   const amount = (appt as any).amount || notesObj.amount || 200;
   const paymentThrough = ((appt as any).paymentThrough || notesObj.paymentThrough || appt.paymentMode || "UPI").toUpperCase();
@@ -493,36 +514,440 @@ function PayModal({ appt, onClose, onPaid }: { appt: Appt; onClose: () => void; 
   );
 }
 
-function RescheduleModal({ appt, onClose, onProposed }: { appt: Appt; onClose: () => void; onProposed: (a: Appt) => void }) {
-  const [dates, setDates] = useState<string[]>(["", "", ""]);
-  const [loading, setLoading] = useState(false);
-  const today = todayIST();
-  async function propose() {
-    const valid = dates.filter(Boolean);
-    if (!valid.length) return;
-    setLoading(true);
-    const updated = await apiFetch(`/appointments/${appt.id}/reschedule`, { method: "PATCH", body: JSON.stringify({ dates: valid }) });
-    onProposed(updated); onClose(); setLoading(false);
+async function fetchAvailableOfflineRanges(dateStr: string): Promise<string[]> {
+  try {
+    const res = await fetch(`${API}/appointments/offline/slots-status?date=${dateStr}`, { credentials: "include" });
+    if (res.ok) {
+      const data = await res.json();
+      const defM = getDefaultOfflineSession(dateStr, "morning");
+      const defE = getDefaultOfflineSession(dateStr, "evening");
+      const m = data.morning ?? defM;
+      const e = data.evening ?? defE;
+      const list: string[] = [];
+      const mAvail = m.isAvailable && !m.isExceeded && m.remaining > 0 && m.label !== "Closed" && m.label !== "Closed on Sunday";
+      const eAvail = e.isAvailable && !e.isExceeded && e.remaining > 0 && e.label !== "Closed" && e.label !== "Closed on Sunday";
+      if (mAvail && m.label) list.push(m.label.replace(/\s*-\s*/g, " – "));
+      if (eAvail && e.label) list.push(e.label.replace(/\s*-\s*/g, " – "));
+      if (list.length === 0) {
+        if (m.label && m.label !== "Closed" && m.label !== "Closed on Sunday") list.push(m.label.replace(/\s*-\s*/g, " – "));
+        if (e.label && e.label !== "Closed" && e.label !== "Closed on Sunday") list.push(e.label.replace(/\s*-\s*/g, " – "));
+      }
+      return list;
+    }
+  } catch {}
+  const defM = getDefaultOfflineSession(dateStr, "morning");
+  const defE = getDefaultOfflineSession(dateStr, "evening");
+  const list: string[] = [];
+  if (defM.isAvailable && defM.label !== "Closed" && defM.label !== "Closed on Sunday") list.push(defM.label.replace(/\s*-\s*/g, " – "));
+  if (defE.isAvailable && defE.label !== "Closed" && defE.label !== "Closed on Sunday") list.push(defE.label.replace(/\s*-\s*/g, " – "));
+  return list;
+}
+
+async function fetchAvailableOnlineSlots(dateStr: string): Promise<Array<{ id: number; label: string }>> {
+  try {
+    const res = await fetch(`${API}/online-slots/available`, { credentials: "include" });
+    if (res.ok) {
+      const dateGroups: Array<{ date: string; slots: Array<{ id: number; startTime: string; endTime: string; isBooked: boolean; isExceeded: boolean }> }> = await res.json();
+      const group = dateGroups.find(g => g.date === dateStr);
+      if (group && Array.isArray(group.slots)) {
+        return group.slots
+          .filter(s => !s.isBooked && !s.isExceeded)
+          .map(s => ({
+            id: s.id,
+            label: `${fmtTime(s.startTime)} – ${fmtTime(s.endTime)}`,
+          }));
+      }
+    }
+  } catch (err) {
+    console.error("fetchAvailableOnlineSlots error:", err);
   }
+  return [];
+}
+
+
+
+function DatePickerDMY({
+  value,
+  onChange,
+  min,
+  placeholder = "DD/MM/YYYY",
+  required,
+  className,
+}: {
+  value: string;
+  onChange: (val: string) => void;
+  min?: string;
+  placeholder?: string;
+  required?: boolean;
+  className?: string;
+}) {
+  const hiddenInputRef = useRef<HTMLInputElement>(null);
+
+  const toDisplay = (iso: string) => {
+    if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return "";
+    const [y, m, d] = iso.split("-");
+    return `${d}/${m}/${y}`;
+  };
+
+  const toIso = (dmy: string) => {
+    const parts = dmy.split(/[\/\-\.]/);
+    if (parts.length === 3) {
+      const d = parts[0].padStart(2, "0");
+      const m = parts[1].padStart(2, "0");
+      const y = parts[2];
+      if (y.length === 4) {
+        const iso = `${y}-${m}-${d}`;
+        const dt = new Date(`${iso}T00:00:00`);
+        if (!isNaN(dt.getTime()) && dt.toISOString().slice(0, 10) === iso) {
+          return iso;
+        }
+      }
+    }
+    return "";
+  };
+
+  const [text, setText] = useState(() => toDisplay(value));
+
+  useEffect(() => {
+    setText(toDisplay(value));
+  }, [value]);
+
+  const handleTextChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const raw = e.target.value;
+    setText(raw);
+    const iso = toIso(raw);
+    if (iso) {
+      onChange(iso);
+    } else if (raw === "") {
+      onChange("");
+    }
+  };
+
+  const handleBlur = () => {
+    const iso = toIso(text);
+    if (iso) {
+      onChange(iso);
+      setText(toDisplay(iso));
+    } else if (text === "") {
+      onChange("");
+    } else {
+      setText(toDisplay(value));
+    }
+  };
+
+  return (
+    <div className="relative flex items-center">
+      <input
+        type="text"
+        value={text}
+        onChange={handleTextChange}
+        onBlur={handleBlur}
+        placeholder={placeholder}
+        required={required}
+        maxLength={10}
+        className={cn(
+          "w-full border border-border bg-white rounded-xl pl-3 pr-9 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-primary/20",
+          className
+        )}
+      />
+      <button
+        type="button"
+        tabIndex={-1}
+        onClick={() => {
+          try {
+            hiddenInputRef.current?.showPicker();
+          } catch {
+            hiddenInputRef.current?.focus();
+          }
+        }}
+        className="absolute right-2.5 text-muted-foreground hover:text-foreground transition-colors p-0.5 cursor-pointer"
+        title="Open calendar"
+      >
+        <Calendar size={14} />
+      </button>
+      <input
+        ref={hiddenInputRef}
+        type="date"
+        tabIndex={-1}
+        min={min}
+        value={value || ""}
+        onChange={(e) => {
+          const val = e.target.value;
+          onChange(val);
+          setText(toDisplay(val));
+        }}
+        className="sr-only absolute pointer-events-none opacity-0 w-0 h-0"
+        aria-hidden="true"
+      />
+    </div>
+  );
+}
+
+function RescheduleModal({ appt, onClose, onProposed }: { appt: Appt | any; onClose: () => void; onProposed: (a: any) => void }) {
+  const isOnline = Boolean((appt as any).isOnline || (appt as any).type === "online");
+  const [opt1, setOpt1] = useState<{ date: string; time: string; slotId?: number }>({ date: "", time: "" });
+  const [opt2, setOpt2] = useState<{ date: string; time: string; slotId?: number }>({ date: "", time: "" });
+  const [slots1, setSlots1] = useState<Array<{ id?: number; label: string }>>([]);
+  const [slots2, setSlots2] = useState<Array<{ id?: number; label: string }>>([]);
+  const [loadingSlots1, setLoadingSlots1] = useState(false);
+  const [loadingSlots2, setLoadingSlots2] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const today = todayIST();
+
+  useEffect(() => {
+    if (!opt1.date) {
+      setSlots1([]);
+      setOpt1(prev => ({ ...prev, time: "", slotId: undefined }));
+      return;
+    }
+    let alive = true;
+    setLoadingSlots1(true);
+    if (isOnline) {
+      fetchAvailableOnlineSlots(opt1.date).then(onlineSlots => {
+        if (!alive) return;
+        setSlots1(onlineSlots);
+        setOpt1(prev => {
+          const match = onlineSlots.find(s => s.label === prev.time);
+          return {
+            ...prev,
+            time: match ? match.label : (onlineSlots[0]?.label || ""),
+            slotId: match ? match.id : onlineSlots[0]?.id,
+          };
+        });
+      }).finally(() => { if (alive) setLoadingSlots1(false); });
+    } else {
+      fetchAvailableOfflineRanges(opt1.date).then(ranges => {
+        if (!alive) return;
+        setSlots1(ranges.map(r => ({ label: r })));
+        setOpt1(prev => ({
+          ...prev,
+          time: ranges.includes(prev.time) ? prev.time : (ranges[0] || ""),
+        }));
+      }).finally(() => { if (alive) setLoadingSlots1(false); });
+    }
+    return () => { alive = false; };
+  }, [opt1.date, isOnline]);
+
+  useEffect(() => {
+    if (!opt2.date) {
+      setSlots2([]);
+      setOpt2(prev => ({ ...prev, time: "", slotId: undefined }));
+      return;
+    }
+    let alive = true;
+    setLoadingSlots2(true);
+    if (isOnline) {
+      fetchAvailableOnlineSlots(opt2.date).then(onlineSlots => {
+        if (!alive) return;
+        setSlots2(onlineSlots);
+        setOpt2(prev => {
+          const match = onlineSlots.find(s => s.label === prev.time);
+          return {
+            ...prev,
+            time: match ? match.label : (onlineSlots[0]?.label || ""),
+            slotId: match ? match.id : onlineSlots[0]?.id,
+          };
+        });
+      }).finally(() => { if (alive) setLoadingSlots2(false); });
+    } else {
+      fetchAvailableOfflineRanges(opt2.date).then(ranges => {
+        if (!alive) return;
+        setSlots2(ranges.map(r => ({ label: r })));
+        setOpt2(prev => ({
+          ...prev,
+          time: ranges.includes(prev.time) ? prev.time : (ranges[0] || ""),
+        }));
+      }).finally(() => { if (alive) setLoadingSlots2(false); });
+    }
+    return () => { alive = false; };
+  }, [opt2.date, isOnline]);
+
+  async function propose() {
+    if (!opt1.date) {
+      setError("Option 1 date is required.");
+      return;
+    }
+    if (!opt1.time) {
+      setError("Option 1 time is required.");
+      return;
+    }
+    if (!opt2.date) {
+      setError("Option 2 date is required.");
+      return;
+    }
+    if (!opt2.time) {
+      setError("Option 2 time is required.");
+      return;
+    }
+    if (opt1.date < today || opt2.date < today) {
+      setError("Past dates are not allowed. Please select upcoming dates.");
+      return;
+    }
+    const t1 = opt1.time.toLowerCase().replace(/[\s–-]+/g, "");
+    const t2 = opt2.time.toLowerCase().replace(/[\s–-]+/g, "");
+    if (opt1.date === opt2.date && (t1 === t2 || (opt1.slotId && opt1.slotId === opt2.slotId))) {
+      setError("Option 1 and Option 2 cannot have the same date and time range.");
+      return;
+    }
+
+    setError("");
+    setLoading(true);
+    try {
+      const payload = isOnline ? {
+        option1: { date: opt1.date, time: opt1.time, slotId: opt1.slotId },
+        option2: { date: opt2.date, time: opt2.time, slotId: opt2.slotId },
+        dates: [
+          { date: opt1.date, time: opt1.time, slotId: opt1.slotId },
+          { date: opt2.date, time: opt2.time, slotId: opt2.slotId },
+        ],
+        type: "online",
+      } : {
+        option1: { date: opt1.date, time: opt1.time },
+        option2: { date: opt2.date, time: opt2.time },
+        dates: [
+          { date: opt1.date, time: opt1.time },
+          { date: opt2.date, time: opt2.time },
+        ],
+      };
+
+      const url = isOnline
+        ? `/online-appointments/admin/${appt.id}/reschedule`
+        : `/appointments/${appt.id}/reschedule`;
+
+      const updated = await apiFetch(url, {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      });
+
+      onProposed(updated);
+      onClose();
+    } catch (e: any) {
+      setError(e.message || "Failed to propose reschedule.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const isSendDisabled = loading || !opt1.date || !opt1.time || !opt2.date || !opt2.time;
+
   return (
     <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-3xl shadow-2xl w-full max-w-sm p-6">
-        <h3 className="font-sans font-bold text-lg mb-1">Propose Reschedule</h3>
-        <p className="text-muted-foreground text-sm mb-5">Offer up to 3 alternative dates for the patient to choose from.</p>
-        <div className="space-y-3 mb-6">
-          {dates.map((d, i) => (
-            <div key={i}>
-              <label className="text-xs text-muted-foreground mb-1 block">Option {i + 1}{i > 0 && " (optional)"}</label>
-              <input type="date" min={today} value={d} onChange={(e) => setDates(prev => prev.map((x, j) => j === i ? e.target.value : x))}
-                className="w-full border border-border rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20" />
+      <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md p-6 max-h-[90vh] overflow-y-auto">
+        <h3 className="font-sans font-bold text-xl mb-1 text-foreground">Reschedule</h3>
+        <p className="text-muted-foreground text-xs mb-4">
+          Patient: <strong className="text-foreground">{appt.patientName}</strong> · Current: {fmtFull(appt.date)} {appt.timeSlot}
+        </p>
+
+        {error && (
+          <div className="mb-4 p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
+            {error}
+          </div>
+        )}
+
+        <div className="space-y-4 mb-6">
+          {/* Option 1 */}
+          <div className="p-4 rounded-2xl border border-border bg-muted/10 space-y-3">
+            <span className="text-xs font-bold text-foreground uppercase tracking-wide">
+              Option 1
+            </span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-[11px] font-medium text-muted-foreground mb-1 block">Date</label>
+                <DatePickerDMY
+                  min={today}
+                  value={opt1.date}
+                  onChange={(val) => setOpt1(prev => ({ ...prev, date: val }))}
+                  required
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-medium text-muted-foreground mb-1 block">
+                  {isOnline ? "Available Online Time Slot" : "Time"} {loadingSlots1 && <span className="text-muted-foreground text-[10px]">(loading...)</span>}
+                </label>
+                <select
+                  disabled={!opt1.date || loadingSlots1}
+                  value={opt1.time}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    const found = slots1.find(s => s.label === val);
+                    setOpt1(prev => ({ ...prev, time: val, slotId: found?.id }));
+                  }}
+                  className="w-full border border-border bg-white rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-primary/20 cursor-pointer disabled:bg-muted/40 disabled:cursor-not-allowed"
+                >
+                  {!opt1.date ? (
+                    <option value="">Select date first</option>
+                  ) : slots1.length === 0 ? (
+                    <option value="">{isOnline ? "No available online slots" : "No available time slots"}</option>
+                  ) : (
+                    slots1.map((s, idx) => (
+                      <option key={s.id ?? idx} value={s.label}>{s.label}</option>
+                    ))
+                  )}
+                </select>
+              </div>
             </div>
-          ))}
+          </div>
+
+          {/* Option 2 */}
+          <div className="p-4 rounded-2xl border border-border bg-muted/10 space-y-3">
+            <span className="text-xs font-bold text-foreground uppercase tracking-wide">
+              Option 2
+            </span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-[11px] font-medium text-muted-foreground mb-1 block">Date</label>
+                <DatePickerDMY
+                  min={today}
+                  value={opt2.date}
+                  onChange={(val) => setOpt2(prev => ({ ...prev, date: val }))}
+                  required
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-medium text-muted-foreground mb-1 block">
+                  {isOnline ? "Available Online Time Slot" : "Time"} {loadingSlots2 && <span className="text-muted-foreground text-[10px]">(loading...)</span>}
+                </label>
+                <select
+                  disabled={!opt2.date || loadingSlots2}
+                  value={opt2.time}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    const found = slots2.find(s => s.label === val);
+                    setOpt2(prev => ({ ...prev, time: val, slotId: found?.id }));
+                  }}
+                  className="w-full border border-border bg-white rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-primary/20 cursor-pointer disabled:bg-muted/40 disabled:cursor-not-allowed"
+                >
+                  {!opt2.date ? (
+                    <option value="">Select date first</option>
+                  ) : slots2.length === 0 ? (
+                    <option value="">{isOnline ? "No available online slots" : "No available time slots"}</option>
+                  ) : (
+                    slots2.map((s, idx) => (
+                      <option key={s.id ?? idx} value={s.label}>{s.label}</option>
+                    ))
+                  )}
+                </select>
+              </div>
+            </div>
+          </div>
         </div>
+
         <div className="flex gap-3">
-          <button onClick={onClose} className="flex-1 py-3 border border-border rounded-xl text-sm font-semibold text-muted-foreground">Cancel</button>
-          <button onClick={propose} disabled={loading || !dates.some(Boolean)}
-            className="flex-1 py-3 bg-orange-600 text-white rounded-xl text-sm font-bold disabled:opacity-60">
-            {loading ? "..." : "Send Proposal"}
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex-1 py-2.5 border border-border rounded-xl text-xs font-semibold text-muted-foreground hover:bg-muted transition-colors cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={propose}
+            disabled={isSendDisabled}
+            className="flex-1 py-2.5 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-xs font-bold disabled:opacity-60 transition-colors shadow-sm cursor-pointer"
+          >
+            {loading ? "Sending..." : "Send"}
           </button>
         </div>
       </div>
@@ -610,18 +1035,26 @@ function OfflineDeleteConfirmModal({
   );
 }
 
-function OfflineCancelConfirmModal({
+type CancelModalTarget = {
+  id: number;
+  patientName: string;
+  patientCode?: string | null;
+  status: string;
+  isOnline: boolean;
+};
+
+function CancelConfirmModal({
   appt,
   onClose,
   onConfirm,
 }: {
-  appt: Appt;
+  appt: CancelModalTarget;
   onClose: () => void;
-  onConfirm: (id: number) => void;
+  onConfirm: (target: CancelModalTarget) => void;
 }) {
   const isPending = appt.status === "pending";
   const actionName = isPending ? "Decline" : "Cancel";
-  const patientId = (appt as any).patientCode || "—";
+  const patientId = appt.patientCode || "—";
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-200">
@@ -654,7 +1087,7 @@ function OfflineCancelConfirmModal({
           <button
             type="button"
             onClick={() => {
-              onConfirm(appt.id);
+              onConfirm(appt);
               onClose();
             }}
             className="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition-colors shadow-sm cursor-pointer"
@@ -938,7 +1371,7 @@ function OnlineAppointmentsTable({
   onJoinToggle: (id: number, enable: boolean) => void;
   onRenotify: (id: number) => void;
   onPrescriptionClick: (appt: OnlineAppt) => void;
-  onCancel: (id: number) => void;
+  onCancel: (appt: OnlineAppt) => void;
   onReschedule?: (appt: OnlineAppt) => void;
   onDelete: (id: number) => void;
   onResetToPending: (id: number) => void;
@@ -1028,9 +1461,9 @@ function OnlineAppointmentsTable({
                       ) : (
                         <span className={cn(
                           "text-[10px] font-bold tracking-wide px-2.5 py-0.5 rounded-full border capitalize",
-                          ONLINE_STATUS_COLORS[appt.status] || "bg-gray-100 text-gray-600 border-gray-200"
+                          ONLINE_STATUS_COLORS[appt.status] || (appt.status === "reschedule_proposed" ? "bg-orange-100 text-orange-800 border-orange-300" : "bg-gray-100 text-gray-600 border-gray-200")
                         )}>
-                          {appt.status}
+                          {ONLINE_STATUS_LABELS[appt.status] || (appt.status === "reschedule_proposed" ? "Rescheduled" : appt.status)}
                         </span>
                       )}
                     </td>
@@ -1039,7 +1472,10 @@ function OnlineAppointmentsTable({
                     <td className="py-3.5 px-4 text-left whitespace-nowrap">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          {isPassed && appt.status !== "completed" && appt.status !== "cancelled" ? (
+                          {appt.status === "cancelled" ? (
+                            // Cancelled Online appointment: NO action buttons
+                            null
+                          ) : appt.status === "reschedule_proposed" || appt.status === "rescheduled" ? (
                             <>
                               {onReschedule && (
                                 <button
@@ -1050,7 +1486,24 @@ function OnlineAppointmentsTable({
                                 </button>
                               )}
                               <button
-                                onClick={() => onCancel(appt.id)}
+                                onClick={() => onCancel(appt)}
+                                className="flex items-center gap-1.5 bg-red-500 hover:bg-red-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer"
+                              >
+                                <XCircle size={12} /> Cancel
+                              </button>
+                            </>
+                          ) : isPassed && appt.status !== "completed" ? (
+                            <>
+                              {onReschedule && (
+                                <button
+                                  onClick={() => onReschedule(appt)}
+                                  className="flex items-center gap-1.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer"
+                                >
+                                  <RefreshCw size={12} /> Reschedule
+                                </button>
+                              )}
+                              <button
+                                onClick={() => onCancel(appt)}
                                 className="flex items-center gap-1.5 bg-red-500 hover:bg-red-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer"
                               >
                                 <XCircle size={12} /> Cancel
@@ -1062,7 +1515,7 @@ function OnlineAppointmentsTable({
                               {appt.joinEnabled && (
                                 <button
                                   onClick={() => onRenotify(appt.id)}
-                                  className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-blue-100 text-blue-700 hover:bg-blue-200 border border-blue-200 transition-colors inline-flex items-center gap-1"
+                                  className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-blue-100 text-blue-700 hover:bg-blue-200 border border-blue-200 transition-colors inline-flex items-center gap-1 cursor-pointer"
                                   title="Re-send chime + voice alert"
                                 >
                                   <Bell size={11} /> Re-notify
@@ -1071,7 +1524,7 @@ function OnlineAppointmentsTable({
                               <button
                                 onClick={() => onJoinToggle(appt.id, !appt.joinEnabled)}
                                 className={cn(
-                                  "px-3 py-1.5 rounded-xl text-xs font-bold transition-all inline-flex items-center gap-1.5 shadow-sm",
+                                  "px-3 py-1.5 rounded-xl text-xs font-bold transition-all inline-flex items-center gap-1.5 shadow-sm cursor-pointer",
                                   appt.joinEnabled
                                     ? "bg-red-100 text-red-700 hover:bg-red-200 border border-red-200"
                                     : "bg-emerald-600 text-white hover:bg-emerald-700"
@@ -1085,7 +1538,7 @@ function OnlineAppointmentsTable({
                               <button
                                 onClick={() => onPrescriptionClick(appt)}
                                 className={cn(
-                                  "px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors inline-flex items-center gap-1.5",
+                                  "px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors inline-flex items-center gap-1.5 cursor-pointer",
                                   hasRx
                                     ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
                                     : "bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100"
@@ -1099,7 +1552,7 @@ function OnlineAppointmentsTable({
                               {appt.status === "completed" && (
                                 <button
                                   onClick={() => onResetToPending(appt.id)}
-                                  className="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition-colors inline-flex items-center gap-1.5"
+                                  className="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition-colors inline-flex items-center gap-1.5 cursor-pointer"
                                   title="Reset appointment to pending"
                                 >
                                   <RotateCcw size={12} />
@@ -1107,11 +1560,11 @@ function OnlineAppointmentsTable({
                                 </button>
                               )}
 
-                              {/* Mark as Done — shown when reset to pending (status is pending) */}
-                              {appt.status === "pending" && (
+                              {/* Mark as Done — shown when pending or confirmed */}
+                              {(appt.status === "pending" || appt.status === "confirmed") && (
                                 <button
                                   onClick={() => onMarkDone(appt.id)}
-                                  className="px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition-colors inline-flex items-center gap-1.5"
+                                  className="px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition-colors inline-flex items-center gap-1.5 cursor-pointer"
                                   title="Mark appointment as done"
                                 >
                                   <CheckCircle2 size={12} />
@@ -1231,7 +1684,14 @@ function OfflineAppointmentsTable({
           <tbody className="divide-y divide-border text-xs">
             {appts.map((appt) => {
               const patientId = (appt as any).patientCode || "—";
-              const token = (appt as any).token || null;
+              let rawToken = (appt as any).token;
+              if (!rawToken && appt.notes) {
+                try {
+                  const parsed = JSON.parse(appt.notes);
+                  if (parsed.token) rawToken = parsed.token;
+                } catch {}
+              }
+              const token = rawToken ? formatToken(rawToken) : null;
               const isExpanded = expanded === appt.id;
               const reschedDates: string[] = appt.rescheduleDates ? JSON.parse(appt.rescheduleDates) : [];
               const isPassed = isAppointmentDatePassed(appt.date);
@@ -1285,10 +1745,10 @@ function OfflineAppointmentsTable({
                       <span
                         className={cn(
                           "text-[10px] font-bold tracking-wide px-2.5 py-0.5 rounded-full border capitalize",
-                          STATUS_COLORS[appt.status] || "bg-gray-100 text-gray-600 border-gray-200"
+                          STATUS_COLORS[appt.status] || (appt.status === "reschedule_proposed" ? "bg-orange-100 text-orange-800 border-orange-300" : "bg-gray-100 text-gray-600 border-gray-200")
                         )}
                       >
-                        {STATUS_LABELS[appt.status] || appt.status}
+                        {STATUS_LABELS[appt.status] || (appt.status === "reschedule_proposed" ? "Rescheduled" : appt.status)}
                       </span>
                     </td>
 
@@ -1296,7 +1756,22 @@ function OfflineAppointmentsTable({
                     <td className="py-3.5 px-4 text-left whitespace-nowrap">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          {isPassed && appt.status !== "completed" && appt.status !== "cancelled" ? (
+                          {appt.status === "rescheduled" || appt.status === "reschedule_proposed" ? (
+                            <>
+                              <button
+                                onClick={() => onReschedule(appt)}
+                                className="flex items-center gap-1.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer"
+                              >
+                                <RefreshCw size={12} /> Reschedule
+                              </button>
+                              <button
+                                onClick={() => onCancel(appt)}
+                                className="flex items-center gap-1.5 bg-red-500 hover:bg-red-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer"
+                              >
+                                <XCircle size={12} /> Cancel
+                              </button>
+                            </>
+                          ) : isPassed && appt.status !== "completed" && appt.status !== "cancelled" ? (
                             <>
                               <button
                                 onClick={() => onReschedule(appt)}
@@ -1421,7 +1896,13 @@ function OfflineAppointmentsTable({
                           {reschedDates.length > 0 && (
                             <div className="col-span-full">
                               <span className="font-semibold text-foreground">Proposed dates: </span>
-                              <span className="text-muted-foreground">{reschedDates.map(fmt).join(", ")}</span>
+                              <span className="text-muted-foreground">
+                                {reschedDates.map((d: any) => {
+                                  const dStr = typeof d === "string" ? d : d?.date || "";
+                                  const tStr = typeof d === "object" && d?.time ? ` at ${d.time}` : "";
+                                  return `${fmt(dStr)}${tStr}`;
+                                }).join(", ")}
+                              </span>
                               {appt.rescheduleChosen && (
                                 <span className="text-purple-700 ml-2 font-medium">→ Chose: {fmt(appt.rescheduleChosen)}</span>
                               )}
@@ -1465,11 +1946,55 @@ function OfflineAppointmentsTable({
   );
 }
 
+
+function matchesStatusFilter(itemStatus: string, activeFilter: string): boolean {
+  if (!activeFilter || activeFilter === "all") return true;
+  if (activeFilter === "rescheduled") {
+    return itemStatus === "rescheduled" || itemStatus === "reschedule_proposed" || itemStatus === "reschedule_accepted";
+  }
+  return itemStatus === activeFilter;
+}
+
 // ── Main Component ───────────────────────────────────────────────
 export default function AdminAppointments() {
+  const getInitialTab = (): "inperson" | "online" => {
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      const t = sp.get("tab");
+      if (t === "online" || t === "inperson") return t;
+    }
+    return "inperson";
+  };
+
+  const getInitialFilter = (): string => {
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      const s = sp.get("status") || sp.get("filter");
+      if (s) return s;
+    }
+    return "all";
+  };
+
+  const updateUrlParams = (tabVal: "inperson" | "online", filterVal: string) => {
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      if (tabVal === "online") {
+        url.searchParams.set("tab", "online");
+      } else {
+        url.searchParams.delete("tab");
+      }
+      if (filterVal && filterVal !== "all") {
+        url.searchParams.set("filter", filterVal);
+      } else {
+        url.searchParams.delete("filter");
+      }
+      window.history.replaceState({}, "", url.toString());
+    }
+  };
+
   // In-person state
   const [appts, setAppts] = useState<Appt[]>([]);
-  const [filter, setFilter] = useState("all");
+  const [filter, setFilter] = useState<string>(getInitialFilter);
   const [loading, setLoading] = useState(true);
   const [payModal, setPayModal] = useState<Appt | null>(null);
   const [receiptModalAppt, setReceiptModalAppt] = useState<Appt | null>(null);
@@ -1486,7 +2011,19 @@ export default function AdminAppointments() {
   const [onlinePage, setOnlinePage] = useState(1);
 
   // Online state
-  const [mainTab, setMainTab] = useState<"inperson" | "online">("inperson");
+  const [mainTab, setMainTab] = useState<"inperson" | "online">(getInitialTab);
+
+  const handleTabChange = (newTab: "inperson" | "online") => {
+    setMainTab(newTab);
+    updateUrlParams(newTab, filter);
+  };
+
+  const handleFilterChange = (newFilter: string) => {
+    setFilter(newFilter);
+    setOfflinePage(1);
+    setOnlinePage(1);
+    updateUrlParams(mainTab, newFilter);
+  };
   const [onlineAppts, setOnlineAppts] = useState<OnlineAppt[]>([]);
   const [onlineLoading, setOnlineLoading] = useState(false);
   const [lastRefresh, setLastRefresh] = useState(new Date());
@@ -1517,12 +2054,10 @@ export default function AdminAppointments() {
   }, []);
 
   // ── Load in-person appointments ──
-  const fetchAppts = useCallback(async (currentFilter?: string) => {
-    const activeFilter = currentFilter !== undefined ? currentFilter : filter;
+  const fetchAppts = useCallback(async () => {
     setLoading(true);
     try {
-      const url = activeFilter !== "all" ? `/appointments?status=${activeFilter}` : "/appointments";
-      const data = await apiFetch(url);
+      const data = await apiFetch("/appointments");
       setAppts(Array.isArray(data) ? data : []);
       setLastRefresh(new Date());
     } catch (e: any) {
@@ -1530,13 +2065,13 @@ export default function AdminAppointments() {
     } finally {
       setLoading(false);
     }
-  }, [filter]);
+  }, []);
 
   // Initial load on mount - runs ONCE
   useEffect(() => {
-    fetchAppts("all");
+    fetchAppts();
     loadOnline();
-  }, []);
+  }, [fetchAppts, loadOnline]);
 
   // Real-time SSE stream for online appointment updates (joinEnabled, patientJoinedAt, status)
   useEffect(() => {
@@ -1554,6 +2089,9 @@ export default function AdminAppointments() {
               ...(payload.patientJoinedAt !== undefined ? { patientJoinedAt: payload.patientJoinedAt } : {}),
             };
           }));
+          if (payload.status) {
+            loadOnline();
+          }
         }
       } catch {}
     });
@@ -1563,15 +2101,7 @@ export default function AdminAppointments() {
     return () => es.close();
   }, [loadOnline]);
 
-  // Refetch in-person appointments ONLY when filter state changes
-  const isInitialFilter = useRef(true);
-  useEffect(() => {
-    if (isInitialFilter.current) {
-      isInitialFilter.current = false;
-      return;
-    }
-    fetchAppts(filter);
-  }, [filter]);
+
 
   async function toggleJoin(id: number, enable: boolean) {
     try {
@@ -1639,7 +2169,7 @@ export default function AdminAppointments() {
   }
 
   const [deletingOfflineAppt, setDeletingOfflineAppt] = useState<Appt | null>(null);
-  const [cancellingOfflineAppt, setCancellingOfflineAppt] = useState<Appt | null>(null);
+  const [cancellingAppt, setCancellingAppt] = useState<CancelModalTarget | null>(null);
 
   function mutate(updated: any) {
     setAppts(prev => prev.map(a => {
@@ -1648,11 +2178,15 @@ export default function AdminAppointments() {
         ...a,
         ...updated,
         patientCode: updated.patientCode || (a as any).patientCode || null,
-        token: updated.token || (a as any).token || null,
+        token: (updated.token || (a as any).token) ? formatToken(updated.token || (a as any).token) : null,
       };
     }));
   }
-  async function approve(id: number) { mutate(await apiFetch(`/appointments/${id}`, { method: "PATCH", body: JSON.stringify({ status: "confirmed" }) })); }
+  async function approve(id: number) {
+    const updated = await apiFetch(`/appointments/${id}`, { method: "PATCH", body: JSON.stringify({ status: "confirmed" }) });
+    mutate(updated);
+    fetchAppts();
+  }
   async function arrive(id: number) { mutate(await apiFetch(`/appointments/${id}/arrive`, { method: "PATCH" })); }
 
   async function confirmDeleteOffline(id: number) {
@@ -1667,15 +2201,30 @@ export default function AdminAppointments() {
     }
   }
 
-  async function confirmCancelOffline(id: number) {
-    try {
-      const updated = await apiFetch(`/appointments/${id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ status: "cancelled" }),
-      });
-      mutate(updated);
-    } catch (err) {
-      console.error("Failed to cancel offline appointment:", err);
+  async function confirmCancel(target: CancelModalTarget) {
+    if (target.isOnline) {
+      try {
+        await fetch(`${BASE}/api/online-appointments/admin/${target.id}/cancel`, {
+          method: "PATCH",
+          credentials: "include",
+        });
+        setOnlineAppts(prev => prev.map(a => a.id === target.id ? { ...a, status: "cancelled", joinEnabled: false } : a));
+        loadOnline();
+      } catch (err) {
+        console.error("Failed to cancel online appointment:", err);
+        setOnlineErr("Cancel failed. Please try again.");
+      }
+    } else {
+      try {
+        const updated = await apiFetch(`/appointments/${target.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ status: "cancelled" }),
+        });
+        mutate(updated);
+        fetchAppts();
+      } catch (err) {
+        console.error("Failed to cancel offline appointment:", err);
+      }
     }
   }
 
@@ -1684,9 +2233,10 @@ export default function AdminAppointments() {
   const onlinePendingCount = onlineAppts.filter(a => ["pending", "confirmed"].includes(a.status) || a.joinEnabled).length;
   const onlineLiveCount = onlineAppts.filter(a => a.joinEnabled).length;
   const todayAppts = appts.filter(a => a.date === today);
-  const shown = filter === "all" ? appts : appts.filter(a => a.status === filter);
-  const paginatedOffline = shown.slice((offlinePage - 1) * PAGE_SIZE, offlinePage * PAGE_SIZE);
-  const paginatedOnline = onlineAppts.slice((onlinePage - 1) * PAGE_SIZE, onlinePage * PAGE_SIZE);
+  const shownOffline = filter === "all" ? appts : appts.filter(a => matchesStatusFilter(a.status, filter));
+  const shownOnline = filter === "all" ? onlineAppts : onlineAppts.filter(a => matchesStatusFilter(a.status, filter));
+  const paginatedOffline = shownOffline.slice((offlinePage - 1) * PAGE_SIZE, offlinePage * PAGE_SIZE);
+  const paginatedOnline = shownOnline.slice((onlinePage - 1) * PAGE_SIZE, onlinePage * PAGE_SIZE);
 
   useEffect(() => {
     setOfflinePage(1);
@@ -1741,11 +2291,11 @@ export default function AdminAppointments() {
           onConfirm={confirmDeleteOffline}
         />
       )}
-      {cancellingOfflineAppt && (
-        <OfflineCancelConfirmModal
-          appt={cancellingOfflineAppt}
-          onClose={() => setCancellingOfflineAppt(null)}
-          onConfirm={confirmCancelOffline}
+      {cancellingAppt && (
+        <CancelConfirmModal
+          appt={cancellingAppt}
+          onClose={() => setCancellingAppt(null)}
+          onConfirm={confirmCancel}
         />
       )}
       {rescheduleModal && (
@@ -1754,6 +2304,7 @@ export default function AdminAppointments() {
           onClose={() => setRescheduleModal(null)}
           onProposed={a => {
             mutate(a);
+            fetchAppts();
             loadOnline();
           }}
         />
@@ -1792,7 +2343,7 @@ export default function AdminAppointments() {
 
       {/* Main type tabs */}
       <div className="flex gap-2 mb-6 bg-muted/40 rounded-2xl p-1 border border-border">
-        <button onClick={() => setMainTab("inperson")}
+        <button onClick={() => handleTabChange("inperson")}
           className={cn("flex-1 py-2.5 text-sm font-semibold rounded-xl transition-all flex items-center justify-center gap-2",
             mainTab === "inperson" ? "bg-white shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground")}>
           <MapPin size={14} /> Offline
@@ -1800,7 +2351,7 @@ export default function AdminAppointments() {
             <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700">{pendingCount} new</span>
           )}
         </button>
-        <button onClick={() => setMainTab("online")}
+        <button onClick={() => handleTabChange("online")}
           className={cn("flex-1 py-2.5 text-sm font-semibold rounded-xl transition-all flex items-center justify-center gap-2",
             mainTab === "online" ? "bg-white shadow-sm text-blue-700" : "text-muted-foreground hover:text-foreground")}>
           <Video size={14} /> Online
@@ -1850,14 +2401,27 @@ export default function AdminAppointments() {
             </div>
           )}
 
+          {/* Online Filter tabs */}
+          <div className="flex flex-wrap gap-2">
+            {["all", "pending", "confirmed", "rescheduled", "completed", "cancelled"].map(s => (
+              <button key={s} onClick={() => handleFilterChange(s)}
+                className={cn("px-3.5 py-1.5 rounded-xl text-sm font-medium transition-all border capitalize",
+                  filter === s
+                    ? "bg-[#D95B2F] text-white border-[#D95B2F]/5"
+                    : "bg-white border-border text-muted-foreground")}>
+                {ONLINE_STATUS_LABELS[s] || s}
+              </button>
+            ))}
+          </div>
+
           {onlineLoading && onlineAppts.length === 0 ? (
             <div className="flex items-center justify-center py-16">
               <Loader2 size={24} className="animate-spin text-muted-foreground" />
             </div>
-          ) : onlineAppts.length === 0 ? (
+          ) : shownOnline.length === 0 ? (
             <div className="bg-white rounded-2xl border border-border p-12 text-center">
               <Video size={40} className="text-muted-foreground/20 mx-auto mb-3" />
-              <p className="font-semibold text-muted-foreground">No online appointments found</p>
+              <p className="font-semibold text-muted-foreground">No appointments found</p>
             </div>
           ) : (
             <OnlineAppointmentsTable
@@ -1865,7 +2429,16 @@ export default function AdminAppointments() {
               onJoinToggle={toggleJoin}
               onRenotify={renotify}
               onPrescriptionClick={appt => setUploadModalAppt(appt)}
-              onCancel={cancelAppt}
+              onCancel={(onlineAppt) => {
+                const code = onlineAppt.patient.patientCode || `A00${onlineAppt.patient.id}`;
+                setCancellingAppt({
+                  id: onlineAppt.id,
+                  patientName: onlineAppt.patient.name,
+                  patientCode: code,
+                  status: onlineAppt.status,
+                  isOnline: true,
+                });
+              }}
               onReschedule={(onlineAppt) => {
                 setRescheduleModal({
                   id: onlineAppt.id,
@@ -1878,13 +2451,14 @@ export default function AdminAppointments() {
                   followUpConfirmed: false,
                   paymentStatus: "paid",
                   createdAt: onlineAppt.createdAt,
-                } as Appt);
+                  isOnline: true,
+                } as any);
               }}
               onDelete={deleteAppt}
               onResetToPending={resetToPending}
               onMarkDone={markDone}
               currentPage={onlinePage}
-              totalItems={onlineAppts.length}
+              totalItems={shownOnline.length}
               pageSize={PAGE_SIZE}
               onPageChange={setOnlinePage}
             />
@@ -1898,8 +2472,8 @@ export default function AdminAppointments() {
 
           {/* Filter tabs */}
           <div className="flex flex-wrap gap-2">
-            {["all", "pending", "confirmed", "arrived", "completed", "reschedule_proposed", "cancelled"].map(s => (
-              <button key={s} onClick={() => setFilter(s)}
+            {["all", "pending", "confirmed", "arrived", "completed", "rescheduled", "cancelled"].map(s => (
+              <button key={s} onClick={() => handleFilterChange(s)}
                 className={cn("px-3.5 py-1.5 rounded-xl text-sm font-medium transition-all border capitalize",
                   filter === s
                     ? "bg-[#D95B2F] text-white border-[#D95B2F]/5"
@@ -1915,7 +2489,7 @@ export default function AdminAppointments() {
               <div className="py-16 text-center text-muted-foreground flex items-center justify-center gap-2">
                 <Loader2 size={16} className="animate-spin" /> Loading…
               </div>
-            ) : shown.length === 0 ? (
+            ) : shownOffline.length === 0 ? (
               <div className="py-16 text-center text-muted-foreground bg-white rounded-2xl border border-border">
                 No appointments found
               </div>
@@ -1924,14 +2498,20 @@ export default function AdminAppointments() {
                 appts={paginatedOffline}
                 onApprove={approve}
                 onReschedule={setRescheduleModal}
-                onCancel={(appt) => setCancellingOfflineAppt(appt)}
+                onCancel={(appt) => setCancellingAppt({
+                id: appt.id,
+                patientName: appt.patientName,
+                patientCode: (appt as any).patientCode || "—",
+                status: appt.status,
+                isOnline: false,
+              })}
                 onDelete={(appt) => setDeletingOfflineAppt(appt)}
                 onArrive={arrive}
                 onPay={setPayModal}
                 onFollowUp={setFollowUpModal}
                 onPrintReceipt={setReceiptModalAppt}
                 currentPage={offlinePage}
-                totalItems={shown.length}
+                totalItems={shownOffline.length}
                 pageSize={PAGE_SIZE}
                 onPageChange={setOfflinePage}
               />
@@ -1949,6 +2529,11 @@ export default function AdminAppointments() {
           margin: 8mm auto;
         }
         @media print {
+          .grecaptcha-badge {
+            visibility: hidden !important;
+            opacity: 0 !important;
+            display: none !important;
+          }
           html, body {
             margin: 0 !important;
             padding: 0 !important;

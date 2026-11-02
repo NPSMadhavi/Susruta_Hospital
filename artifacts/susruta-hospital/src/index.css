@@ -170,6 +170,14 @@ input[type="time"]::-webkit-calendar-picker-indicator {
   z-index: 9999 !important;
 }
 
+@media print {
+  .grecaptcha-badge {
+    visibility: hidden !important;
+    opacity: 0 !important;
+    display: none !important;
+  }
+}
+
 /* Centralized Modal Scroll Lock styles */
 html[data-modal-scroll-locked="true"],
 body[data-modal-scroll-locked="true"] {

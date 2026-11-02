@@ -844,6 +844,228 @@ export async function sendOnlineMeetingLinkEmail(opts: {
   });
 }
 
+// ── Appointment Reschedule Proposal Notification ─────────────
+export async function sendAppointmentRescheduleEmail(opts: {
+  to: string;
+  patientName: string;
+  type?: "offline" | "online";
+  originalDate?: string;
+  originalTimeSlot?: string;
+  newDate?: string;
+  newTimeSlot?: string;
+  additionalDates?: Array<{ date: string; time?: string }>;
+  options?: Array<{ date: string; time: string }>;
+}) {
+  const { to, patientName, type = "offline", originalDate, originalTimeSlot, newDate, newTimeSlot, additionalDates, options: directOptions } = opts;
+
+  const cfg = await getSmtpConfig();
+  if (!cfg) {
+    console.log(`[email] Reschedule notification -> ${to} — SMTP not configured`);
+    return;
+  }
+
+  const fmtDate = (d: string) => {
+    try {
+      return new Date(d + "T00:00:00").toLocaleDateString("en-IN", {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      });
+    } catch {
+      return d;
+    }
+  };
+
+  const typeLabel = type === "online" ? "Online Consultation" : "Offline Consultation";
+  const subject = `Appointment Rescheduled — Susruta Hospital`;
+
+  const allOptions: Array<{ date: string; time: string }> = [];
+  if (Array.isArray(directOptions) && directOptions.length > 0) {
+    for (const opt of directOptions) {
+      if (opt && opt.date) {
+        allOptions.push({ date: opt.date, time: opt.time || "" });
+      }
+    }
+  } else if (newDate) {
+    allOptions.push({ date: newDate, time: newTimeSlot || "" });
+    if (Array.isArray(additionalDates)) {
+      for (const opt of additionalDates) {
+        if (opt && opt.date) {
+          allOptions.push({ date: opt.date, time: opt.time || "" });
+        }
+      }
+    }
+  }
+
+  const optionsHtml = allOptions.length > 0
+    ? allOptions.map((opt, i) => `
+        <div style="background:#ffffff;border:1px solid #fed7aa;border-radius:10px;padding:14px 18px;margin-bottom:12px;">
+          <p style="color:#c2410c;font-size:12px;font-family:Arial,sans-serif;margin:0 0 4px;font-weight:bold;text-transform:uppercase;letter-spacing:0.5px;">Option ${i + 1}</p>
+          <p style="color:#1a3d2b;font-size:15px;font-weight:bold;font-family:Arial,sans-serif;margin:0 0 4px;">${fmtDate(opt.date)}</p>
+          <p style="color:#555;font-size:13px;font-family:Arial,sans-serif;margin:0;">${opt.time}</p>
+        </div>
+      `).join("")
+    : "";
+
+  const bodyHtml = `
+    <tr><td style="padding:36px 36px 24px;">
+      <p style="color:#444;font-size:15px;margin:0 0 12px;font-family:Arial,sans-serif;">Namaste, <strong>${patientName}</strong></p>
+      <p style="color:#555;font-size:15px;line-height:1.6;margin:0 0 20px;font-family:Arial,sans-serif;">
+        Your <strong>${typeLabel}</strong> appointment at Susruta Hospital has been proposed for rescheduling.
+      </p>
+      <div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:12px;padding:20px 24px;margin:0 0 24px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+          <tr><td style="padding:4px 0 12px;">
+            <p style="color:#c2410c;font-size:12px;font-family:Arial,sans-serif;margin:0;text-transform:uppercase;letter-spacing:0.5px;font-weight:bold;">Status</p>
+            <p style="color:#9a3412;font-size:14px;font-weight:bold;font-family:Arial,sans-serif;margin:2px 0 0;">Rescheduled</p>
+          </td></tr>
+          ${originalDate ? `<tr><td style="padding:4px 0 12px;">
+            <p style="color:#888;font-size:11px;font-family:Arial,sans-serif;margin:0;text-transform:uppercase;letter-spacing:0.5px;">Current Appointment</p>
+            <p style="color:#777;font-size:13px;font-family:Arial,sans-serif;margin:2px 0 0;">${fmtDate(originalDate)}${originalTimeSlot ? ` · ${originalTimeSlot}` : ""}</p>
+          </td></tr>` : ""}
+        </table>
+        <p style="color:#c2410c;font-size:12px;font-family:Arial,sans-serif;margin:12px 0 8px;text-transform:uppercase;letter-spacing:0.5px;font-weight:bold;">Proposed Schedules (Please Choose One)</p>
+        ${optionsHtml}
+      </div>
+      <p style="color:#1a3d2b;font-size:14px;line-height:1.6;margin:0 0 20px;font-family:Arial,sans-serif;font-weight:bold;">
+        Please log in to your Patient Portal and select one of the available schedules to confirm your appointment.
+      </p>
+      <p style="color:#555;font-size:14px;line-height:1.6;margin:0 0 20px;font-family:Arial,sans-serif;">
+        If you need any assistance or prefer a different slot, please contact our team at <strong>+91 9492068180</strong>.
+      </p>
+      <p style="color:#999;font-size:12px;font-family:Arial,sans-serif;margin:0;">
+        Dr. P. Murali Krishna — Susruta Hospital, Tirupati
+      </p>
+    </td></tr>`;
+
+  const html = emailWrapper(bodyHtml);
+  const text = [
+    `Namaste, ${patientName}`,
+    "",
+    `Your ${typeLabel} appointment at Susruta Hospital has been proposed for rescheduling.`,
+    "",
+    "Proposed Schedules:",
+    ...allOptions.map((opt, i) => `Option ${i + 1}:\n${fmtDate(opt.date)}\n${opt.time}\n`),
+    originalDate ? `Current Schedule: ${fmtDate(originalDate)}${originalTimeSlot ? ` (${originalTimeSlot})` : ""}\n` : "",
+    "Please log in to your Patient Portal and select one of the available schedules.",
+    "",
+    "You can review your appointment in your patient portal or call us at +91 9492068180 for any queries.",
+    "",
+    "─────────────────────────────────────────",
+    "Dr. P. Murali Krishna — Susruta Hospital · Tirupati · +91 9492068180",
+  ].filter(Boolean).join("\n");
+
+  await buildTransport(cfg).sendMail({
+    from: senderStr(cfg.fromName, cfg.fromEmail),
+    to,
+    subject,
+    html,
+    text,
+    attachments: logoAttachments(),
+  });
+}
+
+// ── Online Consultation Reschedule Confirmation Email ─────────
+export async function sendOnlineRescheduleConfirmedEmail(opts: {
+  to: string;
+  patientName: string;
+  slotDate: string;
+  startTime: string;
+  endTime: string;
+}) {
+  const { to, patientName, slotDate, startTime, endTime } = opts;
+
+  const cfg = await getSmtpConfig();
+  if (!cfg) {
+    console.log(`[email] Reschedule confirmation -> ${to} — SMTP not configured`);
+    return;
+  }
+
+  const fmtDate = (d: string) => {
+    try {
+      return new Date(d + "T00:00:00").toLocaleDateString("en-IN", {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      });
+    } catch {
+      return d;
+    }
+  };
+
+  function fmtTime(t: string) {
+    const [h, m] = t.split(":").map(Number);
+    const ampm = h >= 12 ? "PM" : "AM";
+    return `${h % 12 || 12}:${m.toString().padStart(2, "0")} ${ampm}`;
+  }
+
+  const subject = `Your Online Consultation is Confirmed — Susruta Hospital`;
+
+  const bodyHtml = `
+    <tr><td style="padding:36px 36px 24px;">
+      <p style="color:#444;font-size:15px;margin:0 0 12px;font-family:Arial,sans-serif;">Namaste, <strong>${patientName}</strong></p>
+      <p style="color:#555;font-size:15px;line-height:1.6;margin:0 0 20px;font-family:Arial,sans-serif;">
+        Your online consultation with <strong>Dr. P. Murali Krishna</strong> has been successfully rescheduled and <strong style="color:#1a7a4a;">confirmed</strong>.
+      </p>
+      <div style="background:#f0f7f4;border-radius:12px;padding:20px 24px;margin:0 0 24px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+          <tr><td style="padding:4px 0 12px;">
+            <p style="color:#666;font-size:12px;font-family:Arial,sans-serif;margin:0;text-transform:uppercase;letter-spacing:0.5px;">Status</p>
+            <p style="color:#1a7a4a;font-size:14px;font-weight:bold;font-family:Arial,sans-serif;margin:2px 0 0;">Confirmed</p>
+          </td></tr>
+          <tr><td style="padding:4px 0 12px;">
+            <p style="color:#666;font-size:12px;font-family:Arial,sans-serif;margin:0;text-transform:uppercase;letter-spacing:0.5px;">New Date</p>
+            <p style="color:#1a3d2b;font-size:14px;font-weight:bold;font-family:Arial,sans-serif;margin:2px 0 0;">${fmtDate(slotDate)}</p>
+          </td></tr>
+          <tr><td style="padding:4px 0;">
+            <p style="color:#666;font-size:12px;font-family:Arial,sans-serif;margin:0;text-transform:uppercase;letter-spacing:0.5px;">Time Slot</p>
+            <p style="color:#1a3d2b;font-size:14px;font-weight:bold;font-family:Arial,sans-serif;margin:2px 0 0;">${fmtTime(startTime)} – ${fmtTime(endTime)}</p>
+          </td></tr>
+        </table>
+      </div>
+      <p style="color:#555;font-size:14px;line-height:1.6;margin:0 0 20px;font-family:Arial,sans-serif;">
+        You can access your consultation details and join the call directly from your <strong>Patient Portal</strong> at the scheduled time.
+      </p>
+      <div style="background:#fff8f0;border:1px solid #f0c080;border-radius:10px;padding:14px 18px;margin:0 0 20px;">
+        <p style="color:#7a4800;font-size:13px;font-family:Arial,sans-serif;margin:0;line-height:1.6;">
+          <strong>Tips:</strong> Please log in 2–3 minutes early. Keep your medical reports or documents uploaded. Ensure a stable internet connection.
+        </p>
+      </div>
+      <p style="color:#999;font-size:12px;font-family:Arial,sans-serif;margin:0;">
+        Dr. P. Murali Krishna — Susruta Hospital, Tirupati · +91 9492068180
+      </p>
+    </td></tr>`;
+
+  const html = emailWrapper(bodyHtml);
+  const text = [
+    `Namaste, ${patientName}`,
+    "",
+    "Your online consultation with Dr. P. Murali Krishna has been successfully rescheduled and CONFIRMED.",
+    "",
+    `Date: ${fmtDate(slotDate)}`,
+    `Time: ${fmtTime(startTime)} – ${fmtTime(endTime)}`,
+    "Status: Confirmed",
+    "",
+    "You can access your consultation details and join the video consultation from your Patient Portal at the scheduled time.",
+    "",
+    "Tips: Please log in 2–3 minutes early. Ensure stable internet connection.",
+    "",
+    "─────────────────────────────────────────",
+    "Susruta Hospital · Tirupati · +91 9492068180",
+  ].join("\n");
+
+  await buildTransport(cfg).sendMail({
+    from: senderStr(cfg.fromName, cfg.fromEmail),
+    to,
+    subject,
+    html,
+    text,
+    attachments: logoAttachments(),
+  });
+}
+
 // ── Donation Thank-You Email ──────────────────────────────────
 export async function sendDonationThankYou({ to, name, patientCode, amount, lastSixDigits, donationDate }: {
   to: string; name: string; patientCode?: string | null; amount: string; lastSixDigits: string; donationDate: string;

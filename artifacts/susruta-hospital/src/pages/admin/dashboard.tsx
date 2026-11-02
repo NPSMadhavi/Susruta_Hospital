@@ -90,13 +90,18 @@ export default function AdminDashboard() {
     return `${h12}:${m < 10 ? "0" + m : m} ${ampm}`;
   };
 
+  const formatStatus = (s: string) => {
+    if (s === "reschedule_proposed" || s === "reschedule_accepted") return "Rescheduled";
+    return s ? s.charAt(0).toUpperCase() + s.slice(1) : "Pending";
+  };
+
   const normalizedOffline = appointments.map((a: any) => ({
     id: `offline-${a.id}`,
     patientName: a.patientName || a.patient?.name || "Unknown Patient",
     dateTime: `${a.date || ''} ${a.timeSlot ? 'at ' + a.timeSlot : ''}`.trim(),
     phone: a.patientPhone || a.patient?.phone || "N/A",
     type: "Offline" as const,
-    status: a.status ? a.status.charAt(0).toUpperCase() + a.status.slice(1) : "Pending",
+    status: formatStatus(a.status),
     sortKey: a.createdAt || a.date || "",
   }));
 
@@ -109,7 +114,7 @@ export default function AdminDashboard() {
       dateTime: `${slotDate} ${slotTime ? 'at ' + slotTime : ''}`.trim(),
       phone: a.patient?.phone || "N/A",
       type: "Online" as const,
-      status: a.status ? a.status.charAt(0).toUpperCase() + a.status.slice(1) : "Pending",
+      status: formatStatus(a.status),
       sortKey: a.createdAt || slotDate || "",
     };
   });
@@ -188,12 +193,8 @@ export default function AdminDashboard() {
                       <td className="p-4 font-medium text-foreground">{apt.patientName}</td>
                       <td className="p-4">{apt.dateTime}</td>
                       <td className="p-4">{apt.phone}</td>
-                      <td className="p-4">
-                        <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-sm font-semibold ${
-                          apt.type === 'Online'
-                            ?'text-[#1B3227]'
-                            :'text-[#1B3227]'
-                        }`}>
+                      <td className="p-4 text-left">
+                        <span className="font-semibold text-[#1B3227]">
                           {apt.type}
                         </span>
                       </td>
@@ -205,6 +206,8 @@ export default function AdminDashboard() {
                             ? 'bg-amber-50 text-amber-700 border border-amber-200'
                             : apt.status.toLowerCase() === 'confirmed'
                             ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                            : apt.status.toLowerCase() === 'rescheduled'
+                            ? 'bg-orange-50 text-orange-700 border border-orange-200'
                             : 'bg-gray-50 text-gray-700 border border-gray-200'
                         }`}>
                           {apt.status}
