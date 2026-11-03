@@ -4,7 +4,7 @@ import * as XLSX from "xlsx";
 import { db, subscribersTable } from "@workspace/db";
 import { eq, desc, and, ne } from "drizzle-orm";
 import { requireAdmin } from "../lib/auth";
-import { sendSubscriptionConfirmation, sendBroadcastEmail, verifyUnsubscribeToken } from "../lib/email";
+import { sendSubscriptionConfirmation, sendBroadcastEmail, verifyUnsubscribeToken, getEmblemUrl } from "../lib/email";
 import { verifyRecaptcha } from "../lib/recaptcha";
 import { z } from "zod/v4";
 

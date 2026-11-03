@@ -693,7 +693,6 @@ export function DigitalPrescriptionPages({ data }: { data: PrintPrescriptionData
                                 }}
                               >
                                 <div className="flex items-center gap-1.5 text-[10px] font-bold text-[#475569] tracking-wider mb-1">
-                                  <FileEdit size={11} className="text-[#64748B]" />
                                   <span>Medical Notes</span>
                                 </div>
                                 <div className="text-[11px] text-[#1E293B] font-medium leading-relaxed space-y-0.5 pl-0.5">

@@ -8,7 +8,8 @@ import {
   CheckCircle2, AlertCircle, Loader2, X, Download, User, ZoomIn, Eye,
   ChevronDown, ChevronUp, Mail, MailCheck, StickyNote, Save, ClipboardList,
   Stethoscope, CloudUpload, FilePlus2, Heart, IndianRupee, Search, ArrowLeft, ExternalLink,
-  Printer, Plus, Link as LinkIcon, AlertTriangle, Building2, UserCheck, FlaskConical, FileEdit, Trash2, Contact
+  Printer, Plus, Link as LinkIcon, AlertTriangle, Building2, UserCheck, FlaskConical, FileEdit, Trash2, Contact,
+  Pencil
 } from "lucide-react";
 import { VideoCall } from "@/components/VideoCall";
 import { useActiveCall } from "@/context/ActiveCallContext";
@@ -700,6 +701,7 @@ function PrescriptionModal({
   patientCode: initialPatientCode,
   patientAge: initialPatientAge,
   patientGender: initialPatientGender,
+  initialMode = "select",
   onSaved,
   onClose,
   onDocClick,
@@ -709,11 +711,12 @@ function PrescriptionModal({
   patientCode?: string;
   patientAge?: number | string | null;
   patientGender?: string | null;
+  initialMode?: "select" | "digital";
   onSaved: (rx: Prescription) => void;
   onClose: () => void;
   onDocClick: (doc: DocFile) => void;
 }) {
-  const [mode, setMode] = useState<"select" | "digital">("select");
+  const [mode, setMode] = useState<"select" | "digital">(initialMode);
   const [uploading, setUploading] = useState(false);
   const [uploadErr, setUploadErr] = useState("");
   const uploadFileInputRef = useRef<HTMLInputElement>(null);
@@ -820,11 +823,13 @@ function PrescriptionModal({
                 <ClipboardList size={20} />
               </div>
               <div>
-                <h3 className="font-extrabold text-[#1E293B] text-lg leading-snug">Add Prescription</h3>
+                <h3 className="font-extrabold text-[#1E293B] text-lg leading-snug">
+                  {Boolean(appt?.prescription?.notes || appt?.prescription?.photoObjectPath) ? "Edit Prescription" : "Add Prescription"}
+                </h3>
                 <div className="text-xs text-[#64748B] mt-0.5 flex items-center gap-1.5 font-medium">
-                  <span>Patient: <strong className="text-[#1E293B] font-bold">{patientName}</strong></span>
+                  <span className="bg-[#D95B2F]/10 text-[#D95B2F] px-2 py-0.5 rounded-md text-[11px] font-semibold border border-[#D95B2F]">ID: {patientCode}</span>
                   <span className="text-slate-300">•</span>
-                  <span className="bg-slate-100 text-slate-600 px-2 py-0.5 rounded-md text-[11px] font-semibold border border-slate-200/60">ID: {patientCode}</span>
+                  <span><strong className="text-[#1E293B] font-bold">{patientName}</strong></span>
                 </div>
               </div>
             </div>
@@ -1850,7 +1855,9 @@ function DigitalPrescriptionForm({
           <div className="w-9 h-9 rounded-xl bg-[#FEECE5] border border-[#FDCFBF] flex items-center justify-center text-[#D95B2F] shrink-0 shadow-2xs">
             <ClipboardList size={18} />
           </div>
-          <h3 className="font-extrabold text-[#1E293B] text-lg tracking-tight">Add Prescription</h3>
+          <h3 className="font-extrabold text-[#1E293B] text-lg tracking-tight">
+            {Boolean(existingRxData || appt?.prescription) ? "Edit Prescription" : "Add Prescription"}
+          </h3>
         </div>
         <button
           onClick={onClose}
@@ -1865,23 +1872,25 @@ function DigitalPrescriptionForm({
         {/* Section 1: Patient Details */}
         <div>
           <div className="flex items-center gap-2 mb-3">
-            <Contact size={16} className="text-[#B84A2A]" />
             <h4 className="font-bold text-sm text-[#2C1810]">Patient Details</h4>
           </div>
 
           <div className="bg-[#FAF7F2] border border-[#EFE9DF] rounded-2xl p-4 sm:p-5">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              {/* Card 1: Patient Full Name */}
+
+              {/* Card 1: Patient ID / IPD */}
+              <div className="bg-white rounded-xl p-3 border border-[#E8E3DA] shadow-2xs">
+                <label className="text-[10px] font-bold text-[#8C7E72] block mb-1 tracking-wider">Patient ID</label>
+                <p className="font-bold text-xs text-[#1E293B] font-mono truncate">{patientCode || "-"}</p>
+              </div>
+
+              {/* Card 2: Patient Full Name */}
               <div className="bg-white rounded-xl p-3 border border-[#E8E3DA] shadow-2xs">
                 <label className="text-[10px] font-bold text-[#8C7E72] block mb-1 tracking-wider">Patient Full Name</label>
                 <p className="font-bold text-xs text-[#1E293B] truncate">{patientName || "-"}</p>
               </div>
 
-              {/* Card 2: Patient ID / IPD */}
-              <div className="bg-white rounded-xl p-3 border border-[#E8E3DA] shadow-2xs">
-                <label className="text-[10px] font-bold text-[#8C7E72] block mb-1 tracking-wider">Patient ID</label>
-                <p className="font-bold text-xs text-[#1E293B] font-mono truncate">{patientCode || "-"}</p>
-              </div>
+              
 
               {/* Card 3: Age/Gender */}
               <div className="bg-white rounded-xl p-3 border border-[#E8E3DA] shadow-2xs">
@@ -1916,9 +1925,7 @@ function DigitalPrescriptionForm({
         <div>
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
-              <div className="w-4 h-4 rounded-xs bg-[#B84A2A] text-white flex items-center justify-center font-bold text-[11px] shrink-0">
-                <Plus size={11} strokeWidth={3} />
-              </div>
+              
               <h4 className="font-bold text-sm text-[#2C1810]">Ayurvedic Medicinal Formulations</h4>
             </div>
 
@@ -2224,7 +2231,7 @@ function DigitalPrescriptionForm({
                         </div>
 
                         {/* Action */}
-                        <div className="flex items-center justify-center h-full w-full border-l border-[#E2E4DE]">
+                        <div className="flex items-start justify-center h-full w-full border-l border-[#E2E4DE] pt-4">
                           <button
                             type="button"
                             onClick={() => removeFormulationRow(row.id)}
@@ -2239,7 +2246,7 @@ function DigitalPrescriptionForm({
                       {/* Medical Notes Strip */}
                       <div className="px-4 py-2.5 bg-[#FAF8F5]/60 border-t border-[#EAE5DC]">
                         <div className="flex items-center gap-1.5 text-xs font-bold text-[#475569] mb-1">
-                          <FileEdit size={13} className="text-[#64748B]" />
+                          
                           <span>Medical Notes</span>
                         </div>
                         <textarea
@@ -2486,7 +2493,7 @@ function DigitalPrescriptionForm({
                     {/* Medical Notes Strip */}
                     <div className="pt-1">
                       <div className="flex items-center gap-1.5 text-xs font-bold text-[#475569] mb-1">
-                        <FileEdit size={13} className="text-[#64748B]" />
+                        
                         <span>Medical Notes</span>
                       </div>
                       <textarea
@@ -2832,6 +2839,7 @@ export default function DoctorPortal() {
   const [showUploadDocModal, setShowUploadDocModal] = useState(false);
   const [showAddRxModal, setShowAddRxModal] = useState(false);
   const [rxTargetAppt, setRxTargetAppt] = useState<AnyAppt | null>(null);
+  const [rxModalMode, setRxModalMode] = useState<"select" | "digital">("select");
   const [activePrintData, setActivePrintData] = useState<PrintPrescriptionData | null>(null);
   const [downloadingDocId, setDownloadingDocId] = useState<string | number | null>(null);
   const { toast } = useToast();
@@ -3628,7 +3636,7 @@ export default function DoctorPortal() {
 
                             {/* Row 3 - Visits & Documents */}
                             <p className="text-xs text-gray-500 font-medium">
-                              {patient.appointments.length} visits&nbsp;&nbsp; • &nbsp;&nbsp;📄 {patient.documents.length} docs
+                              {patient.appointments.length} visits&nbsp;&nbsp; •&nbsp;&nbsp; {patient.documents.length} docs
                             </p>
                           </div>
                           <ChevronRight size={18} className="text-[#D95B2F] shrink-0" />
@@ -3897,20 +3905,6 @@ export default function DoctorPortal() {
                   </div>
                   <h1 className="text-xl font-extrabold text-gray-900">{selectedPatient.name}</h1>
                 </div>
-
-                <button
-                  onClick={() => {
-                    const target = (selectedPatient.appointments && selectedPatient.appointments.length > 0)
-                      ? selectedPatient.appointments[0]
-                      : activeApptForPatient;
-                    setRxTargetAppt(target as any);
-                    setShowAddRxModal(true);
-                  }}
-                  className="bg-[#D95B2F] hover:bg-[#C84F27] text-white px-6 py-3 rounded-xl font-bold text-sm shadow-md transition-all flex items-center gap-2 active:scale-95 cursor-pointer"
-                >
-                  <Plus size={15} />
-                  <span>Add Prescription</span>
-                </button>
               </div>
 
               {/* 1. MEDICAL DOCUMENTS */}
@@ -4052,6 +4046,7 @@ export default function DoctorPortal() {
                   isImg: boolean;
                   handleView: () => void;
                   handleDownload: () => void;
+                  handleEdit?: () => void;
                   downloadUrl?: string;
                 }> = [];
 
@@ -4066,6 +4061,30 @@ export default function DoctorPortal() {
                   const slotTime = a.timeLabel || "10 AM – 1:30 PM";
                   const consultType = getConsultationType(a);
                   const uploadedDate = a.prescription?.updatedAt ? fmtDateShort(a.prescription.updatedAt) : dateStrShort;
+
+                  const apptToEdit: any = {
+                    ...a,
+                    type: a.type || "online",
+                    patientDocs: selectedPatient.documents || [],
+                    createdAt: selectedPatient.createdAt || new Date().toISOString(),
+                    notes: a.prescription?.notes || null,
+                    patient: (a as any).patient || {
+                      id: selectedPatient.id,
+                      patientCode: selectedPatient.patientCode,
+                      name: selectedPatient.name,
+                      email: selectedPatient.email,
+                      phone: selectedPatient.phone,
+                      age: selectedPatient.age ?? null,
+                      gender: selectedPatient.gender ?? null,
+                    },
+                    prescription: a.prescription,
+                  };
+
+                  const onEditThisRx = () => {
+                    setRxTargetAppt(apptToEdit);
+                    setRxModalMode(digitalData ? "digital" : "select");
+                    setShowAddRxModal(true);
+                  };
 
                   if (photoPath) {
                     const isImg = isImage({ name: photoPath, objectPath: photoPath, contentType: photoPath.endsWith(".pdf") ? "application/pdf" : "image/jpeg", size: 0 });
@@ -4101,6 +4120,7 @@ export default function DoctorPortal() {
                       handleDownload: async () => {
                         await downloadFileDirectly(downloadUrl, fileName);
                       },
+                      handleEdit: onEditThisRx,
                       downloadUrl,
                     });
                   }
@@ -4147,6 +4167,7 @@ export default function DoctorPortal() {
                       handleDownload: () => {
                         downloadPrescriptionPdf(printData, fileName);
                       },
+                      handleEdit: onEditThisRx,
                       downloadUrl,
                     });
                   }
@@ -4166,7 +4187,7 @@ export default function DoctorPortal() {
                     {rxDocs.length === 0 ? (
                       <div className="p-6 text-center text-xs text-gray-400 bg-slate-50 rounded-2xl border border-gray-100 flex flex-col items-center justify-center gap-1.5">
                         <StickyNote size={20} className="text-gray-300" />
-                        <span>No prescriptions recorded yet. Click <b>+ Add Prescription</b> to issue a prescription.</span>
+                        <span>No prescriptions recorded yet.</span>
                       </div>
                     ) : (
                       <div className={cn("space-y-2.5", rxDocs.length > 5 && "max-h-[580px] overflow-y-auto pr-1.5 scrollbar-thin")}>
@@ -4199,6 +4220,18 @@ export default function DoctorPortal() {
                                 >
                                   <Eye size={18} />
                                 </button>
+
+                                {doc.handleEdit && (
+                                  <button
+                                    type="button"
+                                    onClick={doc.handleEdit}
+                                    className="p-2 text-gray-400 hover:text-[#D95B2F] hover:bg-orange-50 rounded-xl transition-colors cursor-pointer"
+                                    title="Edit Prescription"
+                                  >
+                                    <Pencil size={18} />
+                                  </button>
+                                )}
+                                
                                 <button
                                   type="button"
                                   disabled={downloadingDocId === doc.id}
@@ -4310,58 +4343,6 @@ export default function DoctorPortal() {
                 );
               })()}
 
-              {/* 4. DOCTOR NOTE'S HISTORY */}
-              {/* {(() => {
-                const sortedAppts = [...selectedPatient.appointments].sort((a, b) => (b.date || "").localeCompare(a.date || ""));
-                const notesWithData = sortedAppts
-                  .map(a => {
-                    const cleaned = cleanDoctorNotes(a.prescription?.notes);
-                    if (!cleaned) return null;
-                    return {
-                      title: "Clinical Note",
-                      dateLabel: `${fmtDateShort(a.date)} • ${a.timeLabel}`,
-                      text: cleaned,
-                    };
-                  })
-                  .filter(Boolean) as { title: string; dateLabel: string; text: string }[];
-
-                return (
-                  <section>
-                    <div className="flex items-center gap-2 mb-3">
-                      <FileEdit size={16} className="text-[#64748b]" />
-                      <h2 className="text-md font-bold text-[#64748b]">
-                        Doctor Note's History ({notesWithData.length})
-                      </h2>
-                    </div>
-
-                    {notesWithData.length === 0 ? (
-                      <div className="p-6 text-center text-xs text-gray-400 bg-slate-50 rounded-2xl border border-gray-100 flex flex-col items-center justify-center gap-1.5">
-                        <FileEdit size={20} className="text-gray-300" />
-                        <span>No doctor notes recorded yet. Clinical notes written when giving prescription will appear here.</span>
-                      </div>
-                    ) : (
-                      <div className={cn("space-y-2.5", notesWithData.length > 5 && "max-h-[460px] overflow-y-auto pr-1.5 scrollbar-thin")}>
-                        {notesWithData.map((note, idx) => (
-                          <div
-                            key={idx}
-                            className="bg-white border border-gray-200/90 rounded-2xl p-4 space-y-2 hover:border-gray-300 transition-all shadow-2xs"
-                          >
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span className="w-2 h-2 rounded-full bg-[#D95B2F] shrink-0" />
-                              <h4 className="text-sm font-bold text-gray-900">{note.title}</h4>
-                              <span className="text-xs text-gray-400 font-medium">• {note.dateLabel}</span>
-                            </div>
-                            <p className="text-xs text-gray-600 leading-relaxed font-normal pl-4">
-                              {note.text}
-                            </p>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </section>
-                );
-              })()} */}
-
             </div>
           ) : selectedAppt ? (
             /* Selected Appointment Details Panel */
@@ -4376,20 +4357,11 @@ export default function DoctorPortal() {
                   <div className="min-w-0">
                     <div className="flex items-center gap-2.5 flex-wrap">
                       <h1 className="text-xl font-bold text-[#1e293b] truncate">{selectedAppt.patient.name}</h1>
-                      {/* <span className={cn(
-                        "text-[10px] font-semibold px-2.5 py-0.5 rounded-md border",
-                        selectedAppt.type === "online" ? "bg-[#dbeafe] text-[#1e40af] border-blue-200" : "bg-[#d1fae5] text-[#047857] border-emerald-200"
-                      )}>
-                        {selectedAppt.type === "online" ? "Online" : "Offline"}
-                      </span> */}
-                      {/* <span className={cn("text-[10px] font-semibold px-2.5 py-0.5 rounded-md border", STATUS_PILL[selectedAppt.status] ?? STATUS_PILL.pending)}>
-                        {STATUS_LABEL[selectedAppt.status] ?? selectedAppt.status}
-                      </span> */}
                     </div>
                   </div>
                 </div>
 
-                {selectedAppt.type === "online" || selectedAppt.status === "completed" ? (
+                {section === "rxneeded" ? (
                   <div className="flex items-center gap-2">
                     {selectedAppt.type === "offline" && selectedAppt.status === "completed" && (
                       <span className="text-xs font-bold text-emerald-600 flex items-center gap-1 mr-1">
@@ -4399,6 +4371,7 @@ export default function DoctorPortal() {
                     <button
                       onClick={() => {
                         setRxTargetAppt(selectedAppt);
+                        setRxModalMode("select");
                         setShowAddRxModal(true);
                       }}
                       className="bg-[#D95B2F] hover:bg-[#C84F27] text-white px-6 py-3 rounded-xl font-bold text-sm shadow-md transition-all flex items-center gap-2 active:scale-95 cursor-pointer"
@@ -4407,6 +4380,12 @@ export default function DoctorPortal() {
                       <span>Add Prescription</span>
                     </button>
                   </div>
+                ) : selectedAppt.type === "online" ? (
+                  null
+                ) : selectedAppt.status === "completed" ? (
+                  <span className="text-xs font-bold text-emerald-600 flex items-center gap-1 mr-1">
+                    <CheckCircle2 size={16} /> Visit Completed
+                  </span>
                 ) : (
                   <button
                     onClick={() => markOfflineCompleted(selectedAppt.id)}
@@ -4566,7 +4545,7 @@ export default function DoctorPortal() {
                                 {doc.name}
                               </span>
                             </div>
-                            <ZoomIn size={16} className="text-gray-400 group-hover:text-gray-600 shrink-0 ml-2" />
+                            <Eye size={16} className="text-gray-400 group-hover:text-gray-600 shrink-0 ml-2" />
                           </div>
                         ))
                       )}
@@ -4607,7 +4586,7 @@ export default function DoctorPortal() {
         />
       )}
 
-      {/* Add Prescription Modal */}
+      {/* Add / Edit Prescription Modal */}
       {showAddRxModal && (rxTargetAppt || activeApptForPatient || selectedAppt || selectedPatient) && (
         <PrescriptionModal
           patientName={selectedPatient?.name || (rxTargetAppt || activeApptForPatient || selectedAppt)?.patient?.name || "Patient"}
@@ -4628,6 +4607,7 @@ export default function DoctorPortal() {
             ?? (online.find(a => a.patient.id === selectedPatient?.id || (a.patient.name && selectedPatient?.name && a.patient.name.toLowerCase() === selectedPatient.name.toLowerCase()))?.patient?.gender)
             ?? (offline.find(a => a.patient.id === selectedPatient?.id || (a.patient.name && selectedPatient?.name && a.patient.name.toLowerCase() === selectedPatient.name.toLowerCase()))?.patient?.gender)
           }
+          initialMode={rxModalMode}
           appt={(rxTargetAppt || activeApptForPatient || selectedAppt || {
             id: selectedPatient?.id || 1,
             patient: {
@@ -4645,6 +4625,7 @@ export default function DoctorPortal() {
           onClose={() => {
             setShowAddRxModal(false);
             setRxTargetAppt(null);
+            setRxModalMode("select");
           }}
           onDocClick={d => setPreviewDoc(d)}
         />

@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AdminPagination } from "@/components/admin/AdminPagination";
+import { HOSPITAL_LOGO_DATA_URL } from "@/lib/hospital-logo-b64";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 const API = `${BASE}/api`;
@@ -51,30 +52,60 @@ function ToolBtn({ title, onClick, active, children }: {
 
 // ── Email Preview wrapper (mirrors the real email template) ──
 function EmailPreview({ subject, bodyHtml }: { subject: string; bodyHtml: string }) {
-  const styledBody = bodyHtml
+  const styledBody = (bodyHtml || "")
     .replace(/<h1(?=[> ])/g, '<h1 style="color:#1a3d2b;font-size:22px;font-weight:bold;margin:0 0 14px;"')
     .replace(/<h2(?=[> ])/g, '<h2 style="color:#1a3d2b;font-size:18px;font-weight:bold;margin:0 0 12px;"')
     .replace(/<h3(?=[> ])/g, '<h3 style="color:#2d6a4f;font-size:15px;font-weight:bold;margin:0 0 10px;"')
     .replace(/<p(?=[> ])/g, '<p style="color:#555;font-size:14px;line-height:1.7;margin:0 0 12px;"')
-    .replace(/<ul(?=[> ])/g, '<ul style="color:#555;font-size:14px;line-height:1.7;margin:0 0 12px;padding-left:20px;"')
-    .replace(/<ol(?=[> ])/g, '<ol style="color:#555;font-size:14px;line-height:1.7;margin:0 0 12px;padding-left:20px;"')
-    .replace(/<li(?=[> ])/g, '<li style="margin-bottom:4px;"')
+    .replace(/<ul(?=[> ])/g, '<ul style="color:#555;font-size:14px;line-height:1.7;margin:0 0 12px;padding-left:24px;list-style-type:disc;"')
+    .replace(/<ol(?=[> ])/g, '<ol style="color:#555;font-size:14px;line-height:1.7;margin:0 0 12px;padding-left:24px;list-style-type:decimal;"')
+    .replace(/<li(?=[> ])/g, '<li style="display:list-item;list-style-type:inherit;margin-bottom:4px;"')
     .replace(/<blockquote(?=[> ])/g, '<blockquote style="border-left:4px solid #2d6a4f;margin:0 0 14px;padding:12px 16px;background:#f0f7f4;border-radius:0 6px 6px 0;font-style:italic;"')
     .replace(/<hr(?=[> /])/g, '<hr style="border:none;border-top:1px solid #e8e8e8;margin:18px 0;"')
     .replace(/<strong(?=[> ])/g, '<strong style="color:#333;"');
 
   return (
     <div className="bg-gray-100 rounded-xl p-4 overflow-auto max-h-[420px]">
+      <style>{`
+        .email-preview-body ol {
+          list-style-type: decimal !important;
+          padding-left: 1.75rem !important;
+          margin: 0.5rem 0 !important;
+        }
+        .email-preview-body ol li {
+          display: list-item !important;
+          list-style-type: decimal !important;
+        }
+        .email-preview-body ul {
+          list-style-type: disc !important;
+          padding-left: 1.75rem !important;
+          margin: 0.5rem 0 !important;
+        }
+        .email-preview-body ul li {
+          display: list-item !important;
+          list-style-type: disc !important;
+        }
+      `}</style>
       <div style={{ maxWidth: 480, margin: "0 auto", background: "#fff", borderRadius: 12, overflow: "hidden", boxShadow: "0 2px 10px rgba(0,0,0,0.08)", fontFamily: "Arial,sans-serif" }}>
         {/* Header */}
-        <div style={{ background: "#1a3d2b", padding: "24px 28px", textAlign: "center" }}>
-          <div style={{ color: "#fff", fontWeight: "bold", fontSize: 18, letterSpacing: 0.5 }}>SUSRUTA HOSPITAL</div>
-          <div style={{ color: "rgba(255,255,255,0.6)", fontSize: 11, marginTop: 4 }}>Authentic Ayurvedic Healthcare · Tirupati</div>
+        <div style={{ background: "#1a3d2b", padding: "20px 14px", textAlign: "center" }}>
+          <div style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "8px", whiteSpace: "nowrap" }}>
+            <img
+              src={HOSPITAL_LOGO_DATA_URL}
+              alt="Susruta Hospital"
+              style={{ width: "28px", height: "28px", objectFit: "contain", verticalAlign: "middle", flexShrink: 0 }}
+            />
+            <span style={{ color: "#fff", fontWeight: "bold", fontSize: 17, letterSpacing: 0.5, whiteSpace: "nowrap" }}>SUSRUTA HOSPITAL</span>
+          </div>
+          <div style={{ color: "rgba(255,255,255,0.85)", fontSize: 11, marginTop: 5, whiteSpace: "nowrap", letterSpacing: 0.3 }}>Authentic Ayurvedic Healthcare · Tirupati</div>
         </div>
         {/* Body */}
         <div style={{ padding: "28px 28px 20px" }}>
           <p style={{ color: "#444", fontSize: 14, margin: "0 0 18px" }}>Namaste, <strong>[Subscriber Name]</strong> 🙏</p>
-          <div dangerouslySetInnerHTML={{ __html: styledBody || '<p style="color:#aaa;font-size:14px;">Your message will appear here…</p>' }} />
+          <div
+            className="email-preview-body"
+            dangerouslySetInnerHTML={{ __html: styledBody || '<p style="color:#aaa;font-size:14px;">Your message will appear here…</p>' }}
+          />
           <hr style={{ border: "none", borderTop: "1px solid #f0f0f0", margin: "20px 0 14px" }} />
           <p style={{ color: "#bbb", fontSize: 10, margin: 0, lineHeight: 1.6 }}>
             You are receiving this because you subscribed for updates from Susruta Hospital.<br />
@@ -93,13 +124,43 @@ function EmailPreview({ subject, bodyHtml }: { subject: string; bodyHtml: string
   );
 }
 
+// ── Compose Draft Persistence & Form Types ─────────────────────
+const COMPOSE_DRAFT_KEY = "susruta_newsletter_draft_v1";
+
+interface ComposeFormState {
+  subject: string;
+  body: string;
+  delayMs: number;
+}
+
+const defaultComposeForm: ComposeFormState = {
+  subject: "",
+  body: "",
+  delayMs: 2000,
+};
+
+function loadComposeDraft(): ComposeFormState {
+  try {
+    const raw = localStorage.getItem(COMPOSE_DRAFT_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        return {
+          subject: typeof parsed.subject === "string" ? parsed.subject : "",
+          body: typeof parsed.body === "string" ? parsed.body : "",
+          delayMs: typeof parsed.delayMs === "number" ? parsed.delayMs : 2000,
+        };
+      }
+    }
+  } catch {}
+  return defaultComposeForm;
+}
+
 // ── Compose Modal ─────────────────────────────────────────────
 function ComposeModal({ count, onClose }: { count: number; onClose: () => void }) {
   const [tab, setTab] = useState<"compose" | "preview">("compose");
-  const [subject, setSubject] = useState("");
-  const [delayMs, setDelayMs] = useState(2000);
+  const [form, setForm] = useState<ComposeFormState>(() => loadComposeDraft());
   const editorRef = useRef<HTMLDivElement>(null);
-  const [bodyHtml, setBodyHtml] = useState("");
 
   // Streaming state
   const [phase, setPhase] = useState<"compose" | "sending" | "done">("compose");
@@ -115,25 +176,59 @@ function ComposeModal({ count, onClose }: { count: number; onClose: () => void }
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
   }, [events]);
 
-  // Capture bodyHtml whenever tab switches to preview
-  function captureHtml() {
-    return editorRef.current?.innerHTML || "";
-  }
+  // Persist draft to localStorage on any form update
+  useEffect(() => {
+    try {
+      if (form.subject.trim() || (form.body.trim() && form.body !== "<br>")) {
+        localStorage.setItem(COMPOSE_DRAFT_KEY, JSON.stringify(form));
+      }
+    } catch {}
+  }, [form]);
 
-  function handleTabChange(t: "compose" | "preview") {
-    if (t === "preview") setBodyHtml(captureHtml());
-    setTab(t);
-  }
+  // Synchronize editor innerHTML on mount and whenever tab switches back to compose
+  useEffect(() => {
+    if (editorRef.current) {
+      if (form.body && editorRef.current.innerHTML !== form.body) {
+        editorRef.current.innerHTML = form.body;
+      }
+    }
+  }, [tab]);
+
+  // Direct editor input handler
+  const handleEditorInput = () => {
+    if (editorRef.current) {
+      const html = editorRef.current.innerHTML;
+      setForm((prev) => ({ ...prev, body: html }));
+      if (error) setError("");
+    }
+  };
 
   // Toolbar commands
   function exec(cmd: string, value?: string) {
     document.execCommand(cmd, false, value);
-    editorRef.current?.focus();
+    if (editorRef.current) {
+      editorRef.current.focus();
+      const html = editorRef.current.innerHTML;
+      setForm((prev) => ({ ...prev, body: html }));
+      if (error) setError("");
+    }
+  }
+
+  function handleTabChange(t: "compose" | "preview") {
+    if (t === "preview") {
+      // Capture the current editor HTML before viewing preview
+      if (editorRef.current) {
+        const html = editorRef.current.innerHTML;
+        setForm((prev) => ({ ...prev, body: html }));
+      }
+    }
+    setTab(t);
   }
 
   async function send() {
-    const html = captureHtml();
-    if (!subject.trim() || !html.trim() || html === "<br>") {
+    const html = (editorRef.current?.innerHTML || form.body || "").trim();
+    const cleanText = html.replace(/<[^>]*>/g, "").trim();
+    if (!form.subject.trim() || (!html || html === "<br>" || !cleanText)) {
       setError("Please add a subject and message body.");
       return;
     }
@@ -147,7 +242,7 @@ function ComposeModal({ count, onClose }: { count: number; onClose: () => void }
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ subject, bodyHtml: html, delayMs }),
+        body: JSON.stringify({ subject: form.subject, bodyHtml: html, delayMs: form.delayMs }),
       });
 
       if (!response.ok) {
@@ -156,6 +251,11 @@ function ComposeModal({ count, onClose }: { count: number; onClose: () => void }
         setPhase("compose");
         return;
       }
+
+      // Successfully initiated broadcast, clear saved draft
+      try {
+        localStorage.removeItem(COMPOSE_DRAFT_KEY);
+      } catch {}
 
       const reader = response.body!.getReader();
       const decoder = new TextDecoder();
@@ -184,6 +284,12 @@ function ComposeModal({ count, onClose }: { count: number; onClose: () => void }
           } catch {}
         }
       }
+      setPhase("done");
+      setDoneResult((prev) => prev || {
+        sent: events.filter((e) => e.type === "sent").length,
+        failed: events.filter((e) => e.type === "error").length,
+        total: total || count,
+      });
     } catch (err: any) {
       setError(err.message || "Connection error during broadcast.");
       setPhase("compose");
@@ -197,7 +303,7 @@ function ComposeModal({ count, onClose }: { count: number; onClose: () => void }
   // Estimated time remaining
   function eta() {
     const remaining = total - current;
-    const secs = Math.ceil((remaining * delayMs) / 1000);
+    const secs = Math.ceil((remaining * form.delayMs) / 1000);
     if (secs < 60) return `~${secs}s remaining`;
     return `~${Math.ceil(secs / 60)}m remaining`;
   }
@@ -207,18 +313,18 @@ function ComposeModal({ count, onClose }: { count: number; onClose: () => void }
       <div className="bg-white rounded-3xl shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[92vh]">
 
         {/* Header */}
-        <div className="bg-[#1a3d2b] px-6 py-4 flex items-center justify-between flex-shrink-0">
+        <div className="bg-[#D95B2F] px-6 py-4 flex items-center justify-between flex-shrink-0">
           <div className="flex items-center gap-3">
-            <Mail size={17} className="text-[#D4AF37]" />
+            <Mail size={17} className="text-white" />
             <div>
               <h2 className="text-white font-bold text-sm">Send Newsletter to All Subscribers</h2>
-              <p className="text-white/55 text-xs mt-0.5">
-                {count} recipient{count !== 1 ? "s" : ""} · from updates@susrutahospital.com · {delayMs / 1000}s between sends
+              <p className="text-white/80 text-xs mt-0.5">
+                {count} recipient{count !== 1 ? "s" : ""} · from updates@susrutahospital.com · {form.delayMs / 1000}s between sends
               </p>
             </div>
           </div>
           {phase !== "sending" && (
-            <button onClick={onClose} className="text-white/50 hover:text-white p-1 rounded-lg hover:bg-white/10">
+            <button onClick={onClose} className="text-white/50 hover:text-white p-1 rounded-lg hover:bg-white/10 cursor-pointer">
               <X size={17} />
             </button>
           )}
@@ -289,7 +395,7 @@ function ComposeModal({ count, onClose }: { count: number; onClose: () => void }
 
             {phase === "done" && (
               <div className="px-6 pb-5 flex-shrink-0">
-                <button onClick={onClose} className="w-full py-2.5 bg-[#1a3d2b] text-white text-sm font-bold rounded-xl">
+                <button onClick={onClose} className="w-full py-2.5 bg-[#D95B2F] text-white text-sm font-bold rounded-xl cursor-pointer">
                   Done
                 </button>
               </div>
@@ -304,7 +410,7 @@ function ComposeModal({ count, onClose }: { count: number; onClose: () => void }
             <div className="flex border-b border-border flex-shrink-0">
               {(["compose", "preview"] as const).map((t) => (
                 <button key={t} onClick={() => handleTabChange(t)}
-                  className={cn("flex items-center gap-1.5 px-5 py-3 text-sm font-medium border-b-2 -mb-px transition-colors",
+                  className={cn("flex items-center gap-1.5 px-5 py-3 text-sm font-medium border-b-2 -mb-px transition-colors cursor-pointer",
                     tab === t ? "border-[#1a3d2b] text-[#1a3d2b]" : "border-transparent text-muted-foreground hover:text-foreground")}>
                   {t === "compose" ? <Pencil size={13} /> : <Eye size={13} />}
                   {t === "compose" ? "Compose" : "Preview"}
@@ -318,14 +424,24 @@ function ComposeModal({ count, onClose }: { count: number; onClose: () => void }
                 <div className="flex gap-3">
                   <div className="flex-1">
                     <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">Subject</label>
-                    <input type="text" value={subject} onChange={(e) => setSubject(e.target.value)}
+                    <input
+                      type="text"
+                      value={form.subject}
+                      onChange={(e) => {
+                        setForm((prev) => ({ ...prev, subject: e.target.value }));
+                        if (error) setError("");
+                      }}
                       placeholder="e.g., New appointment slots open for April!"
-                      className="w-full px-3.5 py-2.5 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#1a3d2b]/20 focus:border-[#1a3d2b]" />
+                      className="w-full px-3.5 py-2.5 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#1a3d2b]/20 focus:border-[#1a3d2b]"
+                    />
                   </div>
                   <div>
                     <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">Delay</label>
-                    <select value={delayMs} onChange={(e) => setDelayMs(Number(e.target.value))}
-                      className="px-3 py-2.5 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#1a3d2b]/20 bg-white">
+                    <select
+                      value={form.delayMs}
+                      onChange={(e) => setForm((prev) => ({ ...prev, delayMs: Number(e.target.value) }))}
+                      className="px-3 py-2.5 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#1a3d2b]/20 bg-white cursor-pointer"
+                    >
                       <option value={1000}>1s — fast</option>
                       <option value={2000}>2s — safe</option>
                       <option value={3000}>3s — careful</option>
@@ -334,77 +450,93 @@ function ComposeModal({ count, onClose }: { count: number; onClose: () => void }
                   </div>
                 </div>
                 <p className="text-[11px] text-muted-foreground flex items-center gap-1">
-                  <Clock size={10} /> Sending {count} emails with {delayMs / 1000}s gaps will take ~{Math.ceil((count * delayMs) / 1000 / 60)} min.
+                  <Clock size={10} /> Sending {count} emails with {form.delayMs / 1000}s gaps will take ~{Math.ceil((count * form.delayMs) / 1000 / 60)} min.
                   &nbsp;·&nbsp;Sequential sending avoids spam filters.
                 </p>
               </div>
 
-              {tab === "compose" ? (
-                <div className="px-6 pb-4">
-                  {/* Toolbar */}
-                  <div className="flex items-center gap-0.5 flex-wrap border border-border rounded-t-xl px-2 py-1.5 bg-muted/30">
-                    <ToolBtn title="Bold (Ctrl+B)" onClick={() => exec("bold")}><Bold size={13} /></ToolBtn>
-                    <ToolBtn title="Italic (Ctrl+I)" onClick={() => exec("italic")}><Italic size={13} /></ToolBtn>
-                    <ToolBtn title="Underline (Ctrl+U)" onClick={() => exec("underline")}><Underline size={13} /></ToolBtn>
-                    <div className="w-px h-4 bg-border mx-1" />
-                    <ToolBtn title="Heading 2" onClick={() => exec("formatBlock", "h2")}><Heading2 size={13} /></ToolBtn>
-                    <ToolBtn title="Heading 3" onClick={() => exec("formatBlock", "h3")}><Heading3 size={13} /></ToolBtn>
-                    <ToolBtn title="Normal paragraph" onClick={() => exec("formatBlock", "p")} >
-                      <span className="text-[11px] font-medium leading-none px-0.5">¶</span>
-                    </ToolBtn>
-                    <div className="w-px h-4 bg-border mx-1" />
-                    <ToolBtn title="Bullet list" onClick={() => exec("insertUnorderedList")}><List size={13} /></ToolBtn>
-                    <ToolBtn title="Numbered list" onClick={() => exec("insertOrderedList")}><ListOrdered size={13} /></ToolBtn>
-                    <div className="w-px h-4 bg-border mx-1" />
-                    <ToolBtn title="Blockquote" onClick={() => exec("formatBlock", "blockquote")}><Quote size={13} /></ToolBtn>
-                    <ToolBtn title="Horizontal divider" onClick={() => exec("insertHorizontalRule")}><Minus size={13} /></ToolBtn>
-                    <div className="w-px h-4 bg-border mx-1" />
-                    <ToolBtn title="Insert link" onClick={() => {
-                      const url = prompt("Enter URL:");
-                      if (url) exec("createLink", url);
-                    }}><Link2 size={13} /></ToolBtn>
-                    <ToolBtn title="Clear formatting" onClick={() => exec("removeFormat")}><Eraser size={13} /></ToolBtn>
-                  </div>
+              {/* Compose Panel (kept alive in DOM across tab switches) */}
+              <div className={cn("px-6 pb-4", tab !== "compose" && "hidden")}>
+                {/* Toolbar */}
+                <div className="flex items-center gap-0.5 flex-wrap border border-border rounded-t-xl px-2 py-1.5 bg-muted/30">
+                  <ToolBtn title="Bold (Ctrl+B)" onClick={() => exec("bold")}><Bold size={13} /></ToolBtn>
+                  <ToolBtn title="Italic (Ctrl+I)" onClick={() => exec("italic")}><Italic size={13} /></ToolBtn>
+                  <ToolBtn title="Underline (Ctrl+U)" onClick={() => exec("underline")}><Underline size={13} /></ToolBtn>
+                  <div className="w-px h-4 bg-border mx-1" />
+                  <ToolBtn title="Heading 2" onClick={() => exec("formatBlock", "h2")}><Heading2 size={13} /></ToolBtn>
+                  <ToolBtn title="Heading 3" onClick={() => exec("formatBlock", "h3")}><Heading3 size={13} /></ToolBtn>
+                  <ToolBtn title="Normal paragraph" onClick={() => exec("formatBlock", "p")} >
+                    <span className="text-[11px] font-medium leading-none px-0.5">¶</span>
+                  </ToolBtn>
+                  <div className="w-px h-4 bg-border mx-1" />
+                  <ToolBtn title="Bullet list" onClick={() => exec("insertUnorderedList")}><List size={13} /></ToolBtn>
+                  <ToolBtn title="Numbered list" onClick={() => exec("insertOrderedList")}><ListOrdered size={13} /></ToolBtn>
+                  <div className="w-px h-4 bg-border mx-1" />
+                  <ToolBtn title="Blockquote" onClick={() => exec("formatBlock", "blockquote")}><Quote size={13} /></ToolBtn>
+                  <ToolBtn title="Horizontal divider" onClick={() => exec("insertHorizontalRule")}><Minus size={13} /></ToolBtn>
+                  <div className="w-px h-4 bg-border mx-1" />
+                  <ToolBtn title="Insert link" onClick={() => {
+                    const url = prompt("Enter URL:");
+                    if (url) exec("createLink", url);
+                  }}><Link2 size={13} /></ToolBtn>
+                  <ToolBtn title="Clear formatting" onClick={() => exec("removeFormat")}><Eraser size={13} /></ToolBtn>
+                </div>
 
-                  {/* Editor */}
-                  <div
-                    ref={editorRef}
-                    contentEditable
-                    suppressContentEditableWarning
-                    onInput={() => {}}
-                    className="min-h-[220px] border border-border border-t-0 rounded-b-xl px-4 py-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-[#1a3d2b]/20 focus:border-[#1a3d2b] leading-relaxed"
-                    style={{ wordBreak: "break-word" }}
-                    data-placeholder="Write your message here…"
-                    onFocus={(e) => {
-                      const el = e.currentTarget;
-                      if (!el.innerHTML || el.innerHTML === "<br>") {
-                        el.innerHTML = "";
-                      }
-                    }}
-                  />
-                  <style>{`
-                    [contenteditable]:empty:before {
-                      content: attr(data-placeholder);
-                      color: #9ca3af;
-                      pointer-events: none;
+                {/* Editor */}
+                <div
+                  ref={editorRef}
+                  contentEditable
+                  suppressContentEditableWarning
+                  onInput={handleEditorInput}
+                  className="min-h-[220px] border border-border border-t-0 rounded-b-xl px-4 py-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-[#1a3d2b]/20 focus:border-[#1a3d2b] leading-relaxed"
+                  style={{ wordBreak: "break-word" }}
+                  data-placeholder="Write your message here…"
+                  onFocus={(e) => {
+                    const el = e.currentTarget;
+                    if (!el.innerHTML || el.innerHTML === "<br>") {
+                      el.innerHTML = "";
                     }
-                    [contenteditable] h2 { color: #1a3d2b; font-size: 1.15rem; font-weight: 700; margin: 0.6rem 0 0.4rem; }
-                    [contenteditable] h3 { color: #2d6a4f; font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0.3rem; }
-                    [contenteditable] blockquote { border-left: 4px solid #2d6a4f; padding: 8px 14px; background: #f0f7f4; border-radius: 0 6px 6px 0; margin: 0.5rem 0; font-style: italic; }
-                    [contenteditable] ul { padding-left: 1.3rem; }
-                    [contenteditable] ol { padding-left: 1.3rem; }
-                    [contenteditable] hr { border: none; border-top: 1px solid #e5e7eb; margin: 0.8rem 0; }
-                    [contenteditable] a { color: #2d6a4f; text-decoration: underline; }
-                  `}</style>
-                </div>
-              ) : (
-                <div className="px-6 pb-4">
-                  <p className="text-xs text-muted-foreground mb-3 flex items-center gap-1.5">
-                    <Eye size={11} /> Preview of how the email will look in inboxes
-                  </p>
-                  <EmailPreview subject={subject} bodyHtml={bodyHtml} />
-                </div>
-              )}
+                  }}
+                />
+                <style>{`
+                  [contenteditable]:empty:before {
+                    content: attr(data-placeholder);
+                    color: #9ca3af;
+                    pointer-events: none;
+                  }
+                  [contenteditable] h2 { color: #1a3d2b; font-size: 1.15rem; font-weight: 700; margin: 0.6rem 0 0.4rem; }
+                  [contenteditable] h3 { color: #2d6a4f; font-size: 1rem; font-weight: 600; margin: 0.5rem 0 0.3rem; }
+                  [contenteditable] blockquote { border-left: 4px solid #2d6a4f; padding: 8px 14px; background: #f0f7f4; border-radius: 0 6px 6px 0; margin: 0.5rem 0; font-style: italic; }
+                  [contenteditable] ul {
+                    list-style-type: disc !important;
+                    padding-left: 1.75rem !important;
+                    margin: 0.5rem 0 !important;
+                  }
+                  [contenteditable] ul li {
+                    display: list-item !important;
+                    list-style-type: disc !important;
+                  }
+                  [contenteditable] ol {
+                    list-style-type: decimal !important;
+                    padding-left: 1.75rem !important;
+                    margin: 0.5rem 0 !important;
+                  }
+                  [contenteditable] ol li {
+                    display: list-item !important;
+                    list-style-type: decimal !important;
+                  }
+                  [contenteditable] hr { border: none; border-top: 1px solid #e5e7eb; margin: 0.8rem 0; }
+                  [contenteditable] a { color: #2d6a4f; text-decoration: underline; }
+                `}</style>
+              </div>
+
+              {/* Preview Panel */}
+              <div className={cn("px-6 pb-4", tab !== "preview" && "hidden")}>
+                <p className="text-xs text-muted-foreground mb-3 flex items-center gap-1.5">
+                  <Eye size={11} /> Preview of how the email will look in inboxes
+                </p>
+                <EmailPreview subject={form.subject} bodyHtml={form.body} />
+              </div>
             </div>
 
             {/* Footer */}
@@ -416,16 +548,16 @@ function ComposeModal({ count, onClose }: { count: number; onClose: () => void }
               )}
               {!error && (
                 <p className="text-xs text-muted-foreground flex-1">
-                  Emails are sent one by one with {delayMs / 1000}s gaps using the Susruta Hospital branded template.
+                  Emails are sent one by one with {form.delayMs / 1000}s gaps using the Susruta Hospital branded template.
                 </p>
               )}
               <button type="button" onClick={onClose}
-                className="px-4 py-2.5 border border-border rounded-xl text-sm text-muted-foreground hover:bg-muted transition-colors">
+                className="px-4 py-2.5 border border-border rounded-xl text-sm text-muted-foreground hover:bg-muted transition-colors cursor-pointer">
                 Cancel
               </button>
               <button type="button" onClick={send}
-                disabled={!subject.trim()}
-                className="flex items-center gap-2 px-5 py-2.5 bg-[#1a3d2b] text-white text-sm font-bold rounded-xl hover:bg-[#1a3d2b]/90 disabled:opacity-50 transition-colors">
+                disabled={!form.subject.trim()}
+                className="flex items-center gap-2 px-5 py-2.5 bg-[#D95B2F] text-white text-sm font-bold rounded-xl hover:bg-[#C84F27]/80 disabled:opacity-50 transition-colors cursor-pointer">
                 <Send size={14} /> Send to {count} subscriber{count !== 1 ? "s" : ""}
               </button>
             </div>

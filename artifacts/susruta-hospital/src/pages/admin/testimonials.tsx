@@ -3,9 +3,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { AdminLayout } from "@/components/admin/AdminLayout";
 import { Button } from "@/components/ui/button";
 import {
-  Star, Trash2, Edit2, Search, ChevronLeft, ChevronRight,
+  Star, Trash2, Search, ChevronLeft, ChevronRight,
   CheckCircle2, EyeOff, Loader2, X, Plus, MessageSquareQuote,
   RefreshCw,
+  Pencil,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AdminPagination } from "@/components/admin/AdminPagination";
@@ -23,39 +24,67 @@ function DeleteTestimonialModal({
   onConfirm: (id: number) => void;
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="bg-white rounded-2xl border border-border shadow-2xl w-full max-w-sm overflow-hidden p-6">
-        <div className="flex items-center gap-3 text-red-600 mb-3">
-          <div className="p-3 bg-red-100 rounded-2xl">
-            <Trash2 size={22} />
-          </div>
-          <div>
-            <h3 className="font-bold text-base text-foreground">Delete Testimonial</h3>
-            <p className="text-xs text-muted-foreground">This action cannot be undone.</p>
-          </div>
+
+  <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-200">
+    <div className="relative bg-white rounded-2xl border border-border shadow-2xl w-full max-w-sm overflow-hidden p-6">
+
+      {/* Close Button */}
+      <button
+        type="button"
+        onClick={onClose}
+        className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+        aria-label="Close"
+        title="Close"
+      >
+        <X size={18} />
+      </button>
+
+      {/* Header */}
+      <div className="flex items-center gap-3 text-red-600 mb-3 pr-8">
+        <div className="p-3 bg-red-100 rounded-2xl">
+          <Trash2 size={22} />
         </div>
 
-        <p className="text-xs text-muted-foreground leading-relaxed my-4">
-          Are you sure you want to delete the testimonial from{" "}
-          <span className="font-bold text-foreground">{testimonial.patientName}</span>?
-        </p>
-
-        <div className="flex gap-2 justify-end mt-6">
-          <button
-            onClick={onClose}
-            className="px-4 py-2.5 rounded-xl border border-border text-xs font-semibold text-muted-foreground hover:bg-muted transition-colors cursor-pointer"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={() => onConfirm(testimonial.id)}
-            className="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition-colors shadow-sm cursor-pointer"
-          >
-            Delete
-          </button>
+        <div>
+          <h3 className="font-bold text-base text-foreground">
+            Delete Testimonial
+          </h3>
+          <p className="text-xs text-muted-foreground">
+            This action cannot be undone.
+          </p>
         </div>
       </div>
+
+      {/* Message */}
+      <p className="text-xs text-muted-foreground leading-relaxed my-4">
+        Are you sure you want to delete the testimonial from{" "}
+        <span className="font-bold text-foreground">
+          {testimonial.patientName}
+        </span>
+        ?
+      </p>
+
+      {/* Actions */}
+      <div className="flex gap-2 justify-end mt-6">
+        <button
+          type="button"
+          onClick={onClose}
+          className="px-4 py-2.5 rounded-xl border border-border text-xs font-semibold text-muted-foreground hover:bg-muted transition-colors cursor-pointer"
+        >
+          Cancel
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onConfirm(testimonial.id)}
+          className="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition-colors shadow-sm cursor-pointer"
+        >
+          Delete
+        </button>
+      </div>
     </div>
+  </div>
+
   );
 }
 
@@ -129,8 +158,18 @@ export default function AdminTestimonials() {
       isPublished: Boolean(t.isPublished),
     });
     setIsAdding(true);
-    window.scrollTo({ top: 0, behavior: "smooth" });
   };
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (isAdding) cancelForm();
+        if (deletingTestimonial) setDeletingTestimonial(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isAdding, deletingTestimonial]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -262,162 +301,160 @@ export default function AdminTestimonials() {
           >
             <RefreshCw size={15} className={isLoading ? "animate-spin text-[#D95B2F]" : ""} />
           </button>
+          
           <Button
             className="bg-[#D95B2F] hover:bg-[#C84F27] text-white flex items-center gap-1.5 shadow-sm"
             onClick={() => {
-              if (isAdding) {
-                cancelForm();
-              } else {
-                setEditingId(null);
-                setForm(defaultForm);
-                setIsAdding(true);
-              }
+              setEditingId(null);
+              setForm(defaultForm);
+              setIsAdding(true);
             }}
           >
-            {isAdding ? (
-              <>
-                <X size={15} /> Cancel
-              </>
-            ) : (
-              <>
-                <Plus size={15} /> Add New
-              </>
-            )}
+            <Plus size={15} /> Add New
           </Button>
+
         </div>
       </div>
 
-      {/* Add / Edit Form Card */}
+      {/* Add / Edit Form Modal Popup */}
       {isAdding && (
-        <div className="bg-white p-6 rounded-2xl border border-border shadow-sm mb-6 animate-in fade-in slide-in-from-top-4">
-          <div className="flex items-center justify-between mb-4 pb-3 border-b border-border">
-            <div>
-              <h2 className="font-bold text-base text-foreground">
-                {editingId ? `Edit Testimonial (#${editingId})` : "Add Testimonial"}
-              </h2>
-              <p className="text-xs text-muted-foreground">
-                {editingId
-                  ? "Update the details and translation for this review."
-                  : "Add a new patient experience to be shown in the reviews section."}
-              </p>
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-200"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) cancelForm();
+          }}
+        >
+          <div className="bg-white rounded-2xl md:rounded-3xl border border-border shadow-2xl w-full max-w-4xl max-h-[92vh] overflow-y-auto p-6 sm:p-8 animate-in fade-in zoom-in-95 duration-200">
+            <div className="flex items-start justify-between mb-5">
+              <div>
+                <h2 className="font-bold text-lg text-foreground">
+                  {editingId ? `Edit Testimonial (#${editingId})` : "Add Testimonial"}
+                </h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  {editingId
+                    ? "Update the details and translation for this review."
+                    : "Add a new patient experience to be shown in the reviews section."}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={cancelForm}
+                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+                title="Close"
+              >
+                <X size={18} />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={cancelForm}
-              className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted"
-            >
-              <X size={16} />
-            </button>
-          </div>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-foreground mb-1.5">
+                    Patient Name <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    required
+                    placeholder="e.g. Sahu Pavan"
+                    className="w-full px-4 py-2.5 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#1a3d2b]/20 focus:border-[#1a3d2b] transition-all"
+                    value={form.patientName}
+                    onChange={(e) => setForm({ ...form, patientName: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-foreground mb-1.5">
+                    Location or Department <span className="text-muted-foreground font-normal">(Optional)</span>
+                  </label>
+                  <input
+                    placeholder="e.g. Tirupati or Joint & Arthritis Care"
+                    className="w-full px-4 py-2.5 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#1a3d2b]/20 focus:border-[#1a3d2b] transition-all"
+                    value={form.patientLocation}
+                    onChange={(e) => setForm({ ...form, patientLocation: e.target.value })}
+                  />
+                </div>
+              </div>
+
               <div>
                 <label className="block text-xs font-semibold text-foreground mb-1.5">
-                  Patient Name <span className="text-red-500">*</span>
+                  Write a Review (English) <span className="text-red-500">*</span>
                 </label>
-                <input
+                <textarea
                   required
-                  placeholder="e.g. Sahu Pavan"
-                  className="w-full px-3.5 py-2.5 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#1a3d2b]/20 focus:border-[#1a3d2b]"
-                  value={form.patientName}
-                  onChange={(e) => setForm({ ...form, patientName: e.target.value })}
+                  placeholder="Write the patient's review..."
+                  className="w-full px-4 py-2.5 border border-border rounded-xl text-sm resize-none focus:outline-none focus:ring-2 focus:ring-[#1a3d2b]/20 focus:border-[#1a3d2b] transition-all"
+                  rows={3}
+                  value={form.content}
+                  onChange={(e) => setForm({ ...form, content: e.target.value })}
                 />
               </div>
+
               <div>
                 <label className="block text-xs font-semibold text-foreground mb-1.5">
-                  Location or Department <span className="text-muted-foreground font-normal">(Optional)</span>
+                  Write a Review (Telugu Translation) <span className="text-muted-foreground font-normal">(Optional)</span>
                 </label>
-                <input
-                  placeholder="e.g. Tirupati or Joint & Arthritis Care"
-                  className="w-full px-3.5 py-2.5 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#1a3d2b]/20 focus:border-[#1a3d2b]"
-                  value={form.patientLocation}
-                  onChange={(e) => setForm({ ...form, patientLocation: e.target.value })}
+                <textarea
+                  placeholder="రోగి అనుభవం తెలుగులో..."
+                  className="w-full px-4 py-2.5 border border-border rounded-xl text-sm resize-none focus:outline-none focus:ring-2 focus:ring-[#1a3d2b]/20 focus:border-[#1a3d2b] transition-all"
+                  rows={3}
+                  value={form.contentTe}
+                  onChange={(e) => setForm({ ...form, contentTe: e.target.value })}
                 />
               </div>
-            </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-foreground mb-1.5">
-                Review Content (English) <span className="text-red-500">*</span>
-              </label>
-              <textarea
-                required
-                placeholder="Write the patient's review..."
-                className="w-full px-3.5 py-2.5 border border-border rounded-xl text-sm resize-none focus:outline-none focus:ring-2 focus:ring-[#1a3d2b]/20 focus:border-[#1a3d2b]"
-                rows={3}
-                value={form.content}
-                onChange={(e) => setForm({ ...form, content: e.target.value })}
-              />
-            </div>
+              <div className="flex flex-wrap items-center justify-between gap-4 pt-3">
+                <div className="flex items-center gap-6">
+                  <div className="flex items-center gap-2">
+                    <label className="text-xs font-semibold text-foreground">Rating:</label>
+                    <select
+                      className="px-3 py-1.5 border border-border rounded-xl text-sm bg-white font-medium focus:outline-none focus:ring-2 focus:ring-[#1a3d2b]/20 cursor-pointer"
+                      value={form.rating}
+                      onChange={(e) => setForm({ ...form, rating: Number(e.target.value) })}
+                    >
+                      {[5, 4, 3, 2, 1].map((n) => (
+                        <option key={n} value={n}>
+                          {n} Stars {"★".repeat(n)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-foreground mb-1.5">
-                Review Content (Telugu Translation) <span className="text-muted-foreground font-normal">(Optional)</span>
-              </label>
-              <textarea
-                placeholder="రోగి అనుభవం తెలుగులో..."
-                className="w-full px-3.5 py-2.5 border border-border rounded-xl text-sm resize-none focus:outline-none focus:ring-2 focus:ring-[#1a3d2b]/20 focus:border-[#1a3d2b]"
-                rows={3}
-                value={form.contentTe}
-                onChange={(e) => setForm({ ...form, contentTe: e.target.value })}
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
-              <div className="flex items-center gap-6">
-                <div className="flex items-center gap-2">
-                  <label className="text-xs font-semibold text-foreground">Rating:</label>
-                  <select
-                    className="px-3 py-1.5 border border-border rounded-xl text-sm bg-white font-medium focus:outline-none focus:ring-2 focus:ring-[#1a3d2b]/20"
-                    value={form.rating}
-                    onChange={(e) => setForm({ ...form, rating: Number(e.target.value) })}
-                  >
-                    {[5, 4, 3, 2, 1].map((n) => (
-                      <option key={n} value={n}>
-                        {n} Stars {"★".repeat(n)}
-                      </option>
-                    ))}
-                  </select>
+                  <label className="flex items-center gap-2 text-xs font-semibold text-foreground cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      className="w-4 h-4 rounded text-[#1a3d2b] focus:ring-[#1a3d2b] accent-[#1a3d2b]"
+                      checked={form.isPublished}
+                      onChange={(e) => setForm({ ...form, isPublished: e.target.checked })}
+                    />
+                    <span>Publish Immediately</span>
+                  </label>
                 </div>
 
-                <label className="flex items-center gap-2 text-xs font-semibold text-foreground cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    className="w-4 h-4 rounded text-[#1a3d2b] focus:ring-[#1a3d2b]"
-                    checked={form.isPublished}
-                    onChange={(e) => setForm({ ...form, isPublished: e.target.checked })}
-                  />
-                  <span>Publish Immediately</span>
-                </label>
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={cancelForm}
+                    className="px-5 py-3 border border-border text-xs font-semibold rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <Button
+                    className="bg-[#D95B2F] hover:bg-[#C84F27] text-white shadow-sm text-xs font-bold px-6 py-2.5 rounded-xl cursor-pointer"
+                    type="submit"
+                    disabled={isSaving}
+                  >
+                    {isSaving ? (
+                      <>
+                        <Loader2 size={14} className="animate-spin mr-1.5" /> Saving…
+                      </>
+                    ) : editingId ? (
+                      "Update"
+                    ) : (
+                      "Save"
+                    )}
+                  </Button>
+                </div>
               </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={cancelForm}
-                  className="px-4 py-2 border border-border text-xs font-semibold rounded-xl text-muted-foreground hover:bg-muted transition-colors cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <Button
-                  className="bg-[#D95B2F] hover:bg-[#C84F27] text-white shadow-sm text-xs font-bold px-5"
-                  type="submit"
-                  disabled={isSaving}
-                >
-                  {isSaving ? (
-                    <>
-                      <Loader2 size={14} className="animate-spin mr-1.5" /> Saving…
-                    </>
-                  ) : editingId ? (
-                    "Update Testimonial"
-                  ) : (
-                    "Save Testimonial"
-                  )}
-                </Button>
-              </div>
-            </div>
-          </form>
+            </form>
+          </div>
         </div>
       )}
 
@@ -517,150 +554,216 @@ export default function AdminTestimonials() {
           )}
         </div>
       ) : (
-        <div className={cn("bg-white rounded-2xl border border-border overflow-hidden shadow-sm flex flex-col", totalItems > PAGE_SIZE && "min-h-[580px]")}>
+        <div
+          className={cn(
+            "bg-white rounded-2xl border border-border overflow-hidden shadow-xs flex flex-col",
+            totalItems > PAGE_SIZE && "min-h-[580px]"
+          )}
+        >
           <div className="flex-1 overflow-x-auto">
-            <table className="w-full text-sm text-left">
+            <table className="w-full min-w-[1000px] text-sm text-left border-collapse">
+              <colgroup>
+                {/* # */}
+                <col style={{ width: "60px" }} />
+
+                {/* Patient */}
+                <col style={{ width: "170px" }} />
+
+                {/* Rating */}
+                <col style={{ width: "160px" }} />
+
+                {/* Review Content */}
+                <col />
+
+                {/* Status */}
+                <col style={{ width: "150px" }} />
+
+                {/* Actions */}
+                <col style={{ width: "210px" }} />
+              </colgroup>
+
+              {/* ==================== HEADER ==================== */}
               <thead>
-                <tr className="border-b border-border bg-muted/30">
-                  <th className="px-5 py-3.5 font-semibold text-muted-foreground text-xs tracking-wider w-14 text-center">
+                <tr className="border-b border-border/70 bg-[#f8faf9]">
+                  {/* # */}
+                  <th className="px-5 py-4 text-left font-bold text-[#1a3d2b] text-sm">
                     #
                   </th>
-                  <th className="px-5 py-3.5 font-semibold text-muted-foreground text-xs tracking-wider min-w-[200px]">
+
+                  {/* Patient */}
+                  <th className="px-5 py-4 text-left font-bold text-[#1a3d2b] text-sm">
                     Patient
                   </th>
-                  <th className="px-5 py-3.5 font-semibold text-muted-foreground text-xs tracking-wider w-36">
+
+                  {/* Rating */}
+                  <th className="px-5 py-4 text-left font-bold text-[#1a3d2b] text-sm">
                     Rating
                   </th>
-                  <th className="px-5 py-3.5 font-semibold text-muted-foreground text-xs tracking-wider min-w-[320px]">
+
+                  {/* Review */}
+                  <th className="px-5 py-4 text-left font-bold text-[#1a3d2b] text-sm">
                     Review Content
                   </th>
-                  <th className="px-5 py-3.5 font-semibold text-muted-foreground text-xs tracking-wider w-32 text-center">
+
+                  {/* Status */}
+                  <th className="px-5 py-4 text-left font-bold text-[#1a3d2b] text-sm">
                     Status
                   </th>
-                  <th className="px-5 py-3.5 font-semibold text-muted-foreground text-xs tracking-wider w-44 text-right pr-6">
+
+                  {/* Actions */}
+                  <th className="px-5 py-4 text-left font-bold text-[#1a3d2b] text-sm">
                     Actions
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border/60">
+
+              {/* ==================== BODY ==================== */}
+              <tbody className="divide-y divide-border/60 bg-white">
                 {paginatedTestimonials.map((t, idx) => {
                   const rowNum = startIndex + idx + 1;
+
                   return (
                     <tr
                       key={t.id}
-                      className={cn(
-                        "transition-colors hover:bg-muted/20",
-                        !t.isPublished && "bg-amber-50/20"
-                      )}
+                      className="transition-colors hover:bg-slate-50/50"
                     >
-                      {/* Row Index */}
-                      <td className="px-5 py-4 text-center text-xs text-muted-foreground font-mono">
+                      {/* ==================== # ==================== */}
+                      <td className="px-5 py-4.5 text-left align-middle font-bold text-sm text-foreground">
                         {rowNum}
                       </td>
 
-                      {/* Patient Name & Location */}
-                      <td className="px-5 py-4">
-                        <div className="flex items-center gap-3">
-                          <div className="w-9 h-9 rounded-full bg-[#1a3d2b]/10 text-[#1a3d2b] font-bold text-sm flex items-center justify-center shrink-0">
-                            {t.patientName ? t.patientName.trim().charAt(0).toUpperCase() : "P"}
-                          </div>
-                          <div>
-                            <p className="font-bold text-foreground text-sm leading-snug">
-                              {t.patientName}
-                            </p>
-                            {/* {t.patientLocation ? (
-                              <p className="text-xs text-muted-foreground mt-0.5">
-                                {t.patientLocation}
-                              </p>
-                            ) : (
-                              <span className="text-[11px] text-muted-foreground/50">—</span>
-                            )} */}
-                          </div>
-                        </div>
+                      {/* ==================== PATIENT ==================== */}
+                      <td className="px-5 py-4.5 text-left align-middle">
+                        <span className="font-bold text-foreground text-sm">
+                          {t.patientName}
+                        </span>
                       </td>
 
-                      {/* Rating Stars */}
-                      <td className="px-5 py-4">
-                        <div className="flex items-center gap-1.5">
-                          <div className="flex text-amber-500">
+                      {/* ==================== RATING ==================== */}
+                      <td className="px-5 py-4.5 text-left align-middle">
+                        <div className="flex items-center gap-2.5 whitespace-nowrap">
+                          <div className="flex items-center gap-0.5">
                             {[...Array(5)].map((_, i) => (
                               <Star
                                 key={i}
-                                size={14}
+                                size={16}
                                 className={
                                   i < (t.rating || 5)
-                                    ? "fill-amber-400 text-amber-500"
-                                    : "fill-gray-200 text-gray-300"
+                                    ? "fill-amber-400 text-amber-400"
+                                    : "fill-gray-200 text-gray-200"
                                 }
                               />
                             ))}
                           </div>
-                          <span className="text-xs font-semibold text-amber-700 ml-0.5 font-mono">
-                            {t.rating || 5}.0
+
+                          <span className="text-sm font-bold text-amber-700">
+                            {(Number(t.rating) || 5).toFixed(1)}
                           </span>
                         </div>
                       </td>
 
-                      {/* Review Content */}
-                      <td className="px-5 py-4">
-                        <p className="text-sm text-foreground/90 leading-relaxed max-w-xl">
-                          "{t.content}"
-                        </p>
-                        {t.contentTe && (
-                          <p className="text-xs text-muted-foreground mt-1.5 pl-2.5 border-l-2 border-[#1a3d2b]/30 italic">
-                            <span className="font-semibold not-italic text-[10px] uppercase text-[#1a3d2b] mr-1">
-                              TE:
-                            </span>
-                            "{t.contentTe}"
+                      {/* ==================== REVIEW CONTENT ==================== */}
+                      <td className="px-5 py-4.5 text-left align-middle">
+                        <div className="max-w-xl">
+                          <p
+                            className={cn(
+                              "text-sm text-foreground font-normal leading-relaxed",
+                              "break-words"
+                            )}
+                            title={t.content}
+                          >
+                            {t.content}
                           </p>
-                        )}
+
+                          {t.contentTe && (
+                            <p
+                              className="text-xs text-muted-foreground mt-1 italic pl-2 border-l-2 border-[#1a3d2b]/25"
+                              title={t.contentTe}
+                            >
+                              "{t.contentTe}"
+                            </p>
+                          )}
+                        </div>
                       </td>
 
-                      {/* Status */}
-                      <td className="px-5 py-4 text-center">
+                      {/* ==================== STATUS ==================== */}
+                      <td className="px-5 py-4.5 text-left align-middle">
                         {t.isPublished ? (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
+                          <span className="inline-flex items-center justify-center px-4 py-1.5 rounded-full text-xs font-semibold bg-[#e8f7ee] text-[#15803d] whitespace-nowrap">
                             Published
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
-                            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                          <span className="inline-flex items-center justify-center px-4 py-1.5 rounded-full text-xs font-semibold bg-[#fff1e6] text-[#c2410c] whitespace-nowrap">
                             Unpublished
                           </span>
                         )}
                       </td>
 
-                      {/* Actions */}
-                      <td className="px-5 py-4 text-right pr-6">
-                        <div className="flex items-center justify-end gap-1.5">
+                      {/* ==================== ACTIONS ==================== */} 
+                      <td className="px-5 py-4 align-middle">
+                        <div className="flex items-center justify-start gap-3 whitespace-nowrap">
+                          {/* Publish / Unpublish */}
                           <button
                             type="button"
                             onClick={() => togglePublish(t.id, t.isPublished)}
                             className={cn(
-                              "px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer",
+                              "w-27 h-9 flex items-center justify-center",
+                              "rounded-lg text-xs font-bold",
+                              "transition-all cursor-pointer whitespace-nowrap",
+                              "shrink-0",
+
                               t.isPublished
-                                ? "border-border text-foreground hover:bg-muted"
-                                : "bg-emerald-600 hover:bg-emerald-700 text-white border-transparent shadow-sm"
+                                ? "bg-white border border-gray-300 text-foreground hover:bg-gray-50 shadow-xs"
+                                : "bg-[#059669] hover:bg-[#047857] text-white shadow-xs"
                             )}
                           >
                             {t.isPublished ? "Unpublish" : "Publish"}
                           </button>
+
+                          {/* Edit */}
                           <button
                             type="button"
                             onClick={() => startEdit(t)}
-                            className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+                            className="
+                              w-[36px] h-[36px]
+                              flex items-center justify-center
+                              rounded-lg
+                              border border-gray-300
+                              hover:border-gray-400
+                              bg-white
+                              text-gray-700
+                              hover:bg-gray-50
+                              transition-colors
+                              cursor-pointer
+                              shrink-0
+                              shadow-xs
+                            "
                             title="Edit review"
                           >
-                            <Edit2 size={15} />
+                            <Pencil size={16} />
                           </button>
+
+                          {/* Delete */}
                           <button
                             type="button"
                             onClick={() => setDeletingTestimonial(t)}
-                            className="p-1.5 rounded-lg text-muted-foreground hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                            className="
+                              w-[36px] h-[36px]
+                              flex items-center justify-center
+                              rounded-lg
+                              border border-red-200
+                              hover:border-red-300
+                              bg-white
+                              text-red-500
+                              hover:bg-red-50
+                              transition-colors
+                              cursor-pointer
+                              shrink-0
+                              shadow-xs
+                            "
                             title="Delete review"
                           >
-                            <Trash2 size={15} />
+                            <Trash2 size={16} />
                           </button>
                         </div>
                       </td>
@@ -671,6 +774,7 @@ export default function AdminTestimonials() {
             </table>
           </div>
 
+          {/* ==================== PAGINATION ==================== */}
           <AdminPagination
             currentPage={currentPageClamped}
             totalItems={totalItems}
@@ -679,6 +783,7 @@ export default function AdminTestimonials() {
             itemLabel="testimonials"
           />
         </div>
+
       )}
     </AdminLayout>
   );

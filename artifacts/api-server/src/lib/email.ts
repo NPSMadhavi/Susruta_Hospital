@@ -3,6 +3,7 @@ import { createHmac } from "crypto";
 import { readFileSync } from "fs";
 import { join } from "path";
 import { db, siteSettingsTable, patientsTable } from "@workspace/db";
+import { getEmblemBuffer, getLogoBuffer } from "./assets/embedded-images";
 
 // ── Public Logo URL for emails ──────────────────────────────
 export function getLogoUrl(): string {
@@ -13,8 +14,47 @@ export function getLogoUrl(): string {
   return `${base}/logo.png`;
 }
 
+export function getEmblemUrl(): string {
+  let base = getBaseUrl();
+  if (base.includes("localhost") || base.includes("127.0.0.1")) {
+    base = "https://demo.susrutahospital.com";
+  }
+  return `${base}/emblem.png`;
+}
+
+
+function broadcastAttachments(): import("nodemailer/lib/mailer").Attachment[] {
+  try {
+    return [
+      {
+        filename: "susruta-emblem.png",
+        content: getEmblemBuffer(),
+        cid: "susruta-emblem",
+        contentType: "image/png",
+        contentDisposition: "inline",
+      },
+    ];
+  } catch (err) {
+    console.error("[email] Failed to assemble broadcast attachment:", err);
+    return [];
+  }
+}
+
 function logoAttachments(): import("nodemailer/lib/mailer").Attachment[] {
-  return [];
+  try {
+    return [
+      {
+        filename: "susruta-logo.png",
+        content: getLogoBuffer(),
+        cid: "susruta-logo",
+        contentType: "image/png",
+        contentDisposition: "inline",
+      },
+    ];
+  } catch (err) {
+    console.error("[email] Failed to assemble logo attachments:", err);
+    return [];
+  }
 }
 
 // ── Load SMTP config from DB (env vars as fallback) ───────────
@@ -154,9 +194,9 @@ function inlineEmailStyles(html: string): string {
     .replace(/<h2(?=[> ])/g, '<h2 style="color:#1a3d2b;font-size:18px;font-weight:bold;margin:0 0 12px;line-height:1.3;"')
     .replace(/<h3(?=[> ])/g, '<h3 style="color:#2d6a4f;font-size:15px;font-weight:bold;margin:0 0 10px;"')
     .replace(/<p(?=[> ])/g, '<p style="color:#555;font-size:15px;line-height:1.7;margin:0 0 14px;"')
-    .replace(/<ul(?=[> ])/g, '<ul style="color:#555;font-size:15px;line-height:1.7;margin:0 0 14px;padding-left:22px;"')
-    .replace(/<ol(?=[> ])/g, '<ol style="color:#555;font-size:15px;line-height:1.7;margin:0 0 14px;padding-left:22px;"')
-    .replace(/<li(?=[> ])/g, '<li style="margin-bottom:6px;"')
+    .replace(/<ul(?=[> ])/g, '<ul style="color:#555;font-size:15px;line-height:1.7;margin:0 0 14px;padding-left:24px;list-style-type:disc;"')
+    .replace(/<ol(?=[> ])/g, '<ol style="color:#555;font-size:15px;line-height:1.7;margin:0 0 14px;padding-left:24px;list-style-type:decimal;"')
+    .replace(/<li(?=[> ])/g, '<li style="display:list-item;margin-bottom:6px;"')
     .replace(/<blockquote(?=[> ])/g, '<blockquote style="border-left:4px solid #2d6a4f;margin:0 0 16px 0;padding:14px 18px;background:#f0f7f4;border-radius:0 8px 8px 0;font-style:italic;"')
     .replace(/<hr(?=[> /])/g, '<hr style="border:none;border-top:1px solid #e8e8e8;margin:22px 0;"')
     .replace(/<strong(?=[> ])/g, '<strong style="color:#333;"')
@@ -174,13 +214,13 @@ const EMAIL_FOOTER_HTML = `
     </td>
   </tr>`;
 
-function emailWrapper(content: string) {
+function emailWrapper(content: string, customHeader?: string) {
   const logoUrl = getLogoUrl();
   const logoHeader = `<tr>
-          <td style="background:#ffffff;padding:28px 36px 20px;text-align:center;border-bottom:4px solid #1a3d2b;">
-            <img src="${logoUrl}" alt="Susruta Hospital" width="240" height="27"
+          <td class="header-cell" style="background:#ffffff;padding:24px 20px 18px;text-align:center;border-bottom:4px solid #1a3d2b;">
+            <img src="cid:susruta-logo" alt="Susruta Hospital" width="240" height="27"
               style="display:block;margin:0 auto;max-width:240px;height:auto;border:0;" />
-            <p style="color:#6b7280;margin:8px 0 0;font-size:11px;font-family:Arial,sans-serif;letter-spacing:0.5px;">Authentic Ayurvedic Healthcare &middot; Tirupati</p>
+            <p class="no-wrap" style="color:#6b7280;margin:8px 0 0;font-size:11px;font-family:Arial,sans-serif;letter-spacing:0.5px;white-space:nowrap !important;">Authentic Ayurvedic Healthcare &middot; Tirupati</p>
           </td>
         </tr>`;
 
@@ -191,12 +231,37 @@ function emailWrapper(content: string) {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
   <title>Susruta Hospital</title>
+  <style type="text/css">
+    .no-wrap {
+      white-space: nowrap !important;
+    }
+    @media only screen and (max-width: 480px) {
+      .email-container-td {
+        padding: 20px 8px !important;
+      }
+      .email-card-table {
+        border-radius: 12px !important;
+      }
+      .header-cell {
+        padding: 18px 12px !important;
+      }
+      .header-title {
+        font-size: 16px !important;
+      }
+      .header-subtitle {
+        font-size: 10.5px !important;
+      }
+      .body-content-td {
+        padding: 24px 18px 20px !important;
+      }
+    }
+  </style>
 </head>
 <body style="margin:0;padding:0;background:#f5f5f5;font-family:Arial,Helvetica,sans-serif;-webkit-text-size-adjust:100%;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f5f5f5;padding:40px 20px;">
-    <tr><td align="center">
-      <table role="presentation" width="100%" style="max-width:520px;background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.07);">
-        ${logoHeader}
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f5f5f5;padding:32px 12px;">
+    <tr><td align="center" class="email-container-td">
+      <table role="presentation" width="100%" class="email-card-table" style="max-width:520px;background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.07);">
+        ${customHeader || logoHeader}
         ${content}
         ${EMAIL_FOOTER_HTML}
       </table>
@@ -602,8 +667,8 @@ export async function sendBroadcastEmail(opts: {
   const styledBody = inlineEmailStyles(bodyHtml);
 
   const wrappedBodyHtml = `
-    <tr><td style="padding:36px 36px 28px;">
-      <p style="color:#444;font-size:15px;margin:0 0 22px;font-family:Arial,sans-serif;">Namaste, <strong>${name}</strong></p>
+    <tr><td class="body-content-td" style="padding:36px 36px 28px;">
+      <p style="color:#444;font-size:15px;margin:0 0 22px;font-family:Arial,sans-serif;">Namaste, <strong>${name}</strong> 🙏</p>
       <div style="font-family:Arial,sans-serif;">${styledBody}</div>
       <hr style="border:none;border-top:1px solid #f0f0f0;margin:28px 0 18px;">
       <p style="color:#ccc;font-size:11px;margin:0 0 8px;line-height:1.7;font-family:Arial,sans-serif;">
@@ -614,11 +679,28 @@ export async function sendBroadcastEmail(opts: {
       </p>
     </td></tr>`;
 
-  const html = emailWrapper(wrappedBodyHtml);
+  const broadcastHeader = `<tr>
+    <td class="header-cell" style="background:#1a3d2b;padding:20px 14px;text-align:center;">
+      <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto;display:inline-table;">
+        <tr>
+          <td style="vertical-align:middle;padding-right:8px;line-height:0;">
+            <img src="cid:susruta-emblem" alt="Susruta Hospital" width="28" height="28"
+              style="display:block;width:28px;height:28px;max-width:28px;max-height:28px;border:0;outline:none;text-decoration:none;" />
+          </td>
+          <td style="vertical-align:middle;white-space:nowrap !important;text-align:left;">
+            <span class="header-title no-wrap" style="color:#ffffff;font-weight:bold;font-size:17px;letter-spacing:0.5px;font-family:Arial,sans-serif;white-space:nowrap !important;display:inline-block;line-height:1.2;">SUSRUTA HOSPITAL</span>
+          </td>
+        </tr>
+      </table>
+      <p class="header-subtitle no-wrap" style="color:rgba(255,255,255,0.85);font-size:11px;margin:6px 0 0;font-family:Arial,sans-serif;letter-spacing:0.3px;white-space:nowrap !important;line-height:1.3;">Authentic Ayurvedic Healthcare &middot; Tirupati</p>
+    </td>
+  </tr>`;
+
+  const html = emailWrapper(wrappedBodyHtml, broadcastHeader);
 
   // Generate plain-text alternative from the raw body HTML
   const text = [
-    `Namaste, ${name}`,
+    `Namaste, ${name} 🙏`,
     "",
     htmlToText(bodyHtml),
     "",
@@ -643,7 +725,7 @@ export async function sendBroadcastEmail(opts: {
       "X-Mailer": "Susruta Hospital Newsletter",
       "Message-ID": msgId,
     },
-    attachments: logoAttachments(),
+    attachments: broadcastAttachments(),
   });
 }
 

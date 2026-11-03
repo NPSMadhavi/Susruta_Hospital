@@ -310,7 +310,7 @@ export default function AdminAccountDeleteRequests() {
                               </span>
                             ) : isCancelled ? (
                               <span className="inline-flex items-center gap-1 text-[11px] font-bold text-gray-600 bg-gray-100 border border-gray-200 rounded-full px-2.5 py-0.5">
-                                <X size={11} /> Cancelled by Patient
+                                Cancelled by Patient
                               </span>
                             ) : isDeleted ? (
                               <span className="inline-flex items-center gap-1 text-[11px] font-bold text-green-700 bg-green-50 border border-green-200 rounded-full px-2.5 py-0.5">
