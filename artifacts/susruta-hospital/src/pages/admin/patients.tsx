@@ -1,11 +1,11 @@
 import React, { useEffect, useState, useRef, useCallback } from "react";
 import { AdminLayout } from "@/components/admin/AdminLayout";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { Users, Search, BadgeCheck, Clock, Phone, Mail, Send, Trash2, Loader2, RefreshCw, Video, PhoneOff, Monitor, Pencil, Save, AlertTriangle, MapPin } from "lucide-react";
+import { Users, Search, BadgeCheck, Clock, Phone, Mail, Send, Trash2, Loader2, RefreshCw, Video, PhoneOff, Monitor, Pencil, Save, AlertTriangle, MapPin, KeyRound } from "lucide-react";
 import { AdminVideoRoom } from "@/components/VideoCall";
 import { AdminPagination } from "@/components/admin/AdminPagination";
 import { cn } from "@/lib/utils";
-
+import { X } from "lucide-react";
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 const API = `${BASE}/api/admin`;
 
@@ -39,6 +39,20 @@ function fmtDate(d: string) {
   return new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 }
 
+function maskEmail(email: string | null | undefined): string {
+  if (!email || typeof email !== "string") return "";
+  const trimmed = email.trim();
+  const parts = trimmed.split("@");
+  if (parts.length !== 2) return trimmed;
+  const [local, domain] = parts;
+  if (local.length <= 2) {
+    return `${local.charAt(0)}*@${domain}`;
+  }
+  const visible = local.slice(0, 2);
+  const stars = "*".repeat(Math.min(4, Math.max(2, local.length - 2)));
+  return `${visible}${stars}@${domain}`;
+}
+
 function formatDisplayPhone(phone: string | null | undefined): string {
   if (!phone) return "";
   const trimmed = phone.trim();
@@ -59,8 +73,19 @@ function ViewPatientDialog({
 }) {
   return (
     <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto rounded-3xl border-0 bg-white p-0 shadow-2xl font-sans">
-        <div className="flex items-start justify-between gap-4 border-b border-gray-100 px-5 pb-4 pt-6 pr-14 sm:px-7 sm:pr-14 font-sans">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto rounded-3xl border-0 bg-white p-0 shadow-2xl font-sans [&>button]:hidden">
+        {/* Custom Close Button */}
+        <div className="absolute top-4 right-4 z-50">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close patient profile"
+            className="p-1.5 rounded-full text-muted-foreground hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+          >
+            <X size={20} />
+          </button>
+        </div>
+        <div className="flex items-start justify-between gap-4 border-b border-gray-100 px-5 pb-1 pt-6 pr-14 sm:px-7 sm:pr-14 font-sans">
           <div>
             <p className="text-xs font-bold tracking-widest text-primary mb-1 font-sans">Patient profile</p>
             <DialogTitle className="text-xl font-bold text-gray-900 font-sans tracking-normal wrap-break-words">{patient.name}</DialogTitle>
@@ -225,7 +250,7 @@ function EditPatientDialog({
       if (!open && !saving) onClose();
     }}>
       <DialogContent
-        className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto rounded-3xl border-0 bg-white p-0 shadow-2xl font-sans"
+        className="max-h-[calc(100dvh-2rem)] max-w-lg overflow-y-auto rounded-3xl border-0 bg-white p-0 shadow-2xl font-sans [&>button]:hidden"
         onEscapeKeyDown={event => {
           if (saving) event.preventDefault();
         }}
@@ -233,6 +258,19 @@ function EditPatientDialog({
           if (saving) event.preventDefault();
         }}
       >
+        {/* Custom Close Button */}
+        <div className="absolute top-4 right-4 z-50">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={saving}
+            aria-label="Close edit patient dialog"
+            className="p-1.5 rounded-full text-muted-foreground hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <X size={20} />
+          </button>
+        </div>
+
         <div className="flex items-start justify-between gap-4 border-b border-gray-100 px-5 pb-4 pt-6 pr-14 sm:px-7 sm:pr-14 font-sans">
           <div>
             <p className="text-xs font-bold tracking-widest text-primary mb-1 font-sans">Patient details</p>
@@ -371,6 +409,134 @@ function EditPatientDialog({
   );
 }
 
+function ResetPasswordDialog({
+  patient,
+  isOpen,
+  onClose,
+  onConfirm,
+  submitting,
+}: {
+  patient: Patient;
+  isOpen: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+  submitting: boolean;
+}) {
+  const hasEmail = Boolean(patient.email && patient.email.trim().length > 0);
+
+  return (
+    <Dialog open={isOpen} onOpenChange={open => { if (!open && !submitting) onClose(); }}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-md overflow-y-auto rounded-3xl border-0 bg-white p-0 shadow-2xl font-sans [&>button]:hidden">
+        {/* Custom Close Button */}
+        <div className="absolute top-4 right-4 z-50">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={submitting}
+            aria-label="Close reset password dialog"
+            className="p-1.5 rounded-full text-muted-foreground hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <X size={20} />
+          </button>
+        </div>
+        <div className="flex items-start justify-between gap-4 border-b border-gray-100 px-6 pb-4 pt-6 font-sans">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
+              <KeyRound size={20} />
+            </div>
+            <div>
+              <DialogTitle className="text-lg font-bold text-gray-900 font-sans tracking-normal">Reset Patient Password</DialogTitle>
+            </div>
+          </div>
+        </div>
+
+        <div className="px-6 py-5 space-y-4 font-sans text-sm">
+          <DialogDescription className="text-gray-600 font-sans text-sm leading-relaxed">
+            Are you sure you want to send a password reset link to this patient&apos;s registered email address?
+          </DialogDescription>
+
+          <div className="rounded-2xl border border-gray-100 bg-gray-50/80 p-4 space-y-2.5 font-sans">
+            <div className="flex justify-between items-center text-xs">
+              <span className="text-gray-500 font-medium">Patient Name</span>
+              <span className="font-semibold text-gray-900">{patient.name}</span>
+            </div>
+            <div className="flex justify-between items-center text-xs">
+              <span className="text-gray-500 font-medium">Patient ID</span>
+              <span className="font-mono font-bold text-gray-800">{patient.patientCode || `#${patient.id}`}</span>
+            </div>
+            <div className="flex justify-between items-center text-xs">
+              <span className="text-gray-500 font-medium">Registered Email</span>
+              <span className="font-medium text-gray-900 break-all text-right max-w-[220px]">
+                {hasEmail ? (
+                  <span className="font-mono text-xs font-semibold text-gray-800">{maskEmail(patient.email)}</span>
+                ) : (
+                  <span className="text-amber-700 italic">No email registered</span>
+                )}
+              </span>
+            </div>
+            <div className="flex justify-between items-center text-xs">
+              <span className="text-gray-500 font-medium">Status</span>
+              <span>
+                {patient.emailVerified ? (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-green-700 bg-green-50 border border-green-200 rounded-full px-2 py-0.5">
+                    <BadgeCheck size={11} /> Verified
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-full px-2 py-0.5">
+                    <Clock size={11} /> Unverified
+                  </span>
+                )}
+              </span>
+            </div>
+          </div>
+
+          {!hasEmail ? (
+            <div role="alert" className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-xs text-amber-900 font-sans">
+              <AlertTriangle size={15} className="shrink-0 mt-0.5 text-amber-600" />
+              <p className="font-sans leading-normal">
+                <strong>Cannot send reset email.</strong> This patient does not have a registered email address. Edit their profile to add an email address first.
+              </p>
+            </div>
+          ) : (
+            <p className="text-xs text-gray-500 leading-relaxed font-sans">
+              The patient will receive an email containing a secure single-use link valid for 1 hour. Any active patient login sessions will be terminated upon reset.
+            </p>
+          )}
+
+          <div className="flex flex-col-reverse sm:flex-row gap-3 pt-2 font-sans">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={submitting}
+              className="flex-1 rounded-xl border border-gray-200 px-4 py-2.5 text-sm font-semibold text-gray-600 hover:bg-gray-50 transition-colors disabled:opacity-50 font-sans cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={onConfirm}
+              disabled={submitting || !hasEmail}
+              className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-indigo-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed font-sans cursor-pointer shadow-sm"
+            >
+              {submitting ? (
+                <>
+                  <Loader2 size={15} className="animate-spin" />
+                  <span>Sending Link…</span>
+                </>
+              ) : (
+                <>
+                  <KeyRound size={15} />
+                  <span>Send</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export default function AdminPatients() {
   const PAGE_SIZE = 10;
   const [patients, setPatients] = useState<Patient[]>([]);
@@ -387,6 +553,8 @@ export default function AdminPatients() {
   const [monitoringCallId, setMonitoringCallId] = useState<number | null>(null);
   const [editingPatient, setEditingPatient] = useState<Patient | null>(null);
   const [viewingPatient, setViewingPatient] = useState<Patient | null>(null);
+  const [resetPasswordPatient, setResetPasswordPatient] = useState<Patient | null>(null);
+  const [resetPasswordSubmitting, setResetPasswordSubmitting] = useState(false);
 
   function showToast(msg: string, ok = true) {
     setToast({ msg, ok });
@@ -530,6 +698,31 @@ export default function AdminPatients() {
     showToast(message, ok);
   }
 
+  async function handleConfirmResetPassword(patient: Patient) {
+    if (resetPasswordSubmitting) return;
+    setResetPasswordSubmitting(true);
+    try {
+      const r = await apiFetch(`/patients/${patient.id}/reset-password`, {
+        method: "POST",
+      });
+      const data = await r.json();
+      if (r.ok && data.success) {
+        showToast(
+          data.message ||
+            `Password reset email successfully sent to ${data.maskedEmail || maskEmail(patient.email)}. The patient can use the link to create a new password.`,
+          true
+        );
+        setResetPasswordPatient(null);
+      } else {
+        showToast(data.message || "Unable to send the password reset email. Please try again.", false);
+      }
+    } catch {
+      showToast("Unable to send the password reset email. Please try again.", false);
+    } finally {
+      setResetPasswordSubmitting(false);
+    }
+  }
+
   async function startDirectCall(p: Patient) {
     setActionLoading(prev => ({ ...prev, [p.id]: "call" }));
     try {
@@ -625,6 +818,16 @@ export default function AdminPatients() {
           patient={editingPatient}
           onClose={() => setEditingPatient(null)}
           onSaved={handlePatientSaved}
+        />
+      )}
+
+      {resetPasswordPatient && (
+        <ResetPasswordDialog
+          patient={resetPasswordPatient}
+          isOpen={!!resetPasswordPatient}
+          onClose={() => { if (!resetPasswordSubmitting) setResetPasswordPatient(null); }}
+          onConfirm={() => handleConfirmResetPassword(resetPasswordPatient)}
+          submitting={resetPasswordSubmitting}
         />
       )}
 
@@ -795,26 +998,13 @@ export default function AdminPatients() {
                            <Pencil size={12} />
                            <span>Edit</span>
                          </button>
-                        {p.email && !p.emailVerified && (
-                          <button
-                            onClick={(e) => { e.stopPropagation(); resendVerification(p); }}
-                            disabled={!!actionLoading[p.id]}
-                            title="Resend verification email"
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors disabled:opacity-50 shrink-0"
-                          >
-                            {actionLoading[p.id] === "resend"
-                              ? <Loader2 size={12} className="animate-spin" />
-                              : <Send size={12} />
-                            }
-                            <span>Resend Email</span>
-                          </button>
-                        )}
-                        {p.email && (
+                         
+                        {p.email && p.emailVerified && (
                           <button
                             onClick={(e) => { e.stopPropagation(); startDirectCall(p); }}
                             disabled={!!actionLoading[p.id] || activeCalls.length > 0}
                             title={activeCalls.length > 0 ? "End the active direct call before starting another" : `Start a direct video call with ${p.name}`}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors disabled:opacity-50 shrink-0"
+                            className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-xl transition-colors disabled:opacity-50 shrink-0 font-sans"
                           >
                             {actionLoading[p.id] === "call"
                               ? <Loader2 size={12} className="animate-spin" />
@@ -823,6 +1013,30 @@ export default function AdminPatients() {
                             <span>Call Patient</span>
                           </button>
                         )}
+                        {p.email && !p.emailVerified && (
+                          <button
+                            onClick={(e) => { e.stopPropagation(); resendVerification(p); }}
+                            disabled={!!actionLoading[p.id]}
+                            title="Resend verification email"
+                            className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-xl transition-colors disabled:opacity-50 shrink-0 font-sans"
+                          >
+                            {actionLoading[p.id] === "resend"
+                              ? <Loader2 size={12} className="animate-spin" />
+                              : <Send size={12} />
+                            }
+                            <span>Resend Email</span>
+                          </button> 
+                        )}
+                        <button
+                           onClick={(e) => { e.stopPropagation(); setResetPasswordPatient(p); }}
+                           disabled={!!actionLoading[p.id]}
+                           title={`Reset password for ${p.name}`}
+                           aria-label={`Reset password for ${p.name}`}
+                           className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 transition-colors shrink-0 active:scale-95 cursor-pointer font-sans"
+                         >
+                           <KeyRound size={12} />
+                           <span>Reset Password</span>
+                         </button>
                       </div>
                     </td>
                   </tr>

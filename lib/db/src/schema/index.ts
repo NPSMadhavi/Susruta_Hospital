@@ -25,3 +25,4 @@ export * from "./medicines";
 export * from "./website_visitors";
 export * from "./visitor_days";
 export * from "./account_deletion_requests";
+export * from "./audit_logs";

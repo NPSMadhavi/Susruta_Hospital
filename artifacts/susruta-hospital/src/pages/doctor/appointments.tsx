@@ -4432,7 +4432,7 @@ export default function DoctorPortal() {
                   <div className="bg-[#f8fafc] border border-gray-100 rounded-xl p-4">
                     <p className="text-[10px] font-bold text-gray-400">Booking Status</p>
                     <p className="text-sm font-bold text-[#d97706] mt-1 flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-[#d97706]" />
+                      
                       {selectedAppt.status === "pending"
                         ? "Patient waiting for consultation"
                         : selectedAppt.status === "arrived"

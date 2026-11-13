@@ -21,6 +21,7 @@ import { ensureDonationsTable } from "./migrations/ensure_donations_table";
 import { ensureAccountDeletionRequestsTable } from "./migrations/ensure_account_deletion_requests";
 import { runMigration as runSoftDeleteMigration } from "./migrations/add_soft_delete";
 import { ensureOnlineRescheduleColumns } from "./migrations/ensure_online_reschedule_columns";
+import { ensureAuditLogsTable } from "./migrations/ensure_audit_logs";
 
 /**
  * ------------------------------------------------------------
@@ -96,4 +97,5 @@ app.listen(port, "0.0.0.0", () => {
   ensureAccountDeletionRequestsTable().catch((err) => console.error("ensureAccountDeletionRequestsTable error:", err));
   runSoftDeleteMigration().catch((err) => console.error("runSoftDeleteMigration error:", err));
   ensureOnlineRescheduleColumns().catch((err) => console.error("ensureOnlineRescheduleColumns error:", err));
+  ensureAuditLogsTable().catch((err) => console.error("ensureAuditLogsTable error:", err));
 });

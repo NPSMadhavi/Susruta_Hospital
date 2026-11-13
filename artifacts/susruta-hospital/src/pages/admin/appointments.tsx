@@ -832,9 +832,24 @@ function RescheduleModal({ appt, onClose, onProposed }: { appt: Appt | any; onCl
   const isSendDisabled = loading || !opt1.date || !opt1.time || !opt2.date || !opt2.time;
 
   return (
+    
     <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md p-6 max-h-[90vh] overflow-y-auto">
-        <h3 className="font-sans font-bold text-xl mb-1 text-foreground">Reschedule</h3>
+      <div className="relative bg-white rounded-3xl shadow-2xl w-full max-w-md p-6 max-h-[90vh] overflow-y-auto">
+
+        {/* Close Button */}
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close reschedule dialog"
+          className="absolute top-4 right-4 p-1.5 rounded-full text-muted-foreground hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+        >
+          <X size={20} />
+        </button>
+
+        <h3 className="font-sans font-bold text-xl mb-1 pr-8 text-foreground">
+          Reschedule
+        </h3>
+
         <p className="text-muted-foreground text-xs mb-4">
           Patient: <strong className="text-foreground">{appt.patientName}</strong> · Current: {fmtFull(appt.date)} {appt.timeSlot}
         </p>
@@ -952,6 +967,7 @@ function RescheduleModal({ appt, onClose, onProposed }: { appt: Appt | any; onCl
         </div>
       </div>
     </div>
+
   );
 }
 
@@ -1057,16 +1073,32 @@ function CancelConfirmModal({
   const patientId = appt.patientCode || "—";
 
   return (
+    
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-200">
-      <div className="bg-white rounded-2xl border border-border shadow-2xl w-full max-w-sm overflow-hidden p-6">
-        <div className="flex items-center gap-3 text-red-600 mb-3">
+      <div className="relative bg-white rounded-2xl border border-border shadow-2xl w-full max-w-sm overflow-hidden p-6">
+
+        {/* Close Button */}
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close dialog"
+          className="absolute top-4 right-4 p-1.5 rounded-full text-muted-foreground hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+        >
+          <X size={18} />
+        </button>
+
+        <div className="flex items-center gap-3 text-red-600 mb-3 pr-6">
           <div className="p-3 bg-red-100 rounded-2xl">
             <XCircle size={22} />
           </div>
           <div>
-            <h3 className="font-bold text-base text-foreground">{actionName} Appointment</h3>
+            <h3 className="font-bold text-base text-foreground">
+              {actionName} Appointment
+            </h3>
             <p className="text-xs text-muted-foreground">
-              {isPending ? "The appointment request will be declined." : "The appointment will be marked as cancelled."}
+              {isPending
+                ? "The appointment request will be declined."
+                : "The appointment will be marked as cancelled."}
             </p>
           </div>
         </div>
@@ -1082,8 +1114,9 @@ function CancelConfirmModal({
             onClick={onClose}
             className="px-4 py-2.5 rounded-xl border border-border text-xs font-semibold text-muted-foreground hover:bg-muted transition-colors cursor-pointer"
           >
-            Keep Appointment
+            Cancel
           </button>
+
           <button
             type="button"
             onClick={() => {
@@ -1092,11 +1125,12 @@ function CancelConfirmModal({
             }}
             className="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition-colors shadow-sm cursor-pointer"
           >
-            {actionName} Appointment
+            {actionName}
           </button>
         </div>
       </div>
     </div>
+
   );
 }
 

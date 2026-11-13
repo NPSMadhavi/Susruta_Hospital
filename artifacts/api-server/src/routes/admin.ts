@@ -1,13 +1,13 @@
 import { Router } from "express";
 import fs from "fs";
 import path from "path";
-import { db, pool, siteSettingsTable, patientsTable, loginTokensTable, patientSessionsTable, onlineAppointmentsTable, prescriptionsTable, donationsTable, appointmentsTable, patientDocumentsTable, directCallsTable, patientOtpsTable, medicineOrdersTable, medicineOrderItemsTable, accountDeletionRequestsTable } from "@workspace/db";
+import { db, pool, siteSettingsTable, patientsTable, loginTokensTable, patientSessionsTable, onlineAppointmentsTable, prescriptionsTable, donationsTable, appointmentsTable, patientDocumentsTable, directCallsTable, patientOtpsTable, medicineOrdersTable, medicineOrderItemsTable, accountDeletionRequestsTable, auditLogsTable } from "@workspace/db";
 import { eq, desc, inArray, and, gte, lte, lt, ne, sql, or } from "drizzle-orm";
 import { randomBytes } from "crypto";
 import bcrypt from "bcryptjs";
 import { z } from "zod/v4";
 import { createAdminSession, deleteAdminSession, requireAdmin } from "../lib/auth";
-import { sendMagicLink, testSmtpConnection, sendDonationThankYou, sendAccountDeletionConfirmationEmail, type SmtpConfig } from "../lib/email";
+import { sendMagicLink, sendPasswordResetEmail, testSmtpConnection, sendDonationThankYou, sendAccountDeletionConfirmationEmail, type SmtpConfig } from "../lib/email";
 import { addDonationSseClient, broadcastDonationUpdate } from "../lib/donationSse";
 import { findExistingFile } from "../lib/prescription-service";
 import { ObjectStorageService } from "../lib/objectStorage";
@@ -29,6 +29,8 @@ import {
   searchPatients,
 } from "../lib/patient-id";
 import { verifyRecaptcha } from "../lib/recaptcha";
+import { logAuditEvent, maskEmail } from "../lib/audit-logger";
+import { getFrontendUrl } from "./patient";
 
 const router = Router();
 
@@ -536,6 +538,188 @@ router.post("/patients/:id/resend-verification", requireAdmin, async (req, res) 
   }
 
   res.json({ success: true, message: `Verification email sent to ${patient.email}` });
+});
+
+// ── POST /admin/patients/:id/reset-password ───────────────────
+router.post("/patients/:id/reset-password", requireAdmin, async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (isNaN(id)) {
+    res.status(400).json({ error: "invalid_id", message: "Invalid patient ID." });
+    return;
+  }
+
+  const [patient] = await db
+    .select()
+    .from(patientsTable)
+    .where(and(eq(patientsTable.id, id), eq(patientsTable.deleteColumn, 0)));
+
+  if (!patient) {
+    res.status(404).json({ error: "not_found", message: "Patient not found." });
+    return;
+  }
+
+  if (!patient.email || !patient.email.trim()) {
+    res.status(400).json({
+      error: "no_email",
+      message: "This patient does not have a registered email address. Please edit their profile to add an email address first.",
+    });
+    return;
+  }
+
+  const normalizedEmail = normalizeVerificationEmail(patient.email);
+  const adminId = (req as any).adminSession?.id ?? null;
+  const ipAddress = (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() || req.ip || req.socket.remoteAddress || null;
+  const masked = maskEmail(normalizedEmail);
+
+  // 1. Record Audit Log: Admin initiated password reset (must precede email dispatch)
+  try {
+    await logAuditEvent({
+      action: "PASSWORD_RESET_INITIATED",
+      adminId,
+      targetType: "patient",
+      targetId: patient.id,
+      status: "initiated",
+      details: {
+        patientCode: patient.patientCode,
+        patientName: patient.name,
+        maskedEmail: masked,
+      },
+      ipAddress,
+    });
+  } catch (auditErr: any) {
+    console.error("Critical: Failed to persist password reset initiation audit log:", auditErr);
+    res.status(500).json({
+      error: "audit_log_failed",
+      message: "Unable to send the password reset email. Please try again.",
+    });
+    return;
+  }
+
+  // 2. Invalidate any previously issued unused reset tokens for this patient
+  await db
+    .update(loginTokensTable)
+    .set({ used: true })
+    .where(
+      and(
+        eq(loginTokensTable.patientId, id),
+        eq(loginTokensTable.nextUrl, "__password_reset__"),
+        eq(loginTokensTable.used, false)
+      )
+    );
+
+  // 3. Generate a cryptographically secure, unique password reset token
+  const token = randomBytes(48).toString("hex");
+  const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
+
+  await db.insert(loginTokensTable).values({
+    token,
+    patientId: id,
+    nextUrl: "__password_reset__",
+    verificationEmail: normalizedEmail,
+    expiresAt,
+    used: false,
+  });
+
+  // 4. Construct the reset URL pointing to the patient password reset interface
+  const frontendUrl = getFrontendUrl(req);
+  const resetUrl = `${frontendUrl}/portal/login?reset_token=${token}`;
+
+  // 5. Dispatch email
+  try {
+    const sent = await sendPasswordResetEmail({
+      to: normalizedEmail,
+      name: patient.name,
+      resetUrl,
+      isAdminInitiated: true,
+    });
+
+    if (!sent) {
+      await logAuditEvent({
+        action: "PASSWORD_RESET_EMAIL_FAILED",
+        adminId,
+        targetType: "patient",
+        targetId: patient.id,
+        status: "failure",
+        details: {
+          patientCode: patient.patientCode,
+          maskedEmail: masked,
+          reason: "SMTP service is not configured or email delivery rejected.",
+        },
+        ipAddress,
+      });
+
+      res.status(502).json({
+        success: false,
+        error: "email_delivery_failed",
+        message: "Unable to send the password reset email. Please try again.",
+        maskedEmail: masked,
+      });
+      return;
+    }
+
+    // 6. Record Audit Log: Password reset email dispatched successfully
+    await logAuditEvent({
+      action: "PASSWORD_RESET_EMAIL_SENT",
+      adminId,
+      targetType: "patient",
+      targetId: patient.id,
+      status: "success",
+      details: {
+        patientCode: patient.patientCode,
+        maskedEmail: masked,
+      },
+      ipAddress,
+    });
+
+    res.json({
+      success: true,
+      maskedEmail: masked,
+      message: `Password reset email successfully sent to ${masked}. The patient can use the link to create a new password.`,
+    });
+  } catch (err: any) {
+    console.error("Admin reset patient password email error:", err);
+
+    try {
+      await logAuditEvent({
+        action: "PASSWORD_RESET_EMAIL_FAILED",
+        adminId,
+        targetType: "patient",
+        targetId: patient.id,
+        status: "failure",
+        details: {
+          patientCode: patient.patientCode,
+          maskedEmail: masked,
+          reason: err?.message || "Unknown mail transport exception",
+        },
+        ipAddress,
+      });
+    } catch (auditErr) {
+      console.error("Failed to log failure audit event:", auditErr);
+    }
+
+    res.status(502).json({
+      success: false,
+      error: "email_delivery_failed",
+      message: "Unable to send the password reset email. Please try again.",
+      maskedEmail: masked,
+    });
+  }
+});
+
+// ── GET /admin/audit-logs — retrieve recorded audit log events ──
+router.get("/audit-logs", requireAdmin, async (req, res) => {
+  try {
+    const limit = Math.min(100, parseInt(String(req.query.limit || "50"), 10) || 50);
+    const logs = await db
+      .select()
+      .from(auditLogsTable)
+      .orderBy(desc(auditLogsTable.createdAt))
+      .limit(limit);
+    res.json(logs);
+  } catch (err: any) {
+    console.error("Failed to fetch audit logs:", err);
+    res.status(500).json({ error: "fetch_failed", message: "Failed to fetch audit logs." });
+  }
 });
 
 // ── DELETE /admin/patients/:id ─────────────────────────────────

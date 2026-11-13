@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import { AdminLayout } from "@/components/admin/AdminLayout";
 import {
   Search, Download, Upload, Plus, Pencil, Trash2,
-  ChevronLeft, ChevronRight, X, AlertCircle, FileSpreadsheet,
+  X, AlertCircle, 
   CheckCircle2, Loader2
 } from "lucide-react";
 import { AdminPagination } from "@/components/admin/AdminPagination";
@@ -636,13 +636,25 @@ export default function AdminMedicines() {
           <div className="bg-white rounded-2xl border border-[#EDEFEB] shadow-2xl w-full max-w-2xl overflow-hidden">
             
             {/* Header */}
-            <div className="px-7 py-5 border-b border-[#EDEFEB]">
-              <h3 className="text-lg font-bold text-[#1F2937] tracking-tight mb-1">
-                General & Formulation Information
-              </h3>
-              <p className="text-xs text-[#64748B]">
-                Enter the basic classification, botanical names, and formulation type.
-              </p>
+            <div className="px-7 py-5 border-b border-[#EDEFEB] flex items-start justify-between gap-4">
+              <div>
+                <h3 className="text-lg font-bold text-[#1F2937] tracking-tight mb-1">
+                  General & Formulation Information
+                </h3>
+                <p className="text-xs text-[#64748B]">
+                  Enter the basic classification, botanical names, and formulation type.
+                </p>
+              </div>
+
+              {/* Close Button */}
+              <button
+                type="button"
+                onClick={() => setIsModalOpen(false)}
+                aria-label="Close medicine modal"
+                className="shrink-0 p-1.5 rounded-full text-gray-500 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+              >
+                <X size={20} />
+              </button>
             </div>
 
             {/* Form Body */}
@@ -728,14 +740,31 @@ export default function AdminMedicines() {
       {deletingMedicine && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-in fade-in duration-200">
           <div className="bg-white rounded-2xl border border-border shadow-2xl w-full max-w-sm overflow-hidden p-6">
-            <div className="flex items-center gap-3 text-red-600 mb-3">
-              <div className="p-3 bg-red-100 rounded-2xl">
-                <Trash2 size={22} />
+            {/* Header */}
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3 text-red-600 mb-3">
+                <div className="p-3 bg-red-100 rounded-2xl">
+                  <Trash2 size={22} />
+                </div>
+                <div>
+                  <h3 className="font-bold text-base text-foreground">
+                    Delete Medicine
+                  </h3>
+                  <p className="text-xs text-muted-foreground">
+                    This action cannot be undone.
+                  </p>
+                </div>
               </div>
-              <div>
-                <h3 className="font-bold text-base text-foreground">Delete Medicine</h3>
-                <p className="text-xs text-muted-foreground">This action cannot be undone.</p>
-              </div>
+
+              {/* Close Button */}
+              <button
+                type="button"
+                onClick={() => setDeletingMedicine(null)}
+                aria-label="Close delete medicine dialog"
+                className="shrink-0 p-1.5 rounded-full text-muted-foreground hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+              >
+                <X size={20} />
+              </button>
             </div>
 
             <p className="text-xs text-muted-foreground leading-relaxed my-4">

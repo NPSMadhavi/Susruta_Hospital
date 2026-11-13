@@ -110,7 +110,15 @@ export default function PortalLogin() {
     try {
       const recaptchaToken = await executeRecaptcha("patient_reset_password");
       await patientApi.resetPassword(resetToken!, newPassword, recaptchaToken);
-      navigate(nextUrl, { replace: true });
+      setSuccess("Your password has been reset successfully. Please sign in with your new password.");
+      setMode("login");
+      setNewPassword("");
+      setConfirmNewPassword("");
+      if (typeof window !== "undefined" && window.history?.replaceState) {
+        const u = new URL(window.location.href);
+        u.searchParams.delete("reset_token");
+        window.history.replaceState({}, document.title, u.pathname + (u.search ? u.search : ""));
+      }
     } catch (err: any) {
       setError(err?.message || "This reset link is invalid or has expired. Please request a new one.");
     } finally { setLoading(false); }

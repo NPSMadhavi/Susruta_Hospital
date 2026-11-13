@@ -753,7 +753,7 @@ export default function AdminSubscribers() {
               <thead>
                 <tr className="border-b border-border bg-muted/40">
                   {["#", "Name", "Phone", "Email", "Country", "Subscribed", "Status"].map((h) => (
-                    <th key={h} className="text-left px-5 py-3.5 font-semibold text-muted-foreground text-xs uppercase tracking-wider">{h}</th>
+                    <th key={h} className="text-left px-5 py-3.5 font-semibold text-muted-foreground text-xs tracking-wider">{h}</th>
                   ))}
                   <th className="px-5 py-3.5" />
                 </tr>

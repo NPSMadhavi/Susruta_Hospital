@@ -350,11 +350,40 @@ export async function sendPasswordResetEmail(opts: {
   to: string;
   name: string;
   resetUrl: string;
-}) {
-  const { to, name, resetUrl } = opts;
-  const subject = "Reset your Susruta Hospital password";
+  isAdminInitiated?: boolean;
+}): Promise<boolean> {
+  const { to, name, resetUrl, isAdminInitiated } = opts;
 
-  const bodyHtml = `
+  const subject = isAdminInitiated
+    ? "Susruta Hospital – Reset Your Password"
+    : "Reset your Susruta Hospital password";
+
+  const bodyHtml = isAdminInitiated
+    ? `
+    <tr><td style="padding:36px 36px 24px;">
+      <p style="color:#444;font-size:15px;margin:0 0 12px;font-family:Arial,sans-serif;">Dear <strong>${name}</strong>,</p>
+      <p style="color:#555;font-size:15px;line-height:1.6;margin:0 0 20px;font-family:Arial,sans-serif;">
+        An administrator from Susruta Hospital has initiated a password reset request for your account.
+      </p>
+      <p style="color:#555;font-size:15px;line-height:1.6;margin:0 0 28px;font-family:Arial,sans-serif;">
+        Click the button below to securely create a new password.
+      </p>
+      <div style="text-align:center;margin:0 0 28px;">
+        <a href="${resetUrl}" style="display:inline-block;background:#2d6a4f;color:#ffffff;text-decoration:none;padding:14px 36px;border-radius:10px;font-size:15px;font-weight:bold;font-family:Arial,sans-serif;">
+          Reset My Password
+        </a>
+      </div>
+      <p style="color:#777;font-size:13px;line-height:1.6;margin:0 0 12px;font-family:Arial,sans-serif;">
+        This link is valid for <strong>1 hour</strong> and can only be used once.
+      </p>
+      <p style="color:#999;font-size:12px;line-height:1.6;margin:0 0 20px;font-family:Arial,sans-serif;">
+        If you did not expect this request, please contact Susruta Hospital.
+      </p>
+      <p style="color:#555;font-size:14px;line-height:1.6;margin:0;font-family:Arial,sans-serif;">
+        Regards,<br><strong>Susruta Hospital Team</strong>
+      </p>
+    </td></tr>`
+    : `
     <tr><td style="padding:36px 36px 24px;">
       <p style="color:#444;font-size:15px;margin:0 0 12px;font-family:Arial,sans-serif;">Namaste, <strong>${name}</strong></p>
       <p style="color:#555;font-size:15px;line-height:1.6;margin:0 0 28px;font-family:Arial,sans-serif;">
@@ -372,25 +401,42 @@ export async function sendPasswordResetEmail(opts: {
     </td></tr>`;
 
   const html = emailWrapper(bodyHtml);
-  const text = [
-    `Namaste, ${name}`,
-    "",
-    "We received a request to reset your patient portal password.",
-    "Visit the link below to set a new password. Valid for 1 hour.",
-    "",
-    resetUrl,
-    "",
-    "If you did not request this, please ignore this email.",
-    "",
-    "─────────────────────────────────────────",
-    "Susruta Hospital · Tirupati · +91 9492068180",
-  ].join("\n");
+  const text = isAdminInitiated
+    ? [
+        `Dear ${name},`,
+        "",
+        "An administrator from Susruta Hospital has initiated a password reset request for your account.",
+        "Click the link below to securely create a new password. This link is valid for 1 hour and can only be used once.",
+        "",
+        resetUrl,
+        "",
+        "If you did not expect this request, please contact Susruta Hospital.",
+        "",
+        "Regards,",
+        "Susruta Hospital Team",
+        "",
+        "─────────────────────────────────────────",
+        "Susruta Hospital · Tirupati · +91 9492068180",
+      ].join("\n")
+    : [
+        `Namaste, ${name}`,
+        "",
+        "We received a request to reset your patient portal password.",
+        "Visit the link below to set a new password. Valid for 1 hour.",
+        "",
+        resetUrl,
+        "",
+        "If you did not request this, please ignore this email.",
+        "",
+        "─────────────────────────────────────────",
+        "Susruta Hospital · Tirupati · +91 9492068180",
+      ].join("\n");
 
   const cfg = await getSmtpConfig();
 
   if (!cfg) {
     console.warn("[email] Password reset email skipped because SMTP is not configured.");
-    return;
+    return false;
   }
 
   await buildTransport(cfg).sendMail({
@@ -401,6 +447,7 @@ export async function sendPasswordResetEmail(opts: {
     text,
     attachments: logoAttachments(),
   });
+  return true;
 }
 
 // ── Profile Email Change OTP ──────────────────────────────────

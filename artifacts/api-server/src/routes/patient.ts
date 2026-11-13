@@ -26,6 +26,7 @@ import { verifyRecaptcha } from "../lib/recaptcha";
 import { computeNextDailyToken, formatToken } from "../lib/token-utils";
 import { parseTimeString, generateTimeSlots } from "./availability";
 import { ObjectStorageService } from "../lib/objectStorage";
+import { logAuditEvent, maskEmail } from "../lib/audit-logger";
 
 const objectStorageService = new ObjectStorageService();
 
@@ -539,13 +540,45 @@ router.post("/auth/reset-password", verifyRecaptcha("patient_reset_password"), a
   }
 
   const passwordHash = await hashPassword(password);
-  await db.update(patientsTable).set({ passwordHash }).where(eq(patientsTable.id, row.patientId));
-  await db.update(loginTokensTable).set({ used: true }).where(eq(loginTokensTable.token, token));
+
+  // Atomic database transaction: invalidate ALL existing patient sessions, update password hash, and mark token as used
+  await db.transaction(async (tx) => {
+    // 1. Invalidate ALL existing patient sessions for this patient (prevents any compromised session from persisting)
+    await tx.delete(patientSessionsTable).where(eq(patientSessionsTable.patientId, row.patientId));
+    // 2. Update password hash
+    await tx.update(patientsTable).set({ passwordHash }).where(eq(patientsTable.id, row.patientId));
+    // 3. Mark reset token as used
+    await tx.update(loginTokensTable).set({ used: true }).where(eq(loginTokensTable.token, token));
+  });
 
   const [patient] = await db.select().from(patientsTable).where(and(eq(patientsTable.id, row.patientId), eq(patientsTable.deleteColumn, 0)));
-  const sessionToken = await createPatientSession(row.patientId);
-  res.cookie("patient_session", sessionToken, cookieOpts());
-  res.json({ success: true, patient: patient ? serializePatient(patient) : null });
+
+  // Record Audit Log: Patient completed password reset
+  const ipAddress = (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() || req.ip || req.socket.remoteAddress || null;
+  try {
+    await logAuditEvent({
+      action: "PATIENT_PASSWORD_RESET_COMPLETED",
+      targetType: "patient",
+      targetId: row.patientId,
+      status: "success",
+      details: {
+        patientCode: patient?.patientCode ?? null,
+        patientName: patient?.name ?? null,
+        maskedEmail: patient?.email ? maskEmail(patient.email) : null,
+      },
+      ipAddress,
+    });
+  } catch (auditErr) {
+    console.error("Critical: Failed to log patient password reset completion audit:", auditErr);
+  }
+
+  // Clear existing session cookie so patient must authenticate with their new credentials
+  res.clearCookie("patient_session");
+  res.json({
+    success: true,
+    message: "Password has been reset successfully. Please sign in with your new password.",
+    patient: patient ? serializePatient(patient) : null,
+  });
 });
 
 // ── Me ─────────────────────────────────────────────────────────
