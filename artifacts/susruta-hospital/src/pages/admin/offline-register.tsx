@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { Link } from "wouter";
 import { AdminLayout } from "@/components/admin/AdminLayout";
-import { ChevronLeft, CheckCircle2, Printer, X, Search, Loader2, UserPlus, Globe, ChevronDown } from "lucide-react";
+import { ChevronLeft, CheckCircle2, Printer, X, Search, Loader2, UserPlus, Globe, ChevronDown, Ticket } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import QRCode from "qrcode";
 import { isOfflineSessionExceeded, getDefaultOfflineSession } from "@/lib/ist";
@@ -69,10 +69,11 @@ export default function AdminOfflineRegister() {
   const [appointmentDate, setAppointmentDate] = useState(todayStr);
 
   const [selectedSessionId, setSelectedSessionId] = useState<"morning" | "evening">("morning");
+  const [schedulingType, setSchedulingType] = useState<"TIME_BASED" | "TOKEN_BASED">("TIME_BASED");
 
   const [slotStatus, setSlotStatus] = useState<{
-    morning: { label: string; total: number; booked: number; remaining: number; isAvailable: boolean; isExceeded?: boolean };
-    evening: { label: string; total: number; booked: number; remaining: number; isAvailable: boolean; isExceeded?: boolean };
+    morning: { label: string; total: number; booked: number; remaining: number; isAvailable: boolean; isExceeded?: boolean; nextAvailableToken?: number; startTime?: string; endTime?: string; maxTokens?: number };
+    evening: { label: string; total: number; booked: number; remaining: number; isAvailable: boolean; isExceeded?: boolean; nextAvailableToken?: number; startTime?: string; endTime?: string; maxTokens?: number };
   }>(() => ({
     morning: getDefaultOfflineSession(todayStr, "morning"),
     evening: getDefaultOfflineSession(todayStr, "evening"),
@@ -119,6 +120,9 @@ export default function AdminOfflineRegister() {
 
       if (res.ok) {
         const data = await res.json();
+        if (data.schedulingType) {
+          setSchedulingType(data.schedulingType);
+        }
         const defaultM = getDefaultOfflineSession(date, "morning");
         const defaultE = getDefaultOfflineSession(date, "evening");
         const morningData = data.morning ?? defaultM;
@@ -395,6 +399,7 @@ export default function AdminOfflineRegister() {
           address: address.trim() || undefined,
           date: appointmentDate,
           timeSlot: slotDisplayLabel,
+          sessionName: selectedSessionId,
           amount: Number(amount) || 200,
           notes: notes.trim(),
           paymentStatus: "paid",
@@ -633,7 +638,7 @@ export default function AdminOfflineRegister() {
                   )}
                 </div>
 
-                {errorMsg && !errorMsg.toLowerCase().includes("phone") && !errorMsg.toLowerCase().includes("email") && (
+                {errorMsg && (!errorMsg.toLowerCase().includes("phone") || errorMsg.includes("query") || errorMsg.includes("insert")) && (!errorMsg.toLowerCase().includes("email") || errorMsg.includes("query") || errorMsg.includes("insert")) && (
                   <div className="mb-5 p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs font-medium text-red-600">
                     {errorMsg}
                   </div>
@@ -754,7 +759,7 @@ export default function AdminOfflineRegister() {
                             : `${selectedCountry.localFormat} after ${selectedCountry.dial}`}
                         </p>
                       )}
-                      {errorMsg && errorMsg.toLowerCase().includes("phone") && (
+                      {errorMsg && errorMsg.toLowerCase().includes("phone") && !errorMsg.includes("query") && !errorMsg.includes("insert") && (
                         <p className="text-[11px] text-red-600 font-semibold mt-1">
                           {errorMsg}
                         </p>
@@ -787,7 +792,7 @@ export default function AdminOfflineRegister() {
                             : "border-[#CBD5E1] focus:ring-[#D95B2F]/20 focus:border-[#D95B2F]"
                         }`}
                       />
-                      {errorMsg && errorMsg.toLowerCase().includes("email") && (
+                      {errorMsg && errorMsg.toLowerCase().includes("email") && !errorMsg.includes("query") && !errorMsg.includes("insert") && (
                         <p className="text-[11px] text-red-600 font-semibold mt-1">
                           {errorMsg}
                         </p>
@@ -882,69 +887,159 @@ export default function AdminOfflineRegister() {
                       />
                     </div>
 
-                    {/* Time Slots */}
+                    {/* Session / Time Slots */}
                     <div>
-                      <div className="flex items-center justify-between mb-2">
-                        <label className="block text-xs font-bold text-[#475569] tracking-wider">
-                          Time Slots <span className="text-red-500">*</span>
-                        </label>
-                        <span className="text-[11px] text-[#64748B] font-medium">
-                          15 mins duration / slot
-                        </span>
-                      </div>
+                      {schedulingType === "TOKEN_BASED" ? (
+                        <>
+                          <div className="flex items-center justify-between mb-2">
+                            <label className="block text-xs font-bold text-[#475569] tracking-wider flex items-center gap-1.5">
+                              <Ticket size={14} className="text-[#D95B2F]" />
+                              Session & Token Availability <span className="text-red-500">*</span>
+                            </label>
+                            <span className="text-[11px] font-bold text-[#D95B2F] bg-orange-50 border border-orange-200 px-2.5 py-0.5 rounded-full">
+                              Token-Based Consultation
+                            </span>
+                          </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        {SESSIONS.map((s) => {
-                          const isSelected = selectedSessionId === s.id;
-                          const status = s.id === "morning" ? slotStatus.morning : slotStatus.evening;
-                          const dynamicLabel = status.label || s.label;
-                          const isClosed = dynamicLabel === "Closed" || dynamicLabel === "Closed on Sunday";
-                          const isExceeded = isOfflineSessionExceeded(appointmentDate, s.id as "morning" | "evening");
-                          const remaining = isClosed || isExceeded ? 0 : status.remaining;
-                          const isAvailable = !isClosed && !isExceeded && (status.isAvailable ?? true) && remaining > 0;
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
+                            {SESSIONS.map((s) => {
+                              const isSelected = selectedSessionId === s.id;
+                              const status = s.id === "morning" ? slotStatus.morning : slotStatus.evening;
+                              const dynamicLabel = status.label || s.label;
+                              const isClosed = dynamicLabel === "Closed" || dynamicLabel === "Closed on Sunday";
+                              const isExceeded = isOfflineSessionExceeded(appointmentDate, s.id as "morning" | "evening");
+                              const remaining = isClosed || isExceeded ? 0 : status.remaining;
+                              const isAvailable = !isClosed && !isExceeded && (status.isAvailable ?? true) && remaining > 0;
+                              const maxCap = status.total || (s.id === "morning" ? 30 : 40);
+                              const booked = status.booked || 0;
 
-                          return (
-                            <button
-                              key={s.id}
-                              type="button"
-                              disabled={!isAvailable}
-                              onClick={() => {
-                                if (isAvailable) setSelectedSessionId(s.id as "morning" | "evening");
-                              }}
-                              className={`px-4 py-3 rounded-xl text-xs font-bold tracking-wide transition-all text-left flex items-center justify-between ${
-                                !isAvailable
-                                  ? "bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed opacity-60"
-                                  : isSelected
-                                  ? "bg-[#D95B2F] text-white shadow-xs border border-[#D95B2F] cursor-pointer"
-                                  : "bg-slate-50 text-[#475569] border border-[#CBD5E1] hover:border-[#94A3B8] hover:bg-slate-100 cursor-pointer"
-                              }`}
-                            >
-                              <span>{dynamicLabel}</span>
-                              <span
-                                className={`text-[10px] px-2 py-0.5 rounded-md font-extrabold ${
-                                  !isAvailable
-                                    ? "bg-red-100 text-red-600"
-                                    : isSelected
-                                    ? "bg-white/20 text-white"
-                                    : "bg-[#CBD5E1]/40 text-[#475569]"
-                                }`}
-                              >
-                                {isClosed
-                                  ? "Closed"
-                                  : isAvailable
-                                  ? `${remaining} Slots Available`
-                                  : "No slots available"}
+                              return (
+                                <button
+                                  key={s.id}
+                                  type="button"
+                                  disabled={!isAvailable}
+                                  onClick={() => {
+                                    if (isAvailable) setSelectedSessionId(s.id as "morning" | "evening");
+                                  }}
+                                  className={`p-3.5 rounded-2xl text-left border transition-all cursor-pointer ${
+                                    !isAvailable
+                                      ? "bg-slate-50 text-slate-400 border-slate-200 cursor-not-allowed opacity-60"
+                                      : isSelected
+                                      ? "bg-[#D95B2F] text-white shadow-md border-[#D95B2F] ring-2 ring-[#D95B2F]/20"
+                                      : "bg-white text-[#475569] border-[#CBD5E1] hover:border-[#D95B2F]/50 hover:bg-orange-50/20"
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                                    <span className="font-bold text-sm">
+                                      {s.id === "morning" ? "Morning Session" : "Evening Session"}
+                                    </span>
+                                    <span
+                                      className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                                        !isAvailable
+                                          ? "bg-red-100 text-red-600"
+                                          : isSelected
+                                          ? "bg-white/20 text-white"
+                                          : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                      }`}
+                                    >
+                                      {isClosed
+                                        ? "Closed"
+                                        : isAvailable
+                                        ? `${remaining} Tokens Left`
+                                        : "Capacity Full"}
+                                    </span>
+                                  </div>
+
+                                  <div className={`text-xs ${isSelected ? "text-white/90" : "text-gray-600"}`}>
+                                    Timing: <span className="font-semibold">{dynamicLabel}</span>
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {/* Selected Session Details Summary Box */}
+                          <div className="p-3.5 rounded-xl bg-orange-50/60 border border-orange-200 text-xs text-[#334155] space-y-1.5">
+                            <div className="flex items-center justify-between font-bold">
+                              <span>Selected Session: {selectedSessionId === "morning" ? "Morning Session" : "Evening Session"}</span>
+                              <span className="font-mono text-sm px-2.5 py-0.5 rounded-md bg-[#D95B2F] text-white">
+                                Next Token: #{String((selectedSessionId === "morning" ? slotStatus.morning.nextAvailableToken : slotStatus.evening.nextAvailableToken) || ((selectedSessionId === "morning" ? slotStatus.morning.booked : slotStatus.evening.booked) + 1)).padStart(3, "0")}
                               </span>
-                            </button>
-                          );
-                        })}
-                      </div>
+                            </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-[11px] text-gray-600">
+                              <div>Date: <strong>{appointmentDate}</strong></div>
+                              <div>Timing: <strong>{currentSessionLabel}</strong></div>
+                              <div>Max Capacity: <strong>{selectedSessionId === "morning" ? slotStatus.morning.total : slotStatus.evening.total}</strong></div>
+                              <div>Available Tokens: <strong className="text-emerald-700">{selectedSessionId === "morning" ? slotStatus.morning.remaining : slotStatus.evening.remaining}</strong></div>
+                            </div>
+                          </div>
+                        </>
+                      ) : (
+                        /* TIME-BASED SLOTS (Existing) */
+                        <>
+                          <div className="flex items-center justify-between mb-2">
+                            <label className="block text-xs font-bold text-[#475569] tracking-wider">
+                              Time Slots <span className="text-red-500">*</span>
+                            </label>
+                            <span className="text-[11px] text-[#64748B] font-medium">
+                              15 mins duration / slot
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            {SESSIONS.map((s) => {
+                              const isSelected = selectedSessionId === s.id;
+                              const status = s.id === "morning" ? slotStatus.morning : slotStatus.evening;
+                              const dynamicLabel = status.label || s.label;
+                              const isClosed = dynamicLabel === "Closed" || dynamicLabel === "Closed on Sunday";
+                              const isExceeded = isOfflineSessionExceeded(appointmentDate, s.id as "morning" | "evening");
+                              const remaining = isClosed || isExceeded ? 0 : status.remaining;
+                              const isAvailable = !isClosed && !isExceeded && (status.isAvailable ?? true) && remaining > 0;
+
+                              return (
+                                <button
+                                  key={s.id}
+                                  type="button"
+                                  disabled={!isAvailable}
+                                  onClick={() => {
+                                    if (isAvailable) setSelectedSessionId(s.id as "morning" | "evening");
+                                  }}
+                                  className={`px-4 py-3 rounded-xl text-xs font-bold tracking-wide transition-all text-left flex items-center justify-between ${
+                                    !isAvailable
+                                      ? "bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed opacity-60"
+                                      : isSelected
+                                      ? "bg-[#D95B2F] text-white shadow-xs border border-[#D95B2F] cursor-pointer"
+                                      : "bg-slate-50 text-[#475569] border border-[#CBD5E1] hover:border-[#94A3B8] hover:bg-slate-100 cursor-pointer"
+                                  }`}
+                                >
+                                  <span>{dynamicLabel}</span>
+                                  <span
+                                    className={`text-[10px] px-2 py-0.5 rounded-md font-extrabold ${
+                                      !isAvailable
+                                        ? "bg-red-100 text-red-600"
+                                        : isSelected
+                                        ? "bg-white/20 text-white"
+                                        : "bg-[#CBD5E1]/40 text-[#475569]"
+                                    }`}
+                                  >
+                                    {isClosed
+                                      ? "Closed"
+                                      : isAvailable
+                                      ? `${remaining} Slots Available`
+                                      : "No slots available"}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </>
+                      )}
 
                       {!isCurrentSessionAvailable && (
                         <div className="mt-2.5 p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-600 flex items-center gap-2">
                           <span className="w-1.5 h-1.5 rounded-full bg-red-500 shrink-0" />
                           <span>
-                            No slots are available for {currentSessionLabel} on this date.
+                            No {schedulingType === "TOKEN_BASED" ? "tokens" : "slots"} are available for {currentSessionLabel} on this date.
                           </span>
                         </div>
                       )}

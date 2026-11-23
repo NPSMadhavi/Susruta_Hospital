@@ -3,8 +3,9 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   X, MapPin, Video, Calendar, Clock, ArrowRight, ArrowLeft,
   CheckCircle2, AlertCircle, Upload, FileText, Trash2,
-  Loader2, Leaf, Phone,
+  Loader2, Leaf, Phone, Ticket, ChevronDown,
 } from "lucide-react";
+import { formatToken } from "@/lib/token-utils";
 import { patientApi } from "@/lib/patient-api";
 import { dualSlotTime, isSlotExceeded, isOfflineSessionExceeded, getDefaultOfflineSession } from "@/lib/ist";
 import { MedicalDocumentUploader } from "@/components/MedicalDocumentUploader";
@@ -244,10 +245,12 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
   const currentMonth = openMonths[monthIdx] ?? currentMonthStr;
   const { data: availability } = useGetAvailability({ month: currentMonth }, { query: { enabled: !!currentMonth } });
 
-  // 2 slots based on admin offline slots (Morning 9 AM - 1 PM, Evening 4 PM - 7 PM)
+  // Offline slot status and consultation type (Time-Based vs Token-Based)
+  const [offlineSchedulingType, setOfflineSchedulingType] = useState<"TIME_BASED" | "TOKEN_BASED">("TIME_BASED");
+  const [assignedBookingToken, setAssignedBookingToken] = useState<string | null>(null);
   const [offlineSlotStatus, setOfflineSlotStatus] = useState<{
-    morning: { label: string; total: number; booked: number; remaining: number; isAvailable: boolean; isExceeded?: boolean };
-    evening: { label: string; total: number; booked: number; remaining: number; isAvailable: boolean; isExceeded?: boolean };
+    morning: { label: string; total: number; booked: number; remaining: number; isAvailable: boolean; isExceeded?: boolean; maxTokens?: number };
+    evening: { label: string; total: number; booked: number; remaining: number; isAvailable: boolean; isExceeded?: boolean; maxTokens?: number };
   } | null>(null);
   const [loadingOfflineSlots, setLoadingOfflineSlots] = useState(false);
 
@@ -264,6 +267,9 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
       .then(res => res.json())
       .then(data => {
         if (!cancelled) {
+          if (data.schedulingType) {
+            setOfflineSchedulingType(data.schedulingType);
+          }
           const defMorning = getDefaultOfflineSession(selectedDate, "morning");
           const defEvening = getDefaultOfflineSession(selectedDate, "evening");
           setOfflineSlotStatus({
@@ -290,17 +296,21 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
   async function submitOffline() {
     if (!selectedDate || !selectedSlot || !patient) return;
     setOfflineError("");
+    setAssignedBookingToken(null);
     const effectivePhone = patient.phone ?? phone.trim();
     if (effectivePhone.length < 6) { setOfflineError("Please enter a valid phone number."); return; }
     setSubmitting(true);
     try {
-      await patientApi.bookAppointment({
+      const res: any = await patientApi.bookAppointment({
         date: selectedDate,
         timeSlot: selectedSlot,
         reason: reason.trim() || undefined,
         patientName: patient.name,
         patientPhone: effectivePhone,
       });
+      if (res?.token) {
+        setAssignedBookingToken(res.token);
+      }
       fetchOnlineSlots();
       setOfflineStep("done");
     } catch (err: any) {
@@ -312,9 +322,33 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
 
   // ── Online state ─────────────────────────────────────────────
   const [onlineStep, setOnlineStep] = useState<OnlineStep>("slots");
+  const [onlineSchedulingType, setOnlineSchedulingType] = useState<"TIME_BASED" | "TOKEN_BASED">("TIME_BASED");
   const [dateGroups, setDateGroups] = useState<DateGroup[]>([]);
+  const [availableTokenDates, setAvailableTokenDates] = useState<string[]>([]);
   const [onlineLoading, setOnlineLoading] = useState(false);
   const [selectedSessionDate, setSelectedSessionDate] = useState<string | null>(null);
+  const [selectedOnlineSession, setSelectedOnlineSession] = useState<"morning" | "evening" | null>(null);
+  const [onlineSessionStatus, setOnlineSessionStatus] = useState<{
+    morning?: any;
+    evening?: any;
+  } | null>(null);
+  const [onlineSessionsList, setOnlineSessionsList] = useState<Array<{
+    id: number;
+    slotId?: number;
+    label: string;
+    total: number;
+    maxTokens: number;
+    booked: number;
+    remaining: number;
+    isAvailable: boolean;
+    isExceeded?: boolean;
+    nextToken?: number;
+  }>>([]);
+  const [selectedOnlineSessionRecord, setSelectedOnlineSessionRecord] = useState<any | null>(null);
+  const [onlineTokenDatesMap, setOnlineTokenDatesMap] = useState<Record<string, any>>({});
+  const [loadingOnlineStatus, setLoadingOnlineStatus] = useState(false);
+  const [assignedOnlineToken, setAssignedOnlineToken] = useState<string | null>(null);
+  const [assignedOnlineTokenNumber, setAssignedOnlineTokenNumber] = useState<number | null>(null);
   const [onlineSlot, setOnlineSlot] = useState<OnlineSlot | null>(null);
   const [docs, setDocs] = useState<UploadedDoc[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -340,9 +374,19 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
     setOfflineSlotStatus(null);
     setLoadingOfflineSlots(false);
     setOnlineStep("slots");
+    setOnlineSchedulingType("TIME_BASED");
     setDateGroups([]);
+    setAvailableTokenDates([]);
     setOnlineLoading(false);
     setSelectedSessionDate(null);
+    setSelectedOnlineSession(null);
+    setSelectedOnlineSessionRecord(null);
+    setOnlineTokenDatesMap({});
+    setOnlineSessionsList([]);
+    setOnlineSessionStatus(null);
+    setLoadingOnlineStatus(false);
+    setAssignedOnlineToken(null);
+    setAssignedOnlineTokenNumber(null);
     setOnlineSlot(null);
     setDocs([]);
     setUploading(false);
@@ -368,16 +412,118 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
   function fetchOnlineSlots() {
     setOnlineLoading(true);
     setOnlineError("");
-    fetch(`${BASE}/api/online-slots/available`, { credentials: "include" })
+
+    const pConfig = fetch(`${BASE}/api/availability/online-config`, { credentials: "include" })
       .then(r => r.json())
-      .then(data => {
-        if (Array.isArray(data)) {
-          setDateGroups(data);
+      .catch(() => null);
+
+    const pAvailable = fetch(`${BASE}/api/online-slots/available`, { credentials: "include" })
+      .then(r => r.json())
+      .catch(() => []);
+
+    const pTokenDates = fetch(`${BASE}/api/online-slots/token-dates`, { credentials: "include" })
+      .then(r => r.json())
+      .catch(() => []);
+
+    Promise.all([pConfig, pAvailable, pTokenDates])
+      .then(([cfg, availData, tokenDatesData]) => {
+        const mode: "TIME_BASED" | "TOKEN_BASED" = cfg?.onlineSchedulingType || "TIME_BASED";
+        setOnlineSchedulingType(mode);
+
+        const groups = Array.isArray(availData) ? availData : [];
+        setDateGroups(groups);
+
+        const tDates = Array.isArray(tokenDatesData) ? tokenDatesData : [];
+        setAvailableTokenDates(tDates);
+
+        if (mode === "TOKEN_BASED") {
+          if (tDates.length > 0) {
+            setSelectedSessionDate(tDates[0]);
+          } else if (groups.length > 0) {
+            setSelectedSessionDate(groups[0].date);
+          }
+        } else {
+          if (groups.length > 0) {
+            setSelectedSessionDate(groups[0].date);
+          } else if (tDates.length > 0) {
+            setSelectedSessionDate(tDates[0]);
+          }
         }
       })
       .catch(() => setOnlineError("Failed to load slots."))
       .finally(() => setOnlineLoading(false));
   }
+
+  const availableOnlineDates = useMemo(() => {
+    if (onlineSchedulingType === "TOKEN_BASED") {
+      return availableTokenDates;
+    }
+    const dates = new Set<string>();
+    for (const g of dateGroups) {
+      dates.add(g.date);
+    }
+    return Array.from(dates).sort();
+  }, [onlineSchedulingType, availableTokenDates, dateGroups]);
+
+  // Fetch token session statuses for all available dates in token-based mode
+  useEffect(() => {
+    if (wizType === "online" && onlineSchedulingType === "TOKEN_BASED" && availableOnlineDates.length > 0) {
+      setLoadingOnlineStatus(true);
+      Promise.all(
+        availableOnlineDates.map(d =>
+          fetch(`${BASE}/api/online-slots/slots-status?date=${d}`, { credentials: "include" })
+            .then(r => r.json())
+            .then(data => ({ date: d, data }))
+            .catch(() => ({ date: d, data: null }))
+        )
+      )
+        .then(results => {
+          const map: Record<string, any> = {};
+          for (const res of results) {
+            if (res.data) {
+              map[res.date] = res.data;
+            }
+          }
+          setOnlineTokenDatesMap(map);
+          if (selectedSessionDate && map[selectedSessionDate]) {
+            const cur = map[selectedSessionDate];
+            if (Array.isArray(cur.sessions)) setOnlineSessionsList(cur.sessions);
+            if (cur.morning && cur.evening) setOnlineSessionStatus({ morning: cur.morning, evening: cur.evening });
+          }
+        })
+        .catch(() => {})
+        .finally(() => setLoadingOnlineStatus(false));
+    }
+  }, [wizType, onlineSchedulingType, availableOnlineDates]);
+
+  useEffect(() => {
+    if (wizType === "online" && selectedSessionDate) {
+      const cached = onlineTokenDatesMap[selectedSessionDate];
+      if (cached) {
+        if (cached.schedulingType) setOnlineSchedulingType(cached.schedulingType);
+        if (Array.isArray(cached.sessions)) setOnlineSessionsList(cached.sessions);
+        if (cached.morning && cached.evening) setOnlineSessionStatus({ morning: cached.morning, evening: cached.evening });
+        return;
+      }
+      setLoadingOnlineStatus(true);
+      fetch(`${BASE}/api/online-slots/slots-status?date=${selectedSessionDate}`, { credentials: "include" })
+        .then(r => r.json())
+        .then(data => {
+          if (data?.schedulingType) {
+            setOnlineSchedulingType(data.schedulingType);
+          }
+          if (Array.isArray(data?.sessions)) {
+            setOnlineSessionsList(data.sessions);
+          }
+          if (data?.morning && data?.evening) {
+            setOnlineSessionStatus({ morning: data.morning, evening: data.evening });
+          }
+          setOnlineTokenDatesMap(prev => ({ ...prev, [selectedSessionDate]: data }));
+        })
+        .catch(() => {})
+        .finally(() => setLoadingOnlineStatus(false));
+    }
+  }, [wizType, selectedSessionDate]);
 
   function handleTypeSelect(type: WizardType) {
     if (type === "online" && !onlineBookingEnabled) return;
@@ -418,46 +564,70 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
   }
 
   async function submitOnline() {
-    if (!onlineSlot) return;
-    setBooking(true); setOnlineError("");
+    const isTokenBased = onlineSchedulingType === "TOKEN_BASED";
+    if (isTokenBased) {
+      if ((!selectedOnlineSessionRecord && !selectedOnlineSession) || !selectedSessionDate) return;
+    } else {
+      if (!onlineSlot) return;
+    }
+
+    setBooking(true);
+    setOnlineError("");
+    setAssignedOnlineToken(null);
+    setAssignedOnlineTokenNumber(null);
+
     try {
+      const payload: any = {
+        reason: onlineReason.trim() || undefined,
+        documents: docs.map(d => ({
+          name: d.name,
+          objectPath: d.objectPath,
+          contentType: d.contentType,
+          size: d.size,
+        })),
+      };
+
+      if (isTokenBased) {
+        payload.date = selectedSessionDate;
+        if (selectedOnlineSessionRecord) {
+          payload.sessionId = selectedOnlineSessionRecord.id;
+          if (selectedOnlineSessionRecord.slotId) {
+            payload.slotId = selectedOnlineSessionRecord.slotId;
+          }
+        } else if (selectedOnlineSession) {
+          payload.sessionName = selectedOnlineSession;
+        }
+      } else {
+        payload.slotId = onlineSlot!.id;
+      }
+
       const r = await fetch(`${BASE}/api/online-appointments`, {
-        method: "POST", credentials: "include",
+        method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          slotId: onlineSlot.id,
-          reason: onlineReason.trim() || undefined,
-          documents: docs.map(d => ({
-            name: d.name,
-            objectPath: d.objectPath,
-            contentType: d.contentType,
-            size: d.size,
-          })),
-        }),
+        body: JSON.stringify(payload),
       });
+
       const data = await r.json();
       if (!r.ok) throw data;
 
-      // Optimistically decrease slots available count by removing booked slot
-      setDateGroups(prev => prev.map(g =>
-        g.date === onlineSlot.date
-          ? { ...g, slots: g.slots.filter(s => s.id !== onlineSlot.id) }
-          : g
-      ));
-
-      // Refresh offline slot status for the booked date
-      fetch(`${import.meta.env.BASE_URL.replace(/\/$/, "")}/api/appointments/offline/slots-status?date=${onlineSlot.date}`, { credentials: "include" })
-        .then(res => res.json())
-        .then(data => {
-          if (data?.morning && data?.evening) {
-            setOfflineSlotStatus({ morning: data.morning, evening: data.evening });
-          }
-        })
-        .catch(() => {});
+      if (isTokenBased) {
+        setAssignedOnlineToken(data.token || (data.tokenNumber ? `#${String(data.tokenNumber).padStart(3, "0")}` : null));
+        setAssignedOnlineTokenNumber(data.tokenNumber ?? null);
+      } else {
+        // Optimistically decrease slots available count by removing booked slot
+        setDateGroups(prev => prev.map(g =>
+          g.date === onlineSlot!.date
+            ? { ...g, slots: g.slots.filter(s => s.id !== onlineSlot!.id) }
+            : g
+        ));
+      }
 
       setOnlineStep("done");
     } catch (err: any) {
-      if (err?.error === "slot_taken") {
+      if (err?.error === "tokens_exhausted") {
+        setOnlineError("Maximum tokens reached for this session. Please select another session or date.");
+      } else if (err?.error === "slot_taken") {
         setOnlineError("This slot was just booked. Please pick another.");
         fetchOnlineSlots();
       } else {
@@ -572,7 +742,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
             {/* OFFLINE: Date picker */}
             {wizType === "offline" && offlineStep === "date" && (
               <motion.div key="offline-date" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
-                <StepBar steps={["Choose Date", "Choose Time", "Confirm"]} current={0} />
+                <StepBar steps={["Choose Date", offlineSchedulingType === "TOKEN_BASED" ? "Choose Session" : "Choose Time", "Confirm"]} current={0} />
                 <p className="text-base sm:text-lg font-bold text-gray-900 mb-2 sm:mb-2.5 flex items-center gap-2">
                   <Calendar size={18} className="text-[#D95B2F]" /> Choose a Date
                 </p>
@@ -616,18 +786,26 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
               </motion.div>
             )}
 
-            {/* OFFLINE: Time slot picker */}
+            {/* OFFLINE: Time / Session slot picker */}
             {wizType === "offline" && offlineStep === "slots" && (
               <motion.div key="offline-slots" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
-                <StepBar steps={["Choose Date", "Choose Time", "Confirm"]} current={1} />
+                <StepBar steps={["Choose Date", offlineSchedulingType === "TOKEN_BASED" ? "Choose Session" : "Choose Time", "Confirm"]} current={1} />
                 <p className="text-base sm:text-lg font-bold text-gray-900 mb-0.5 flex items-center gap-2">
-                  <Clock size={18} className="text-[#D95B2F]" /> Choose a Time
+                  {offlineSchedulingType === "TOKEN_BASED" ? (
+                    <>
+                      <Ticket size={18} className="text-[#D95B2F]" /> Choose a Session
+                    </>
+                  ) : (
+                    <>
+                      <Clock size={18} className="text-[#D95B2F]" /> Choose a Time
+                    </>
+                  )}
                 </p>
                 <p className="text-xs sm:text-sm text-gray-500 mb-3">{selectedDate && format(parseISO(selectedDate), "EEEE, d MMMM yyyy")}</p>
 
                 {loadingOfflineSlots ? (
                   <div className="flex items-center justify-center py-8 text-gray-400 text-xs sm:text-sm gap-2">
-                    <Loader2 size={16} className="animate-spin text-[#1a3d2b]" /> Loading available slots…
+                    <Loader2 size={16} className="animate-spin text-[#1a3d2b]" /> Loading available {offlineSchedulingType === "TOKEN_BASED" ? "sessions" : "slots"}…
                   </div>
                 ) : (
                   <div className="space-y-2.5 sm:space-y-3 mb-3">
@@ -638,7 +816,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                     ) && (
                       <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-600 flex items-center gap-2 mb-2.5">
                         <AlertCircle size={15} className="shrink-0 text-red-500" />
-                        <span>No consultation slots are available for this date. All sessions have either been booked or session timings have passed. Please select another date.</span>
+                        <span>No consultation {offlineSchedulingType === "TOKEN_BASED" ? "tokens" : "slots"} are available for this date. All sessions have either been booked or session timings have passed. Please select another date.</span>
                       </div>
                     )}
                     {[
@@ -687,7 +865,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                                   : "bg-[#1a3d2b]/10 text-[#1a3d2b]"
                               }`}
                             >
-                              <Clock size={18} />
+                              {offlineSchedulingType === "TOKEN_BASED" ? <Ticket size={18} /> : <Clock size={18} />}
                             </div>
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5 flex-wrap">
@@ -696,9 +874,11 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                                   ({session.title})
                                 </span>
                               </div>
-                              <span className={`text-[10px] sm:text-[11px] block mt-0.5 ${isSelected ? "text-white/70" : "text-gray-400"}`}>
-                                15 mins duration per consultation
-                              </span>
+                              {offlineSchedulingType !== "TOKEN_BASED" && (
+                                <span className={`text-[10px] sm:text-[11px] block mt-0.5 ${isSelected ? "text-white/70" : "text-gray-400"}`}>
+                                  15 mins duration per consultation
+                                </span>
+                              )}
                             </div>
                           </div>
 
@@ -713,11 +893,15 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                               }`}
                             >
                               {isAvailable
-                                ? `${remaining} Slots Available`
+                                ? offlineSchedulingType === "TOKEN_BASED"
+                                  ? `${remaining} Tokens Left`
+                                  : `${remaining} Slots Available`
                                 : isClosed || session.label === "Closed on Sunday"
                                 ? "Closed on Sunday"
                                 : session.label === "Closed"
                                 ? "Closed"
+                                : offlineSchedulingType === "TOKEN_BASED"
+                                ? "Tokens Full"
                                 : "No slots available"}
                             </span>
                             {isSelected && <CheckCircle2 size={16} className="text-white shrink-0" />}
@@ -733,7 +917,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
             {/* OFFLINE: Confirm */}
             {wizType === "offline" && offlineStep === "confirm" && (
               <motion.div key="offline-confirm" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
-                <StepBar steps={["Choose Date", "Choose Time", "Confirm"]} current={2} />
+                <StepBar steps={["Choose Date", offlineSchedulingType === "TOKEN_BASED" ? "Choose Session" : "Choose Time", "Confirm"]} current={2} />
                 <p className="text-base sm:text-lg font-bold text-gray-900 mb-2.5 flex items-center gap-2">
                   <CheckCircle2 size={18} className="text-[#D95B2F]" /> Confirm Booking
                 </p>
@@ -742,12 +926,16 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                 <div className="bg-[#1a3d2b]/5 border border-[#1a3d2b]/10 rounded-2xl p-3 sm:p-3.5 mb-2.5 space-y-1">
                   <div className="flex items-center gap-1.5">
                     <MapPin size={14} className="text-[#1a3d2b] shrink-0" />
-                    <p className="text-xs sm:text-sm font-semibold text-gray-800">Offline Visit · Tirupati Clinic</p>
+                    <p className="text-xs sm:text-sm font-semibold text-gray-800">
+                      Offline Visit · Tirupati Clinic {offlineSchedulingType === "TOKEN_BASED" && "· Token-Based"}
+                    </p>
                   </div>
                   <p className="text-sm sm:text-base font-bold text-[#1a3d2b] ml-5">
                     {selectedDate && format(parseISO(selectedDate), "EEEE, d MMMM yyyy")}
                   </p>
-                  <p className="text-xs sm:text-sm font-semibold text-gray-700 ml-5">at {selectedSlot}</p>
+                  <p className="text-xs sm:text-sm font-semibold text-gray-700 ml-5">
+                    {offlineSchedulingType === "TOKEN_BASED" ? `Session: ${selectedSlot}` : `at ${selectedSlot}`}
+                  </p>
                 </div>
 
                 {/* Patient info */}
@@ -794,13 +982,22 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                 <div className="w-16 h-16 sm:w-20 sm:h-20 bg-emerald-100 rounded-full flex items-center justify-center mx-auto mb-3 sm:mb-4">
                   <CheckCircle2 size={32} className="text-emerald-600 sm:w-10 sm:h-10" />
                 </div>
-                <h2 className="text-xl sm:text-2xl font-extrabold text-gray-900 mb-1.5">Appointment Requested!</h2>
+                <h2 className="text-xl sm:text-2xl font-extrabold text-gray-900 mb-3">
+                  Appointment Confirmed!
+                </h2>
+
                 <p className="text-gray-500 text-xs sm:text-sm mb-1">
                   Your appointment on <strong className="text-gray-800">{selectedDate && format(parseISO(selectedDate), "EEEE, d MMMM")}</strong>
                 </p>
-                <p className="text-gray-500 text-xs sm:text-sm mb-4">at <strong className="text-gray-800">{selectedSlot}</strong> has been submitted.</p>
+                <p className="text-gray-500 text-xs sm:text-sm mb-4">
+                  {offlineSchedulingType === "TOKEN_BASED" ? (
+                    <>for <strong className="text-gray-800">{selectedSlot}</strong> session has been confirmed.</>
+                  ) : (
+                    <>at <strong className="text-gray-800">{selectedSlot}</strong> has been confirmed.</>
+                  )}
+                </p>
                 <p className="text-[11px] sm:text-xs text-gray-400 mb-6 max-w-xs mx-auto leading-relaxed">
-                  The clinic will confirm your booking shortly. You can track the status in your dashboard.
+                  The clinic will attend to your consultation in order. You can track your status in your dashboard.
                 </p>
                 <button onClick={() => { handleClose(); onSuccess(); }}
                   className="w-[180px] bg-[#D95B2F] text-white font-bold py-3 sm:py-3.5 rounded-xl hover:bg-[#D95B2F]/90 transition-colors text-sm sm:text-base cursor-pointer">
@@ -816,118 +1013,300 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
             {/* ONLINE: Slot picker */}
             {wizType === "online" && onlineStep === "slots" && (
               <motion.div key="online-slots" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
-                <StepBar steps={["Choose Slot", "Upload Docs", "Confirm"]} current={0} />
-                <p className="text-base sm:text-lg font-bold text-gray-900 mb-0.5 flex items-center gap-2">
-                  <Video size={18} className="text-[#D95B2F]" /> Choose a Slot
-                </p>
-                <p className="text-xs sm:text-sm text-gray-500 mb-3">Video consultation · Sunday slots only</p>
+                {onlineSchedulingType === "TOKEN_BASED" ? (
+                  <div>
+                    <StepBar steps={["Choose Session", "Upload Docs", "Confirm"]} current={0} />
+                    <p className="text-base sm:text-lg font-bold text-gray-900 mb-0.5 flex items-center gap-2">
+                      <Ticket size={18} className="text-[#D95B2F]" /> Choose an Online Session
+                    </p>
+                    <p className="text-xs sm:text-sm text-gray-500 mb-3">Video consultation · Token-based scheduling</p>
 
-                {onlineError && <ErrorBanner msg={onlineError} />}
+                    {onlineError && <ErrorBanner msg={onlineError} />}
 
-                {onlineLoading ? (
-                  <div className="flex items-center gap-2 text-gray-500 py-8 justify-center text-xs sm:text-sm">
-                    <Loader2 size={16} className="animate-spin" /> Loading available slots…
-                  </div>
-                ) : (dateGroups.length === 0 || dateGroups.every(g => g.slots.filter(s => !s.isBooked && !isSlotExceeded(g.date, s.startTime) && !s.isExceeded).length === 0)) ? (
-                  <div className="text-center py-8 bg-gray-50 rounded-2xl border border-gray-200">
-                    <Video size={28} className="mx-auto mb-2 text-red-400" />
-                    <p className="text-sm sm:text-base font-bold text-red-600">Slots are not available</p>
-                    <p className="text-xs text-gray-400 mt-1">All online consultation slots are currently booked or have ended. Please check back later.</p>
+                    {loadingOnlineStatus && availableOnlineDates.length === 0 ? (
+                      <div className="flex items-center gap-2 text-gray-500 py-8 justify-center text-xs sm:text-sm">
+                        <Loader2 size={16} className="animate-spin text-[#D95B2F]" /> Loading online sessions…
+                      </div>
+                    ) : availableOnlineDates.length === 0 ? (
+                      <div className="text-center py-8 bg-gray-50 rounded-2xl border border-gray-200">
+                        <Ticket size={28} className="mx-auto mb-2 text-red-400" />
+                        <p className="text-sm sm:text-base font-bold text-red-600">No token sessions available</p>
+                        <p className="text-xs text-gray-400 mt-1">There are no online token sessions scheduled. Please check back later.</p>
+                      </div>
+                    ) : (
+                      <div className="space-y-3 mb-3">
+                        {availableOnlineDates.map((date) => {
+                          const dateData = onlineTokenDatesMap[date];
+                          const rawSessions = dateData?.sessions || (selectedSessionDate === date ? onlineSessionsList : []);
+                          const sessions: any[] = rawSessions.length > 0 ? rawSessions : (dateData?.morning || dateData?.evening ? [
+                            dateData?.morning && {
+                              id: 1,
+                              label: dateData.morning.label || "10:00 AM – 01:30 PM",
+                              total: dateData.morning.total ?? 30,
+                              maxTokens: dateData.morning.total ?? 30,
+                              booked: dateData.morning.booked ?? 0,
+                              remaining: dateData.morning.remaining ?? 30,
+                              isAvailable: dateData.morning.isAvailable ?? true,
+                              isExceeded: dateData.morning.isExceeded,
+                            },
+                            dateData?.evening && {
+                              id: 2,
+                              label: dateData.evening.label || "06:00 PM – 10:00 PM",
+                              total: dateData.evening.total ?? 40,
+                              maxTokens: dateData.evening.total ?? 40,
+                              booked: dateData.evening.booked ?? 0,
+                              remaining: dateData.evening.remaining ?? 40,
+                              isAvailable: dateData.evening.isAvailable ?? true,
+                              isExceeded: dateData.evening.isExceeded,
+                            }
+                          ].filter(Boolean) : [
+                            {
+                              id: 1,
+                              label: "10:00 AM – 01:30 PM",
+                              total: 30,
+                              maxTokens: 30,
+                              booked: 0,
+                              remaining: 30,
+                              isAvailable: true,
+                            }
+                          ]);
+
+                          const totalRemaining = sessions.reduce((acc: number, s: any) => acc + (s.remaining ?? 0), 0);
+                          const allUnavailable = sessions.length > 0 && sessions.every((s: any) => !s.isAvailable || (s.remaining ?? 0) <= 0 || s.isExceeded);
+                          const isDateSelected = selectedSessionDate === date;
+
+                          const sessionTimeRange = sessions.length > 0
+                            ? sessions.map((s: any) => s.label).join(" · ")
+                            : "Online Session";
+
+                          return (
+                            <div key={date} className="bg-gray-50 rounded-2xl border border-gray-200 overflow-hidden">
+                              <div className="px-4 py-2.5 sm:px-5 sm:py-3.5 border-b border-gray-200 flex items-center justify-between bg-white">
+                                <div>
+                                  <p className="font-bold text-gray-900 text-xs sm:text-sm">{fmtDate(date)}</p>
+                                  <p className={`text-[11px] sm:text-xs mt-0.5 font-medium ${allUnavailable ? "text-[#D95B2F] font-semibold" : "text-gray-500"}`}>
+                                    {sessionTimeRange} <span className="ml-1">
+                                      {allUnavailable ? "· 0 available tokens" : `· ${totalRemaining} available tokens`}
+                                    </span>
+                                  </p>
+                                </div>
+                                {allUnavailable ? (
+                                  <span className="text-[10px] sm:text-[11px] font-bold text-[#D95B2F] bg-red-50 border border-red-200 px-2.5 py-0.5 rounded-full">
+                                    Tokens Full
+                                  </span>
+                                ) : isDateSelected && selectedOnlineSessionRecord ? (
+                                  <span className="text-[10px] sm:text-[11px] font-semibold text-[#D95B2F] bg-orange-50 px-2 py-0.5 rounded-full border border-orange-200">
+                                    Selected
+                                  </span>
+                                ) : null}
+                              </div>
+
+                              <div className="p-3 sm:p-4">
+                                <div className="flex items-center justify-between mb-2">
+                                  <p className="text-[11px] sm:text-xs font-bold text-gray-700 flex items-center gap-1.5">
+                                    <Clock size={13} className="text-[#D95B2F]" /> Select Online Session:
+                                  </p>
+                                </div>
+
+                                {loadingOnlineStatus && !dateData && sessions.length === 0 ? (
+                                  <div className="flex items-center gap-2 text-gray-500 py-4 justify-center text-xs">
+                                    <Loader2 size={14} className="animate-spin text-[#D95B2F]" /> Loading sessions…
+                                  </div>
+                                ) : sessions.length === 0 ? (
+                                  <div className="text-center py-4 bg-white rounded-xl border border-gray-200">
+                                    <p className="text-xs font-bold text-gray-500">No sessions configured for this date</p>
+                                  </div>
+                                ) : (
+                                  <div className="space-y-2.5">
+                                    {sessions.map((session: any) => {
+                                      const isAvailable = (session.isAvailable ?? true) && (session.remaining ?? 1) > 0 && !session.isExceeded;
+                                      const isSelected = isDateSelected && (
+                                        selectedOnlineSessionRecord?.id === session.id ||
+                                        (selectedOnlineSessionRecord?.slotId && selectedOnlineSessionRecord.slotId === session.slotId)
+                                      );
+                                      const remaining = session.remaining ?? session.total ?? 30;
+
+                                      return (
+                                        <button
+                                          key={session.id}
+                                          type="button"
+                                          disabled={!isAvailable}
+                                          onClick={() => {
+                                            if (isAvailable) {
+                                              setSelectedSessionDate(date);
+                                              setSelectedOnlineSessionRecord(session);
+                                              setSelectedOnlineSession(null);
+                                            }
+                                          }}
+                                          className={`w-full p-3.5 sm:p-4 rounded-xl border text-left transition-all flex items-center justify-between gap-3 ${
+                                            !isAvailable
+                                              ? "bg-gray-100/70 border-gray-200 text-gray-400 cursor-not-allowed opacity-60"
+                                              : isSelected
+                                              ? "bg-[#D95B2F] border-[#D95B2F] text-white shadow-md ring-2 ring-[#D95B2F]/20 cursor-pointer"
+                                              : "bg-white border-gray-200 hover:border-[#D95B2F]/50 hover:bg-orange-50/20 text-gray-800 cursor-pointer shadow-xs"
+                                          }`}
+                                        >
+                                          <div className="flex items-center gap-3 min-w-0">
+                                            <div
+                                              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                                                isSelected
+                                                  ? "bg-white/20 text-white"
+                                                  : !isAvailable
+                                                  ? "bg-gray-100 text-gray-400"
+                                                  : "bg-orange-100 text-[#D95B2F]"
+                                              }`}
+                                            >
+                                              <Ticket size={18} />
+                                            </div>
+                                            <div className="min-w-0">
+                                              <span className="font-bold text-sm sm:text-base leading-tight">
+                                                {session.label}
+                                              </span>
+                                            </div>
+                                          </div>
+
+                                          <div className="flex items-center gap-2 shrink-0">
+                                            <span
+                                              className={`text-[10px] sm:text-xs px-2.5 py-1 rounded-full font-bold whitespace-nowrap ${
+                                                !isAvailable
+                                                  ? "bg-red-100 text-red-600 border border-red-200"
+                                                  : isSelected
+                                                  ? "bg-white text-[#D95B2F]"
+                                                  : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                              }`}
+                                            >
+                                              {isAvailable ? `${remaining} Tokens Left` : "Tokens Full"}
+                                            </span>
+                                            {isSelected && <CheckCircle2 size={16} className="text-white shrink-0" />}
+                                          </div>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 ) : (
-                  <div className="space-y-3 mb-3">
-                    {dateGroups.map(group => {
-                      const availableSlots = group.slots.filter(s => !s.isBooked && !isSlotExceeded(group.date, s.startTime) && !s.isExceeded);
-                      const allUnavailable = availableSlots.length === 0;
-                      const sessionTimeRange = group.slots.length > 0
-                        ? `${fmtTime(group.slots[0].startTime)} – ${fmtTime(group.slots[group.slots.length - 1].endTime)}`
-                        : "Online Session";
-                      return (
-                        <div key={group.date} className="bg-gray-50 rounded-2xl border border-gray-200 overflow-hidden">
-                          <div className="px-4 py-2.5 sm:px-5 sm:py-3.5 border-b border-gray-200 flex items-center justify-between bg-white">
-                            <div>
-                              <p className="font-bold text-gray-900 text-xs sm:text-sm">{fmtDate(group.date)}</p>
-                              <p className={`text-[11px] sm:text-xs mt-0.5 font-medium ${allUnavailable ? "text-[#D95B2F] font-semibold" : "text-gray-500"}`}>
-                                {sessionTimeRange} <span className="ml-1">
-                                  {allUnavailable ? "· 0 available slots" : `· ${availableSlots.length} available slots`}
-                                </span>
-                              </p>
-                            </div>
-                            {allUnavailable && (
-                              <span className="text-[10px] sm:text-[11px] font-bold text-[#D95B2F] bg-red-50 border border-red-200 px-2.5 py-0.5 rounded-full">
-                                Slots are not available
-                              </span>
-                            )}
-                          </div>
+                  <div>
+                    <StepBar steps={["Choose Slot", "Upload Docs", "Confirm"]} current={0} />
+                    <p className="text-base sm:text-lg font-bold text-gray-900 mb-0.5 flex items-center gap-2">
+                      <Video size={18} className="text-[#D95B2F]" /> Choose a Slot
+                    </p>
+                    <p className="text-xs sm:text-sm text-gray-500 mb-3">Video consultation · Sunday slots only</p>
 
-                          <div className="p-3 sm:p-4">
-                            {allUnavailable ? (
-                              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-600 flex items-center gap-2 mb-2">
-                                <span className="w-1.5 h-1.5 rounded-full bg-red-500 shrink-0" />
-                                <span>Slots are not available for this date. All consultation slots have been booked or time slots have passed.</span>
-                              </div>
-                            ) : null}
-                            <div>
-                              <div className="flex items-center justify-between mb-2 sm:mb-2.5">
-                                <p className="text-[11px] sm:text-xs font-bold text-gray-700 flex items-center gap-1.5">
-                                  <Clock size={13} className="text-[#D95B2F]" />
-                                  Select Consultation Timing (15 mins):
-                                </p>
-                                {onlineSlot && onlineSlot.date === group.date && (
-                                  <span className="text-[10px] sm:text-[11px] font-semibold text-[#D95B2F] bg-red-50 px-2 py-0.5 rounded-full border border-red-200">
-                                    Selected: {fmtTime(onlineSlot.startTime)}
+                    {onlineError && <ErrorBanner msg={onlineError} />}
+
+                    {onlineLoading ? (
+                      <div className="flex items-center gap-2 text-gray-500 py-8 justify-center text-xs sm:text-sm">
+                        <Loader2 size={16} className="animate-spin" /> Loading available slots…
+                      </div>
+                    ) : (dateGroups.length === 0 || dateGroups.every(g => g.slots.filter(s => !s.isBooked && !isSlotExceeded(g.date, s.startTime) && !s.isExceeded).length === 0)) ? (
+                      <div className="text-center py-8 bg-gray-50 rounded-2xl border border-gray-200">
+                        <Video size={28} className="mx-auto mb-2 text-red-400" />
+                        <p className="text-sm sm:text-base font-bold text-red-600">Slots are not available</p>
+                        <p className="text-xs text-gray-400 mt-1">All online consultation slots are currently booked or have ended. Please check back later.</p>
+                      </div>
+                    ) : (
+                      <div className="space-y-3 mb-3">
+                        {dateGroups.map(group => {
+                          const availableSlots = group.slots.filter(s => !s.isBooked && !isSlotExceeded(group.date, s.startTime) && !s.isExceeded);
+                          const allUnavailable = availableSlots.length === 0;
+                          const sessionTimeRange = group.slots.length > 0
+                            ? `${fmtTime(group.slots[0].startTime)} – ${fmtTime(group.slots[group.slots.length - 1].endTime)}`
+                            : "Online Session";
+                          return (
+                            <div key={group.date} className="bg-gray-50 rounded-2xl border border-gray-200 overflow-hidden">
+                              <div className="px-4 py-2.5 sm:px-5 sm:py-3.5 border-b border-gray-200 flex items-center justify-between bg-white">
+                                <div>
+                                  <p className="font-bold text-gray-900 text-xs sm:text-sm">{fmtDate(group.date)}</p>
+                                  <p className={`text-[11px] sm:text-xs mt-0.5 font-medium ${allUnavailable ? "text-[#D95B2F] font-semibold" : "text-gray-500"}`}>
+                                    {sessionTimeRange} <span className="ml-1">
+                                      {allUnavailable ? "· 0 available slots" : `· ${availableSlots.length} available slots`}
+                                    </span>
+                                  </p>
+                                </div>
+                                {allUnavailable && (
+                                  <span className="text-[10px] sm:text-[11px] font-bold text-[#D95B2F] bg-red-50 border border-red-200 px-2.5 py-0.5 rounded-full">
+                                    Slots are not available
                                   </span>
                                 )}
                               </div>
-                              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 sm:gap-2.5">
-                                {group.slots.map((slot) => {
-                                  const isExceeded = isSlotExceeded(group.date, slot.startTime) || slot.isExceeded;
-                                  const isSlotAvailable = !slot.isBooked && !isExceeded;
-                                  const isSlotSelected = onlineSlot?.id === slot.id;
-                                  return (
-                                    <button
-                                      key={slot.id}
-                                      type="button"
-                                      disabled={!isSlotAvailable}
-                                      onClick={() => {
-                                        if (isSlotAvailable) setOnlineSlot(slot);
-                                      }}
-                                      className={`p-2.5 sm:p-3 rounded-xl border text-left transition-all flex flex-col justify-between ${
-                                        !isSlotAvailable
-                                          ? "bg-gray-100/70 border-gray-200 text-gray-400 cursor-not-allowed opacity-60"
-                                          : isSlotSelected
-                                          ? "bg-[#D95B2F]/10 border-[#D95B2F] text-[#D95B2F] shadow-xs ring-2 ring-[#D95B2F]/30 cursor-pointer"
-                                          : "bg-white border-gray-200 hover:border-red-400 hover:bg-orange-50/30 text-gray-800 cursor-pointer"
-                                      }`}
-                                    >
-                                      <div className="flex items-center justify-between w-full">
-                                        <span className="text-xs font-bold leading-tight">
-                                          {fmtTime(slot.startTime)} – {fmtTime(slot.endTime)}
-                                        </span>
-                                        {isSlotSelected && (
-                                          <CheckCircle2 size={13} className="text-[#D95B2F] shrink-0 ml-1" />
-                                        )}
-                                      </div>
-                                      <span className={`text-[10px] mt-1 font-medium ${
-                                        !isSlotAvailable
-                                          ? "text-red-500 font-semibold"
-                                          : isSlotSelected
-                                          ? "text-[#D95B2F]"
-                                          : "text-gray-400"
-                                      }`}>
-                                        {!isSlotAvailable
-                                          ? (slot.isBooked ? "Booked" : "Time passed")
-                                          : "15 mins duration"}
+
+                              <div className="p-3 sm:p-4">
+                                {allUnavailable ? (
+                                  <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-600 flex items-center gap-2 mb-2">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-red-500 shrink-0" />
+                                    <span>Slots are not available for this date. All consultation slots have been booked or time slots have passed.</span>
+                                  </div>
+                                ) : null}
+                                <div>
+                                  <div className="flex items-center justify-between mb-2 sm:mb-2.5">
+                                    <p className="text-[11px] sm:text-xs font-bold text-gray-700 flex items-center gap-1.5">
+                                      <Clock size={13} className="text-[#D95B2F]" />
+                                      Select Consultation Timing (15 mins):
+                                    </p>
+                                    {onlineSlot && onlineSlot.date === group.date && (
+                                      <span className="text-[10px] sm:text-[11px] font-semibold text-[#D95B2F] bg-red-50 px-2 py-0.5 rounded-full border border-red-200">
+                                        Selected: {fmtTime(onlineSlot.startTime)}
                                       </span>
-                                    </button>
-                                  );
-                                })}
+                                    )}
+                                  </div>
+                                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 sm:gap-2.5">
+                                    {group.slots.map((slot) => {
+                                      const isExceeded = isSlotExceeded(group.date, slot.startTime) || slot.isExceeded;
+                                      const isSlotAvailable = !slot.isBooked && !isExceeded;
+                                      const isSlotSelected = onlineSlot?.id === slot.id;
+                                      return (
+                                        <button
+                                          key={slot.id}
+                                          type="button"
+                                          disabled={!isSlotAvailable}
+                                          onClick={() => {
+                                            if (isSlotAvailable) setOnlineSlot(slot);
+                                          }}
+                                          className={`p-2.5 sm:p-3 rounded-xl border text-left transition-all flex flex-col justify-between ${
+                                            !isSlotAvailable
+                                              ? "bg-gray-100/70 border-gray-200 text-gray-400 cursor-not-allowed opacity-60"
+                                              : isSlotSelected
+                                              ? "bg-[#D95B2F]/10 border-[#D95B2F] text-[#D95B2F] shadow-xs ring-2 ring-[#D95B2F]/30 cursor-pointer"
+                                              : "bg-white border-gray-200 hover:border-red-400 hover:bg-orange-50/30 text-gray-800 cursor-pointer"
+                                          }`}
+                                        >
+                                          <div className="flex items-center justify-between w-full">
+                                            <span className="text-xs font-bold leading-tight">
+                                              {fmtTime(slot.startTime)} – {fmtTime(slot.endTime)}
+                                            </span>
+                                            {isSlotSelected && (
+                                              <CheckCircle2 size={13} className="text-[#D95B2F] shrink-0 ml-1" />
+                                            )}
+                                          </div>
+                                          <span className={`text-[10px] mt-1 font-medium ${
+                                            !isSlotAvailable
+                                              ? "text-red-500 font-semibold"
+                                              : isSlotSelected
+                                              ? "text-[#D95B2F]"
+                                              : "text-gray-400"
+                                          }`}>
+                                            {!isSlotAvailable
+                                              ? (slot.isBooked ? "Booked" : "Time passed")
+                                              : "15 mins duration"}
+                                          </span>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
                               </div>
                             </div>
-                          </div>
-                        </div>
-                      );
-                    })}
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 )}
               </motion.div>
@@ -994,9 +1373,9 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
             )}
 
             {/* ONLINE: Confirm */}
-            {wizType === "online" && onlineStep === "confirm" && onlineSlot && (
+            {wizType === "online" && onlineStep === "confirm" && (onlineSchedulingType === "TOKEN_BASED" ? Boolean((selectedOnlineSessionRecord || selectedOnlineSession) && selectedSessionDate) : Boolean(onlineSlot)) && (
               <motion.div key="online-confirm" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
-                <StepBar steps={["Choose Slot", "Documents", "Confirm"]} current={2} />
+                <StepBar steps={[onlineSchedulingType === "TOKEN_BASED" ? "Choose Session" : "Choose Slot", "Documents", "Confirm"]} current={2} />
                 <p className="text-base sm:text-lg font-bold text-gray-900 mb-2.5 flex items-center gap-2">
                   <CheckCircle2 size={18} className="text-[#D95B2F]" /> Confirm Booking
                 </p>
@@ -1006,9 +1385,13 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                     <Video size={14} className="text-[#D95B2F] shrink-0" />
                     <p className="text-xs sm:text-sm font-semibold text-gray-800">Online Video Consultation</p>
                   </div>
-                  <p className="text-sm sm:text-base font-bold text-gray-800 ml-5">{fmtDate(onlineSlot.date)}</p>
+                  <p className="text-sm sm:text-base font-bold text-gray-800 ml-5">
+                    {fmtDate(onlineSchedulingType === "TOKEN_BASED" ? (selectedSessionDate || "") : (onlineSlot?.date || ""))}
+                  </p>
                   <p className="text-xs sm:text-sm font-semibold text-gray-700 ml-5">
-                    {fmtTime(onlineSlot.startTime)} – {fmtTime(onlineSlot.endTime)} (15 mins duration)
+                    {onlineSchedulingType === "TOKEN_BASED"
+                      ? `Online Token Consultation (${selectedOnlineSessionRecord?.label || (selectedOnlineSession === "evening" ? "06:00 PM – 10:00 PM" : "10:00 AM – 01:30 PM")})`
+                      : `${fmtTime(onlineSlot!.startTime)} – ${fmtTime(onlineSlot!.endTime)} (15 mins duration)`}
                   </p>
                   <p className="text-[11px] sm:text-xs text-gray-500 ml-5">
                     {docs.length > 0
@@ -1059,24 +1442,45 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
             )}
 
             {/* ONLINE: Done */}
-            {wizType === "online" && onlineStep === "done" && onlineSlot && (
+            {wizType === "online" && onlineStep === "done" && (
               <motion.div key="online-done" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}
                 className="text-center py-4 sm:py-6">
                 <div className="w-16 h-16 sm:w-20 sm:h-20 bg-orange-100 rounded-full flex items-center justify-center mx-auto mb-3 sm:mb-4">
                   <CheckCircle2 size={32} className="text-[#D95B2F] sm:w-10 sm:h-10" />
                 </div>
-                <h2 className="text-xl sm:text-2xl font-extrabold text-gray-900 mb-1.5">Booking Confirmed!</h2>
-                <p className="text-gray-500 text-xs sm:text-sm mb-1">
-                  Your online consultation on <strong className="text-gray-800">{fmtDate(onlineSlot.date)}</strong>
-                </p>
-                <p className="text-gray-500 text-xs sm:text-sm mb-4">
-                  at <strong className="text-gray-800">{fmtTime(onlineSlot.startTime)} – {fmtTime(onlineSlot.endTime)} (15 mins)</strong> is booked.
-                </p>
-                <p className="text-[11px] sm:text-xs text-gray-400 mb-6 max-w-xs mx-auto leading-relaxed">
-                  Dr. Murali Krishna will review your documents before the session. Keep your dashboard open on the day — you'll hear a chime when he's ready.
-                </p>
+
+                {onlineSchedulingType === "TOKEN_BASED" ? (
+                  <>
+                    <h2 className="text-xl sm:text-2xl font-extrabold text-gray-900 mb-1.5">Booking Confirmed!</h2>
+                    <p className="text-gray-500 text-xs sm:text-sm mb-1">
+                      Your online consultation on <strong className="text-gray-800">{fmtDate(selectedSessionDate || "")}</strong>
+                    </p>
+                    <p className="text-gray-500 text-xs sm:text-sm mb-4">
+                      at <strong className="text-gray-800">{selectedOnlineSessionRecord?.label || (selectedOnlineSession === "evening" ? "06:00 PM – 10:00 PM" : "10:00 AM – 01:30 PM")}</strong> is booked.
+                    </p>
+                    <p className="text-[11px] sm:text-xs text-gray-400 mb-6 max-w-xs mx-auto leading-relaxed">
+                      Dr. Murali Krishna will review your documents before the session. Keep your dashboard open on the day — you'll hear a chime when he's ready.
+                    </p>
+                  </>
+                ) : (
+                  onlineSlot && (
+                    <>
+                      <h2 className="text-xl sm:text-2xl font-extrabold text-gray-900 mb-1.5">Booking Confirmed!</h2>
+                      <p className="text-gray-500 text-xs sm:text-sm mb-1">
+                        Your online consultation on <strong className="text-gray-800">{fmtDate(onlineSlot.date)}</strong>
+                      </p>
+                      <p className="text-gray-500 text-xs sm:text-sm mb-4">
+                        at <strong className="text-gray-800">{fmtTime(onlineSlot.startTime)} – {fmtTime(onlineSlot.endTime)} (15 mins)</strong> is booked.
+                      </p>
+                      <p className="text-[11px] sm:text-xs text-gray-400 mb-6 max-w-xs mx-auto leading-relaxed">
+                        Dr. Murali Krishna will review your documents before the session. Keep your dashboard open on the day — you'll hear a chime when he's ready.
+                      </p>
+                    </>
+                  )
+                )}
+
                 <button onClick={() => { handleClose(); onSuccess(); }}
-                  className="w-[180px] bg-[#D95B2F] text-white font-bold py-3 sm:py-3.5 rounded-xl hover:bg-[#D95B2F]/90 transition-colors text-sm sm:text-base cursor-pointer">
+                  className="w-[180px] bg-[#D95B2F] text-white font-bold py-3 sm:py-3.5 rounded-xl hover:bg-[#D95B2F]/90 transition-colors text-sm sm:text-base cursor-pointer shadow-md">
                   Back to Dashboard
                 </button>
               </motion.div>
@@ -1170,7 +1574,11 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                     </button>
                     <button
                       type="button"
-                      disabled={!onlineSlot || onlineSlot.isBooked || isSlotExceeded(onlineSlot.date, onlineSlot.startTime) || !!onlineSlot.isExceeded}
+                      disabled={
+                        onlineSchedulingType === "TOKEN_BASED"
+                          ? !selectedOnlineSessionRecord || !selectedSessionDate
+                          : (!onlineSlot || onlineSlot.isBooked || isSlotExceeded(onlineSlot.date, onlineSlot.startTime) || !!onlineSlot.isExceeded)
+                      }
                       onClick={() => setOnlineStep("docs")}
                       className="flex items-center gap-1.5 sm:gap-2 px-5 py-2 sm:px-6 sm:py-2.5 bg-[#D95B2F] text-white rounded-xl font-bold hover:bg-[#D95B2F]/90 transition-colors text-xs sm:text-sm disabled:opacity-40 disabled:cursor-not-allowed shadow-sm cursor-pointer"
                     >

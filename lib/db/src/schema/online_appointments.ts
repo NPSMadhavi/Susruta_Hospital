@@ -14,6 +14,11 @@ export const onlineAppointmentsTable = pgTable("online_appointments", {
   meetingLink: text("meeting_link"),
   // pending | confirmed | completed | cancelled | reschedule_proposed
   status: varchar("status", { length: 30 }).notNull().default("pending"),
+  // Dual scheduling support (TIME_BASED vs TOKEN_BASED)
+  schedulingType: varchar("scheduling_type", { length: 20 }).notNull().default("TIME_BASED"),
+  sessionName: varchar("session_name", { length: 10 }), // "morning" | "evening"
+  tokenNumber: integer("token_number"),
+  tokenStatus: varchar("token_status", { length: 20 }).notNull().default("waiting"), // "waiting" | "called" | "skipped" | "completed"
   // Join meeting control — admin enables when doctor is ready
   joinEnabled: boolean("join_enabled").notNull().default(false),
   joinEnabledAt: timestamp("join_enabled_at"),

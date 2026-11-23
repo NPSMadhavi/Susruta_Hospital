@@ -12,6 +12,8 @@ export const customDayTimingsTable = pgTable("custom_day_timings", {
   eveningStart: varchar("evening_start", { length: 10 }).notNull().default("06:00 PM"),
   eveningEnd: varchar("evening_end", { length: 10 }).notNull().default("10:00 PM"),
   slotIntervalMinutes: integer("slot_interval_minutes").notNull().default(30),
+  morningMaxTokens: integer("morning_max_tokens").notNull().default(30),
+  eveningMaxTokens: integer("evening_max_tokens").notNull().default(40),
   note: text("note"),
   deleteColumn: integer("delete_column").notNull().default(0),
   createdAt: timestamp("created_at").notNull().defaultNow(),

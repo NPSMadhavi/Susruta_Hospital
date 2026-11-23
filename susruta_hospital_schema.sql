@@ -62,7 +62,7 @@ CREATE TABLE public.appointments (
     patient_phone character varying(20) NOT NULL,
     patient_email character varying(255),
     date character varying(10) NOT NULL,
-    time_slot character varying(20) NOT NULL,
+    time_slot character varying(100) NOT NULL,
     reason text,
     status character varying(30) DEFAULT 'pending'::character varying NOT NULL,
     notes text,
@@ -74,7 +74,13 @@ CREATE TABLE public.appointments (
     reschedule_dates text,
     reschedule_chosen character varying(10),
     follow_up_date character varying(10),
-    follow_up_confirmed boolean DEFAULT false NOT NULL
+    follow_up_confirmed boolean DEFAULT false NOT NULL,
+    delete_column integer DEFAULT 0 NOT NULL,
+    payment_through character varying(20),
+    scheduling_type character varying(20) DEFAULT 'TIME_BASED'::character varying NOT NULL,
+    session_name character varying(20),
+    token_number integer,
+    token_status character varying(20) DEFAULT 'waiting'::character varying NOT NULL
 );
 
 
@@ -128,6 +134,28 @@ CREATE SEQUENCE public.blocked_dates_id_seq
 --
 
 ALTER SEQUENCE public.blocked_dates_id_seq OWNED BY public.blocked_dates.id;
+
+
+--
+-- Name: custom_day_timings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.custom_day_timings (
+    id integer NOT NULL,
+    date character varying(10) NOT NULL,
+    morning_enabled boolean DEFAULT true NOT NULL,
+    morning_start character varying(10) DEFAULT '10:00 AM'::character varying NOT NULL,
+    morning_end character varying(10) DEFAULT '01:30 PM'::character varying NOT NULL,
+    evening_enabled boolean DEFAULT true NOT NULL,
+    evening_start character varying(10) DEFAULT '06:00 PM'::character varying NOT NULL,
+    evening_end character varying(10) DEFAULT '10:00 PM'::character varying NOT NULL,
+    slot_interval_minutes integer DEFAULT 30 NOT NULL,
+    morning_max_tokens integer DEFAULT 30 NOT NULL,
+    evening_max_tokens integer DEFAULT 40 NOT NULL,
+    note text,
+    delete_column integer DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT now()
+);
 
 
 --
@@ -354,7 +382,7 @@ ALTER SEQUENCE public.medicine_orders_id_seq OWNED BY public.medicine_orders.id;
 
 CREATE TABLE public.online_appointments (
     id integer NOT NULL,
-    slot_id integer NOT NULL,
+    slot_id integer,
     patient_id integer NOT NULL,
     reason text,
     documents json DEFAULT '[]'::json NOT NULL,
@@ -365,7 +393,11 @@ CREATE TABLE public.online_appointments (
     join_enabled_at timestamp without time zone,
     patient_joined_at timestamp without time zone,
     livekit_room_name character varying(255),
-    guest_token text
+    guest_token text,
+    scheduling_type character varying(20) DEFAULT 'TIME_BASED'::character varying NOT NULL,
+    session_name character varying(10),
+    token_number integer,
+    token_status character varying(20) DEFAULT 'waiting'::character varying NOT NULL
 );
 
 
@@ -400,7 +432,10 @@ CREATE TABLE public.online_slot_sessions (
     end_time character varying(5) NOT NULL,
     interval_minutes integer NOT NULL,
     max_bookings integer,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    scheduling_type character varying(20) DEFAULT 'TIME_BASED'::character varying NOT NULL,
+    session_name character varying(10),
+    max_tokens integer
 );
 
 
@@ -699,7 +734,25 @@ CREATE TABLE public.site_settings (
     phonepe_qr_object_path character varying(500),
     meeting_link text,
     patient_id_prefix character varying(1) DEFAULT 'A'::character varying NOT NULL,
-    patient_id_current_number integer DEFAULT 0 NOT NULL
+    patient_id_current_number integer DEFAULT 0 NOT NULL,
+    offline_scheduling_type character varying(30) DEFAULT 'TIME_BASED'::character varying NOT NULL,
+    token_morning_enabled boolean DEFAULT true NOT NULL,
+    token_morning_start character varying(10) DEFAULT '10:00 AM'::character varying NOT NULL,
+    token_morning_end character varying(10) DEFAULT '01:30 PM'::character varying NOT NULL,
+    token_morning_max_tokens integer DEFAULT 30 NOT NULL,
+    token_evening_enabled boolean DEFAULT true NOT NULL,
+    token_evening_start character varying(10) DEFAULT '06:00 PM'::character varying NOT NULL,
+    token_evening_end character varying(10) DEFAULT '10:00 PM'::character varying NOT NULL,
+    token_evening_max_tokens integer DEFAULT 40 NOT NULL,
+    online_scheduling_type character varying(20) DEFAULT 'TIME_BASED'::character varying NOT NULL,
+    online_token_morning_enabled boolean DEFAULT true NOT NULL,
+    online_token_morning_start character varying(10) DEFAULT '10:00 AM'::character varying NOT NULL,
+    online_token_morning_end character varying(10) DEFAULT '01:30 PM'::character varying NOT NULL,
+    online_token_morning_max_tokens integer DEFAULT 30 NOT NULL,
+    online_token_evening_enabled boolean DEFAULT true NOT NULL,
+    online_token_evening_start character varying(10) DEFAULT '06:00 PM'::character varying NOT NULL,
+    online_token_evening_end character varying(10) DEFAULT '10:00 PM'::character varying NOT NULL,
+    online_token_evening_max_tokens integer DEFAULT 40 NOT NULL
 );
 
 

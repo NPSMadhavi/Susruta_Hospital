@@ -1,12 +1,12 @@
 import { Router } from "express";
-import { db, blockedDatesTable, openMonthsTable, appointmentsTable, customDayTimingsTable, onlineSlotSessionsTable } from "@workspace/db";
-import { eq, and, sql } from "drizzle-orm";
+import { db, blockedDatesTable, openMonthsTable, appointmentsTable, customDayTimingsTable, onlineSlotSessionsTable, onlineSlotsTable, onlineAppointmentsTable, siteSettingsTable, patientsTable } from "@workspace/db";
+import { eq, and, sql, ne, inArray, isNotNull } from "drizzle-orm";
 import { requireAdmin } from "../lib/auth";
-import { sendSlotAvailabilityUpdateBroadcastEmail } from "../lib/email";
+import { sendSlotAvailabilityUpdateBroadcastEmail, sendBlockedDateNotificationEmail } from "../lib/email";
 
 const router = Router();
 
-// Ensure custom_day_timings table exists in PostgreSQL database
+// Ensure custom_day_timings and offline scheduling tables/columns exist in PostgreSQL database
 async function ensureCustomDayTimingsTable() {
   try {
     await db.execute(sql`
@@ -20,15 +20,68 @@ async function ensureCustomDayTimingsTable() {
         evening_start VARCHAR(10) NOT NULL DEFAULT '06:00 PM',
         evening_end VARCHAR(10) NOT NULL DEFAULT '10:00 PM',
         slot_interval_minutes INTEGER NOT NULL DEFAULT 30,
+        morning_max_tokens INTEGER NOT NULL DEFAULT 30,
+        evening_max_tokens INTEGER NOT NULL DEFAULT 40,
         note TEXT,
         delete_column INTEGER NOT NULL DEFAULT 0,
         created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
       );
       ALTER TABLE public.custom_day_timings ADD COLUMN IF NOT EXISTS delete_column INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE public.custom_day_timings ADD COLUMN IF NOT EXISTS morning_max_tokens INTEGER NOT NULL DEFAULT 30;
+      ALTER TABLE public.custom_day_timings ADD COLUMN IF NOT EXISTS evening_max_tokens INTEGER NOT NULL DEFAULT 40;
       ALTER TABLE public.custom_day_timings ALTER COLUMN morning_end SET DEFAULT '01:30 PM';
+
+      -- site_settings offline configuration
+      ALTER TABLE public.site_settings ADD COLUMN IF NOT EXISTS offline_scheduling_type VARCHAR(30) NOT NULL DEFAULT 'TIME_BASED';
+      ALTER TABLE public.site_settings ADD COLUMN IF NOT EXISTS time_morning_enabled BOOLEAN NOT NULL DEFAULT true;
+      ALTER TABLE public.site_settings ADD COLUMN IF NOT EXISTS time_morning_start VARCHAR(10) NOT NULL DEFAULT '10:00 AM';
+      ALTER TABLE public.site_settings ADD COLUMN IF NOT EXISTS time_morning_end VARCHAR(10) NOT NULL DEFAULT '01:30 PM';
+      ALTER TABLE public.site_settings ADD COLUMN IF NOT EXISTS time_evening_enabled BOOLEAN NOT NULL DEFAULT true;
+      ALTER TABLE public.site_settings ADD COLUMN IF NOT EXISTS time_evening_start VARCHAR(10) NOT NULL DEFAULT '06:00 PM';
+      ALTER TABLE public.site_settings ADD COLUMN IF NOT EXISTS time_evening_end VARCHAR(10) NOT NULL DEFAULT '10:00 PM';
+      ALTER TABLE public.site_settings ADD COLUMN IF NOT EXISTS time_slot_interval_minutes INTEGER NOT NULL DEFAULT 15;
+      ALTER TABLE public.site_settings ADD COLUMN IF NOT EXISTS token_morning_enabled BOOLEAN NOT NULL DEFAULT true;
+      ALTER TABLE public.site_settings ADD COLUMN IF NOT EXISTS token_morning_start VARCHAR(10) NOT NULL DEFAULT '10:00 AM';
+      ALTER TABLE public.site_settings ADD COLUMN IF NOT EXISTS token_morning_end VARCHAR(10) NOT NULL DEFAULT '01:30 PM';
+      ALTER TABLE public.site_settings ADD COLUMN IF NOT EXISTS token_morning_max_tokens INTEGER NOT NULL DEFAULT 30;
+      ALTER TABLE public.site_settings ADD COLUMN IF NOT EXISTS token_evening_enabled BOOLEAN NOT NULL DEFAULT true;
+      ALTER TABLE public.site_settings ADD COLUMN IF NOT EXISTS token_evening_start VARCHAR(10) NOT NULL DEFAULT '06:00 PM';
+      ALTER TABLE public.site_settings ADD COLUMN IF NOT EXISTS token_evening_end VARCHAR(10) NOT NULL DEFAULT '10:00 PM';
+      ALTER TABLE public.site_settings ADD COLUMN IF NOT EXISTS token_evening_max_tokens INTEGER NOT NULL DEFAULT 40;
+
+      -- appointments token fields
+      ALTER TABLE public.appointments ADD COLUMN IF NOT EXISTS delete_column INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE public.appointments ADD COLUMN IF NOT EXISTS payment_through VARCHAR(20);
+      ALTER TABLE public.appointments ADD COLUMN IF NOT EXISTS scheduling_type VARCHAR(20) NOT NULL DEFAULT 'TIME_BASED';
+      ALTER TABLE public.appointments ADD COLUMN IF NOT EXISTS session_name VARCHAR(20);
+      ALTER TABLE public.appointments ADD COLUMN IF NOT EXISTS token_number INTEGER;
+      ALTER TABLE public.appointments ADD COLUMN IF NOT EXISTS token_status VARCHAR(20) NOT NULL DEFAULT 'waiting';
+
+      -- site_settings online configuration
+      ALTER TABLE public.site_settings ADD COLUMN IF NOT EXISTS online_scheduling_type VARCHAR(20) NOT NULL DEFAULT 'TIME_BASED';
+      ALTER TABLE public.site_settings ADD COLUMN IF NOT EXISTS online_token_morning_enabled BOOLEAN NOT NULL DEFAULT true;
+      ALTER TABLE public.site_settings ADD COLUMN IF NOT EXISTS online_token_morning_start VARCHAR(10) NOT NULL DEFAULT '10:00 AM';
+      ALTER TABLE public.site_settings ADD COLUMN IF NOT EXISTS online_token_morning_end VARCHAR(10) NOT NULL DEFAULT '01:30 PM';
+      ALTER TABLE public.site_settings ADD COLUMN IF NOT EXISTS online_token_morning_max_tokens INTEGER NOT NULL DEFAULT 30;
+      ALTER TABLE public.site_settings ADD COLUMN IF NOT EXISTS online_token_evening_enabled BOOLEAN NOT NULL DEFAULT true;
+      ALTER TABLE public.site_settings ADD COLUMN IF NOT EXISTS online_token_evening_start VARCHAR(10) NOT NULL DEFAULT '06:00 PM';
+      ALTER TABLE public.site_settings ADD COLUMN IF NOT EXISTS online_token_evening_end VARCHAR(10) NOT NULL DEFAULT '10:00 PM';
+      ALTER TABLE public.site_settings ADD COLUMN IF NOT EXISTS online_token_evening_max_tokens INTEGER NOT NULL DEFAULT 40;
+
+      -- online_slot_sessions dual scheduling fields
+      ALTER TABLE public.online_slot_sessions ADD COLUMN IF NOT EXISTS scheduling_type VARCHAR(20) NOT NULL DEFAULT 'TIME_BASED';
+      ALTER TABLE public.online_slot_sessions ADD COLUMN IF NOT EXISTS session_name VARCHAR(10);
+      ALTER TABLE public.online_slot_sessions ADD COLUMN IF NOT EXISTS max_tokens INTEGER;
+
+      -- online_appointments dual scheduling fields
+      ALTER TABLE public.online_appointments ADD COLUMN IF NOT EXISTS scheduling_type VARCHAR(20) NOT NULL DEFAULT 'TIME_BASED';
+      ALTER TABLE public.online_appointments ADD COLUMN IF NOT EXISTS session_name VARCHAR(10);
+      ALTER TABLE public.online_appointments ADD COLUMN IF NOT EXISTS token_number INTEGER;
+      ALTER TABLE public.online_appointments ADD COLUMN IF NOT EXISTS token_status VARCHAR(20) NOT NULL DEFAULT 'waiting';
+      ALTER TABLE public.online_appointments ALTER COLUMN slot_id DROP NOT NULL;
     `);
   } catch (err: any) {
-    console.error("⚠️ Failed to ensure custom_day_timings table:", err.message);
+    console.error("⚠️ Failed to ensure offline scheduling schema:", err.message);
   }
 }
 ensureCustomDayTimingsTable();
@@ -189,7 +242,19 @@ router.get("/slots", async (req, res) => {
   } else {
     const dayOfWeek = new Date(date + "T12:00:00+05:30").getDay(); // 0 = Sunday
     const isSunday = dayOfWeek === 0;
-    allSlots = isSunday ? MORNING_SLOTS_SUNDAY : [...MORNING_SLOTS_WEEKDAY, ...EVENING_SLOTS];
+    const [settings] = await db.select().from(siteSettingsTable);
+    const mEnabled = settings ? (settings.timeMorningEnabled ?? true) : true;
+    const mStart = settings?.timeMorningStart || "10:00 AM";
+    const mEnd = isSunday ? "01:00 PM" : (settings?.timeMorningEnd || "01:30 PM");
+    const interval = settings?.timeSlotIntervalMinutes || 15;
+
+    const eEnabled = isSunday ? false : (settings ? (settings.timeEveningEnabled ?? true) : true);
+    const eStart = settings?.timeEveningStart || "06:00 PM";
+    const eEnd = settings?.timeEveningEnd || "10:00 PM";
+
+    const morningList = mEnabled ? generateTimeSlots(mStart, mEnd, interval) : [];
+    const eveningList = eEnabled ? generateTimeSlots(eStart, eEnd, interval) : [];
+    allSlots = isSunday ? morningList : [...morningList, ...eveningList];
   }
 
   const bookedAppts = await db
@@ -229,11 +294,81 @@ router.post("/custom-timings", requireAdmin, async (req, res) => {
     eveningStart = "06:00 PM",
     eveningEnd = "10:00 PM",
     slotIntervalMinutes = 30,
+    morningMaxTokens = 30,
+    eveningMaxTokens = 40,
     note = null,
   } = req.body;
 
   if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     res.status(400).json({ error: "invalid_date", message: "Date must be YYYY-MM-DD" });
+    return;
+  }
+
+  const parsedMorningMax = Math.max(1, parseInt(String(morningMaxTokens), 10) || 30);
+  const parsedEveningMax = Math.max(1, parseInt(String(eveningMaxTokens), 10) || 40);
+
+  // Validate token capacity against existing active bookings for that date
+  const existingAppts = await db
+    .select()
+    .from(appointmentsTable)
+    .where(
+      and(
+        eq(appointmentsTable.date, date),
+        ne(appointmentsTable.status, "cancelled"),
+        eq(appointmentsTable.deleteColumn, 0)
+      )
+    );
+
+  const existingMorningBooked = existingAppts.filter((a) =>
+    a.sessionName === "morning" ||
+    a.timeSlot.includes("10 AM") ||
+    a.timeSlot.includes("1:30 PM") ||
+    a.timeSlot.includes("1 PM") ||
+    a.timeSlot.includes("9 AM") ||
+    a.timeSlot.includes("Morning") ||
+    a.timeSlot.startsWith("08:") ||
+    a.timeSlot.startsWith("09:") ||
+    a.timeSlot.startsWith("10:") ||
+    a.timeSlot.startsWith("11:") ||
+    a.timeSlot.startsWith("12:") ||
+    a.timeSlot.startsWith("13:") ||
+    a.timeSlot.startsWith("01:") ||
+    a.timeSlot.startsWith("1:")
+  ).length;
+
+  const existingEveningBooked = existingAppts.filter((a) =>
+    a.sessionName === "evening" ||
+    a.timeSlot.includes("6 PM") ||
+    a.timeSlot.includes("4 PM") ||
+    a.timeSlot.includes("5 PM") ||
+    a.timeSlot.includes("Evening") ||
+    a.timeSlot.startsWith("16:") ||
+    a.timeSlot.startsWith("17:") ||
+    a.timeSlot.startsWith("18:") ||
+    a.timeSlot.startsWith("19:") ||
+    a.timeSlot.startsWith("20:") ||
+    a.timeSlot.startsWith("21:") ||
+    a.timeSlot.startsWith("04:") ||
+    a.timeSlot.startsWith("05:") ||
+    a.timeSlot.startsWith("06:") ||
+    a.timeSlot.startsWith("07:") ||
+    a.timeSlot.startsWith("08:") ||
+    a.timeSlot.startsWith("09:")
+  ).length;
+
+  if (Boolean(morningEnabled) && parsedMorningMax < existingMorningBooked) {
+    res.status(400).json({
+      error: "capacity_below_booked",
+      message: `Cannot set Morning capacity to ${parsedMorningMax} tokens because ${existingMorningBooked} appointments are already booked on ${date}.`,
+    });
+    return;
+  }
+
+  if (Boolean(eveningEnabled) && parsedEveningMax < existingEveningBooked) {
+    res.status(400).json({
+      error: "capacity_below_booked",
+      message: `Cannot set Evening capacity to ${parsedEveningMax} tokens because ${existingEveningBooked} appointments are already booked on ${date}.`,
+    });
     return;
   }
 
@@ -255,6 +390,8 @@ router.post("/custom-timings", requireAdmin, async (req, res) => {
         eveningStart,
         eveningEnd,
         slotIntervalMinutes: Number(slotIntervalMinutes) || 30,
+        morningMaxTokens: parsedMorningMax,
+        eveningMaxTokens: parsedEveningMax,
         note: note || null,
         deleteColumn: 0,
       })
@@ -274,6 +411,8 @@ router.post("/custom-timings", requireAdmin, async (req, res) => {
         eveningStart,
         eveningEnd,
         slotIntervalMinutes: Number(slotIntervalMinutes) || 30,
+        morningMaxTokens: parsedMorningMax,
+        eveningMaxTokens: parsedEveningMax,
         note: note || null,
         deleteColumn: 0,
       })
@@ -315,6 +454,8 @@ router.post("/blocked-dates", requireAdmin, async (req, res) => {
     res.status(400).json({ error: "missing_date", message: "Date is required" });
     return;
   }
+
+  let blockedRecord: any;
   const [existing] = await db.select().from(blockedDatesTable).where(eq(blockedDatesTable.date, date));
   if (existing) {
     const [updated] = await db
@@ -322,14 +463,200 @@ router.post("/blocked-dates", requireAdmin, async (req, res) => {
       .set({ reason: reason ?? null, deleteColumn: 0 })
       .where(eq(blockedDatesTable.date, date))
       .returning();
-    res.json({ ...updated, createdAt: updated.createdAt.toISOString() });
-    return;
+    blockedRecord = updated;
+  } else {
+    const [blocked] = await db
+      .insert(blockedDatesTable)
+      .values({ date, reason: reason ?? null, deleteColumn: 0 })
+      .returning();
+    blockedRecord = blocked;
   }
-  const [blocked] = await db
-    .insert(blockedDatesTable)
-    .values({ date, reason: reason ?? null, deleteColumn: 0 })
-    .returning();
-  res.status(201).json({ ...blocked, createdAt: blocked.createdAt.toISOString() });
+
+  // ── Notify Registered Patients on this Blocked Date ─────────
+  let emailsSent = 0;
+  try {
+    // 1. Fetch active Offline Appointments on this date
+    const offlineAppts = await db
+      .select({
+        id: appointmentsTable.id,
+        patientName: appointmentsTable.patientName,
+        patientEmail: appointmentsTable.patientEmail,
+        patientPhone: appointmentsTable.patientPhone,
+        patientId: appointmentsTable.patientId,
+        date: appointmentsTable.date,
+        timeSlot: appointmentsTable.timeSlot,
+        tokenNumber: appointmentsTable.tokenNumber,
+        schedulingType: appointmentsTable.schedulingType,
+        status: appointmentsTable.status,
+      })
+      .from(appointmentsTable)
+      .where(
+        and(
+          eq(appointmentsTable.date, date),
+          eq(appointmentsTable.deleteColumn, 0),
+          ne(appointmentsTable.status, "cancelled")
+        )
+      );
+
+    // 2. Fetch active Online Appointments on this date
+    const onlineAppts = await db
+      .select({
+        id: onlineAppointmentsTable.id,
+        patientId: onlineAppointmentsTable.patientId,
+        slotId: onlineAppointmentsTable.slotId,
+        status: onlineAppointmentsTable.status,
+        schedulingType: onlineAppointmentsTable.schedulingType,
+        tokenNumber: onlineAppointmentsTable.tokenNumber,
+        sessionName: onlineAppointmentsTable.sessionName,
+        slotDate: onlineSlotsTable.date,
+        slotStartTime: onlineSlotsTable.startTime,
+        slotEndTime: onlineSlotsTable.endTime,
+        patientName: patientsTable.name,
+        patientEmail: patientsTable.email,
+      })
+      .from(onlineAppointmentsTable)
+      .innerJoin(onlineSlotsTable, eq(onlineAppointmentsTable.slotId, onlineSlotsTable.id))
+      .innerJoin(patientsTable, eq(onlineAppointmentsTable.patientId, patientsTable.id))
+      .where(
+        and(
+          eq(onlineSlotsTable.date, date),
+          eq(onlineAppointmentsTable.deleteColumn, 0),
+          eq(onlineSlotsTable.deleteColumn, 0),
+          ne(onlineAppointmentsTable.status, "cancelled")
+        )
+      );
+
+    // 3. Fetch ALL registered patients in the database
+    const allRegisteredPatients = await db
+      .select({
+        id: patientsTable.id,
+        name: patientsTable.name,
+        email: patientsTable.email,
+      })
+      .from(patientsTable)
+      .where(
+        and(
+          eq(patientsTable.deleteColumn, 0),
+          isNotNull(patientsTable.email),
+          ne(patientsTable.email, "")
+        )
+      );
+
+    // Fallback: collect any patient emails from patientsTable for offline appts with missing email
+    const missingEmailPatientIds = offlineAppts
+      .filter((a) => (!a.patientEmail || !a.patientEmail.trim()) && a.patientId)
+      .map((a) => a.patientId!);
+
+    const patientEmailMap: Record<number, string> = {};
+    if (missingEmailPatientIds.length > 0) {
+      const patientRows = await db
+        .select({ id: patientsTable.id, email: patientsTable.email })
+        .from(patientsTable)
+        .where(inArray(patientsTable.id, missingEmailPatientIds));
+      for (const p of patientRows) {
+        if (p.email) patientEmailMap[p.id] = p.email;
+      }
+    }
+
+    // Build recipient map keyed by normalized lowercase email
+    interface RecipientInfo {
+      to: string;
+      patientName: string;
+      hasAppointment: boolean;
+      type?: "offline" | "online";
+      timeSlot?: string;
+      tokenNumber?: number | string | null;
+    }
+
+    const recipientMap = new Map<string, RecipientInfo>();
+
+    // Step A: Add all registered patients in the hospital
+    for (const p of allRegisteredPatients) {
+      const email = p.email?.trim();
+      if (!email || !email.includes("@")) continue;
+      const key = email.toLowerCase();
+      recipientMap.set(key, {
+        to: email,
+        patientName: p.name || "Patient",
+        hasAppointment: false,
+      });
+    }
+
+    // Step B: Mark / add patients who have an active Offline appointment on this blocked date
+    for (const appt of offlineAppts) {
+      const email = (appt.patientEmail || (appt.patientId ? patientEmailMap[appt.patientId] : null))?.trim();
+      if (!email || !email.includes("@")) continue;
+      const key = email.toLowerCase();
+      const existing = recipientMap.get(key);
+      recipientMap.set(key, {
+        to: email,
+        patientName: appt.patientName || existing?.patientName || "Patient",
+        hasAppointment: true,
+        type: "offline",
+        timeSlot: appt.timeSlot ?? undefined,
+        tokenNumber: appt.tokenNumber,
+      });
+    }
+
+    // Step C: Mark / add patients who have an active Online appointment on this blocked date
+    for (const appt of onlineAppts) {
+      const email = appt.patientEmail?.trim();
+      if (!email || !email.includes("@")) continue;
+      const key = email.toLowerCase();
+      const existing = recipientMap.get(key);
+      const timeStr = appt.slotStartTime && appt.slotEndTime
+        ? `${appt.slotStartTime} – ${appt.slotEndTime}`
+        : appt.sessionName || "Online Video Consultation";
+
+      recipientMap.set(key, {
+        to: email,
+        patientName: appt.patientName || existing?.patientName || "Patient",
+        hasAppointment: true,
+        type: "online",
+        timeSlot: timeStr,
+        tokenNumber: appt.tokenNumber,
+      });
+    }
+
+    // Step D: Send emails in batches of 5
+    const recipients = Array.from(recipientMap.values());
+    const BATCH_SIZE = 5;
+    for (let i = 0; i < recipients.length; i += BATCH_SIZE) {
+      const batch = recipients.slice(i, i + BATCH_SIZE);
+      const results = await Promise.allSettled(
+        batch.map((rec) =>
+          sendBlockedDateNotificationEmail({
+            to: rec.to,
+            patientName: rec.patientName,
+            date,
+            reason: reason ?? undefined,
+            hasAppointment: rec.hasAppointment,
+            type: rec.type,
+            timeSlot: rec.timeSlot,
+            tokenNumber: rec.tokenNumber,
+          })
+        )
+      );
+      for (const r of results) {
+        if (r.status === "fulfilled" && r.value === true) {
+          emailsSent++;
+        } else if (r.status === "rejected") {
+          console.error("[blocked-dates] Failed to send email batch item:", r.reason?.message || r.reason);
+        }
+      }
+    }
+  } catch (err: any) {
+    console.error("[blocked-dates] Notification error:", err?.message || err);
+  }
+
+  res.status(existing ? 200 : 201).json({
+    ...blockedRecord,
+    createdAt: blockedRecord.createdAt.toISOString(),
+    emailsSent,
+    message: emailsSent > 0
+      ? `Date blocked successfully. Notification emails sent to ${emailsSent} registered patient(s).`
+      : `Date blocked successfully.`,
+  });
 });
 
 router.delete("/blocked-dates/:id", requireAdmin, async (req, res) => {
@@ -376,6 +703,314 @@ router.delete("/months/:id", requireAdmin, async (req, res) => {
   if (isNaN(id)) { res.status(400).json({ error: "invalid_id" }); return; }
   await db.update(openMonthsTable).set({ deleteColumn: 1 }).where(and(eq(openMonthsTable.id, id), eq(openMonthsTable.deleteColumn, 0)));
   res.status(204).send();
+});
+
+// ── OFFLINE CONSULTATION SCHEDULING CONFIG (TIME_BASED vs TOKEN_BASED) ──
+router.get("/offline-config", async (_req, res) => {
+  await ensureCustomDayTimingsTable();
+  let [settings] = await db.select().from(siteSettingsTable);
+  if (!settings) {
+    const [created] = await db.insert(siteSettingsTable).values({}).returning();
+    settings = created;
+  }
+
+  res.json({
+    schedulingType: settings.offlineSchedulingType || "TIME_BASED",
+    tokenMorningEnabled: settings.tokenMorningEnabled ?? true,
+    tokenMorningStart: settings.tokenMorningStart || "10:00 AM",
+    tokenMorningEnd: settings.tokenMorningEnd || "01:30 PM",
+    tokenMorningMaxTokens: settings.tokenMorningMaxTokens || 30,
+    tokenEveningEnabled: settings.tokenEveningEnabled ?? true,
+    tokenEveningStart: settings.tokenEveningStart || "06:00 PM",
+    tokenEveningEnd: settings.tokenEveningEnd || "10:00 PM",
+    tokenEveningMaxTokens: settings.tokenEveningMaxTokens || 40,
+    timeMorningEnabled: settings.timeMorningEnabled ?? true,
+    timeMorningStart: settings.timeMorningStart || "10:00 AM",
+    timeMorningEnd: settings.timeMorningEnd || "01:30 PM",
+    timeEveningEnabled: settings.timeEveningEnabled ?? true,
+    timeEveningStart: settings.timeEveningStart || "06:00 PM",
+    timeEveningEnd: settings.timeEveningEnd || "10:00 PM",
+    timeSlotIntervalMinutes: settings.timeSlotIntervalMinutes || 15,
+  });
+});
+
+router.put("/offline-config", requireAdmin, async (req, res) => {
+  await ensureCustomDayTimingsTable();
+  const {
+    schedulingType,
+    tokenMorningEnabled,
+    tokenMorningStart,
+    tokenMorningEnd,
+    tokenMorningMaxTokens,
+    tokenEveningEnabled,
+    tokenEveningStart,
+    tokenEveningEnd,
+    tokenEveningMaxTokens,
+    timeMorningEnabled,
+    timeMorningStart,
+    timeMorningEnd,
+    timeEveningEnabled,
+    timeEveningStart,
+    timeEveningEnd,
+    timeSlotIntervalMinutes,
+  } = req.body;
+
+  let [existing] = await db.select().from(siteSettingsTable);
+  if (!existing) {
+    const [created] = await db.insert(siteSettingsTable).values({}).returning();
+    existing = created;
+  }
+
+  const updates: Record<string, any> = {};
+
+  if (schedulingType !== undefined) {
+    if (schedulingType !== "TIME_BASED" && schedulingType !== "TOKEN_BASED") {
+      res.status(400).json({ error: "invalid_scheduling_type", message: "Scheduling type must be TIME_BASED or TOKEN_BASED" });
+      return;
+    }
+    updates.offlineSchedulingType = schedulingType;
+  }
+
+  if (tokenMorningEnabled !== undefined) updates.tokenMorningEnabled = Boolean(tokenMorningEnabled);
+  if (tokenMorningStart !== undefined) updates.tokenMorningStart = String(tokenMorningStart).trim();
+  if (tokenMorningEnd !== undefined) updates.tokenMorningEnd = String(tokenMorningEnd).trim();
+  if (tokenMorningMaxTokens !== undefined) {
+    const num = Number(tokenMorningMaxTokens);
+    if (!Number.isInteger(num) || num <= 0) {
+      res.status(400).json({ error: "invalid_max_tokens", message: "Morning maximum tokens must be a positive integer" });
+      return;
+    }
+    updates.tokenMorningMaxTokens = num;
+  }
+
+  if (tokenEveningEnabled !== undefined) updates.tokenEveningEnabled = Boolean(tokenEveningEnabled);
+  if (tokenEveningStart !== undefined) updates.tokenEveningStart = String(tokenEveningStart).trim();
+  if (tokenEveningEnd !== undefined) updates.tokenEveningEnd = String(tokenEveningEnd).trim();
+  if (tokenEveningMaxTokens !== undefined) {
+    const num = Number(tokenEveningMaxTokens);
+    if (!Number.isInteger(num) || num <= 0) {
+      res.status(400).json({ error: "invalid_max_tokens", message: "Evening maximum tokens must be a positive integer" });
+      return;
+    }
+    updates.tokenEveningMaxTokens = num;
+  }
+
+  if (timeMorningEnabled !== undefined) updates.timeMorningEnabled = Boolean(timeMorningEnabled);
+  if (timeMorningStart !== undefined) updates.timeMorningStart = String(timeMorningStart).trim();
+  if (timeMorningEnd !== undefined) updates.timeMorningEnd = String(timeMorningEnd).trim();
+  if (timeEveningEnabled !== undefined) updates.timeEveningEnabled = Boolean(timeEveningEnabled);
+  if (timeEveningStart !== undefined) updates.timeEveningStart = String(timeEveningStart).trim();
+  if (timeEveningEnd !== undefined) updates.timeEveningEnd = String(timeEveningEnd).trim();
+  if (timeSlotIntervalMinutes !== undefined) {
+    const interval = Number(timeSlotIntervalMinutes);
+    if (interval > 0) updates.timeSlotIntervalMinutes = interval;
+  }
+
+  const [updated] = await db
+    .update(siteSettingsTable)
+    .set({ ...updates, updatedAt: new Date() })
+    .where(eq(siteSettingsTable.id, existing.id))
+    .returning();
+
+  res.json({
+    schedulingType: updated.offlineSchedulingType || "TIME_BASED",
+    tokenMorningEnabled: updated.tokenMorningEnabled ?? true,
+    tokenMorningStart: updated.tokenMorningStart || "10:00 AM",
+    tokenMorningEnd: updated.tokenMorningEnd || "01:30 PM",
+    tokenMorningMaxTokens: updated.tokenMorningMaxTokens || 30,
+    tokenEveningEnabled: updated.tokenEveningEnabled ?? true,
+    tokenEveningStart: updated.tokenEveningStart || "06:00 PM",
+    tokenEveningEnd: updated.tokenEveningEnd || "10:00 PM",
+    tokenEveningMaxTokens: updated.tokenEveningMaxTokens || 40,
+    timeMorningEnabled: updated.timeMorningEnabled ?? true,
+    timeMorningStart: updated.timeMorningStart || "10:00 AM",
+    timeMorningEnd: updated.timeMorningEnd || "01:30 PM",
+    timeEveningEnabled: updated.timeEveningEnabled ?? true,
+    timeEveningStart: updated.timeEveningStart || "06:00 PM",
+    timeEveningEnd: updated.timeEveningEnd || "10:00 PM",
+    timeSlotIntervalMinutes: updated.timeSlotIntervalMinutes || 15,
+  });
+});
+
+router.get("/offline-config/active-appointments-check", requireAdmin, async (_req, res) => {
+  const todayStr = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  const futureAppts = await db
+    .select()
+    .from(appointmentsTable)
+    .where(
+      and(
+        sql`${appointmentsTable.date} >= ${todayStr}`,
+        ne(appointmentsTable.status, "cancelled"),
+        eq(appointmentsTable.deleteColumn, 0)
+      )
+    );
+
+  res.json({
+    futureAppointmentsCount: futureAppts.length,
+    hasFutureAppointments: futureAppts.length > 0,
+    timeBasedCount: futureAppts.filter((a) => a.schedulingType === "TIME_BASED" || !a.schedulingType).length,
+    tokenBasedCount: futureAppts.filter((a) => a.schedulingType === "TOKEN_BASED").length,
+  });
+});
+
+// ── ONLINE CONSULTATION SCHEDULING CONFIG (TIME_BASED vs TOKEN_BASED) ──
+router.get("/online-config", async (_req, res) => {
+  try {
+    await ensureCustomDayTimingsTable();
+    let [settings] = await db.select().from(siteSettingsTable);
+    if (!settings) {
+      const [created] = await db.insert(siteSettingsTable).values({}).returning();
+      settings = created;
+    }
+
+    const effectiveType = settings.onlineSchedulingType || "TIME_BASED";
+
+    res.json({
+      schedulingType: effectiveType,
+      onlineSchedulingType: effectiveType,
+      tokenMorningEnabled: settings.onlineTokenMorningEnabled ?? true,
+      onlineTokenMorningEnabled: settings.onlineTokenMorningEnabled ?? true,
+      tokenMorningStart: settings.onlineTokenMorningStart || "10:00 AM",
+      onlineTokenMorningStart: settings.onlineTokenMorningStart || "10:00 AM",
+      tokenMorningEnd: settings.onlineTokenMorningEnd || "01:30 PM",
+      onlineTokenMorningEnd: settings.onlineTokenMorningEnd || "01:30 PM",
+      tokenMorningMaxTokens: settings.onlineTokenMorningMaxTokens || 30,
+      onlineTokenMorningMaxTokens: settings.onlineTokenMorningMaxTokens || 30,
+      tokenEveningEnabled: settings.onlineTokenEveningEnabled ?? true,
+      onlineTokenEveningEnabled: settings.onlineTokenEveningEnabled ?? true,
+      tokenEveningStart: settings.onlineTokenEveningStart || "06:00 PM",
+      onlineTokenEveningStart: settings.onlineTokenEveningStart || "06:00 PM",
+      tokenEveningEnd: settings.onlineTokenEveningEnd || "10:00 PM",
+      onlineTokenEveningEnd: settings.onlineTokenEveningEnd || "10:00 PM",
+      tokenEveningMaxTokens: settings.onlineTokenEveningMaxTokens || 40,
+      onlineTokenEveningMaxTokens: settings.onlineTokenEveningMaxTokens || 40,
+    });
+  } catch (err: any) {
+    console.error("GET /online-config error:", err);
+    res.status(500).json({ error: "server_error", message: err.message || "Failed to fetch online configuration" });
+  }
+});
+
+router.put("/online-config", requireAdmin, async (req, res) => {
+  try {
+    await ensureCustomDayTimingsTable();
+    const schedulingType = req.body.schedulingType !== undefined ? req.body.schedulingType : req.body.onlineSchedulingType;
+    const tokenMorningEnabled = req.body.tokenMorningEnabled !== undefined ? req.body.tokenMorningEnabled : req.body.onlineTokenMorningEnabled;
+    const tokenMorningStart = req.body.tokenMorningStart !== undefined ? req.body.tokenMorningStart : req.body.onlineTokenMorningStart;
+    const tokenMorningEnd = req.body.tokenMorningEnd !== undefined ? req.body.tokenMorningEnd : req.body.onlineTokenMorningEnd;
+    const tokenMorningMaxTokens = req.body.tokenMorningMaxTokens !== undefined ? req.body.tokenMorningMaxTokens : req.body.onlineTokenMorningMaxTokens;
+    const tokenEveningEnabled = req.body.tokenEveningEnabled !== undefined ? req.body.tokenEveningEnabled : req.body.onlineTokenEveningEnabled;
+    const tokenEveningStart = req.body.tokenEveningStart !== undefined ? req.body.tokenEveningStart : req.body.onlineTokenEveningStart;
+    const tokenEveningEnd = req.body.tokenEveningEnd !== undefined ? req.body.tokenEveningEnd : req.body.onlineTokenEveningEnd;
+    const tokenEveningMaxTokens = req.body.tokenEveningMaxTokens !== undefined ? req.body.tokenEveningMaxTokens : req.body.onlineTokenEveningMaxTokens;
+
+    let [existing] = await db.select().from(siteSettingsTable);
+    if (!existing) {
+      const [created] = await db.insert(siteSettingsTable).values({}).returning();
+      existing = created;
+    }
+
+    const updates: Record<string, any> = {};
+
+    if (schedulingType !== undefined) {
+      if (schedulingType !== "TIME_BASED" && schedulingType !== "TOKEN_BASED") {
+        res.status(400).json({ error: "invalid_scheduling_type", message: "Scheduling type must be TIME_BASED or TOKEN_BASED" });
+        return;
+      }
+      updates.onlineSchedulingType = schedulingType;
+    }
+
+    if (tokenMorningEnabled !== undefined) updates.onlineTokenMorningEnabled = Boolean(tokenMorningEnabled);
+    if (tokenMorningStart !== undefined) updates.onlineTokenMorningStart = String(tokenMorningStart).trim();
+    if (tokenMorningEnd !== undefined) updates.onlineTokenMorningEnd = String(tokenMorningEnd).trim();
+    if (tokenMorningMaxTokens !== undefined) {
+      const num = Number(tokenMorningMaxTokens);
+      if (!Number.isInteger(num) || num <= 0) {
+        res.status(400).json({ error: "invalid_max_tokens", message: "Morning maximum tokens must be a positive integer" });
+        return;
+      }
+      updates.onlineTokenMorningMaxTokens = num;
+    }
+
+    if (tokenEveningEnabled !== undefined) updates.onlineTokenEveningEnabled = Boolean(tokenEveningEnabled);
+    if (tokenEveningStart !== undefined) updates.onlineTokenEveningStart = String(tokenEveningStart).trim();
+    if (tokenEveningEnd !== undefined) updates.onlineTokenEveningEnd = String(tokenEveningEnd).trim();
+    if (tokenEveningMaxTokens !== undefined) {
+      const num = Number(tokenEveningMaxTokens);
+      if (!Number.isInteger(num) || num <= 0) {
+        res.status(400).json({ error: "invalid_max_tokens", message: "Evening maximum tokens must be a positive integer" });
+        return;
+      }
+      updates.onlineTokenEveningMaxTokens = num;
+    }
+
+    const [updated] = await db
+      .update(siteSettingsTable)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(siteSettingsTable.id, existing.id))
+      .returning();
+
+    const effectiveType = updated.onlineSchedulingType || "TIME_BASED";
+
+    res.json({
+      schedulingType: effectiveType,
+      onlineSchedulingType: effectiveType,
+      tokenMorningEnabled: updated.onlineTokenMorningEnabled ?? true,
+      onlineTokenMorningEnabled: updated.onlineTokenMorningEnabled ?? true,
+      tokenMorningStart: updated.onlineTokenMorningStart || "10:00 AM",
+      onlineTokenMorningStart: updated.onlineTokenMorningStart || "10:00 AM",
+      tokenMorningEnd: updated.onlineTokenMorningEnd || "01:30 PM",
+      onlineTokenMorningEnd: updated.onlineTokenMorningEnd || "01:30 PM",
+      tokenMorningMaxTokens: updated.onlineTokenMorningMaxTokens || 30,
+      onlineTokenMorningMaxTokens: updated.onlineTokenMorningMaxTokens || 30,
+      tokenEveningEnabled: updated.onlineTokenEveningEnabled ?? true,
+      onlineTokenEveningEnabled: updated.onlineTokenEveningEnabled ?? true,
+      tokenEveningStart: updated.onlineTokenEveningStart || "06:00 PM",
+      onlineTokenEveningStart: updated.onlineTokenEveningStart || "06:00 PM",
+      tokenEveningEnd: updated.onlineTokenEveningEnd || "10:00 PM",
+      onlineTokenEveningEnd: updated.onlineTokenEveningEnd || "10:00 PM",
+      tokenEveningMaxTokens: updated.onlineTokenEveningMaxTokens || 40,
+      onlineTokenEveningMaxTokens: updated.onlineTokenEveningMaxTokens || 40,
+    });
+  } catch (err: any) {
+    console.error("PUT /online-config error:", err);
+    res.status(500).json({ error: "server_error", message: err.message || "Failed to update online configuration" });
+  }
+});
+
+router.get("/online-config/active-appointments-check", requireAdmin, async (_req, res) => {
+  try {
+    const todayStr = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    
+    // Find all active non-cancelled online appointments with session/slot dates today or in the future
+    const futureAppts = await db
+      .select({
+        id: onlineAppointmentsTable.id,
+        schedulingType: onlineAppointmentsTable.schedulingType,
+        status: onlineAppointmentsTable.status,
+        slotDate: onlineSlotsTable.date,
+      })
+      .from(onlineAppointmentsTable)
+      .leftJoin(onlineSlotsTable, eq(onlineAppointmentsTable.slotId, onlineSlotsTable.id))
+      .where(
+        and(
+          sql`COALESCE(${onlineSlotsTable.date}, CURRENT_DATE) >= ${todayStr}::date`,
+          ne(onlineAppointmentsTable.status, "cancelled"),
+          eq(onlineAppointmentsTable.deleteColumn, 0)
+        )
+      );
+
+    res.json({
+      futureAppointmentsCount: futureAppts.length,
+      futureCount: futureAppts.length,
+      hasFutureAppointments: futureAppts.length > 0,
+      timeBasedCount: futureAppts.filter((a) => a.schedulingType === "TIME_BASED" || !a.schedulingType).length,
+      tokenBasedCount: futureAppts.filter((a) => a.schedulingType === "TOKEN_BASED").length,
+    });
+  } catch (err: any) {
+    console.error("GET /online-config/active-appointments-check error:", err);
+    res.status(500).json({ error: "server_error", message: err.message || "Failed to check active online appointments" });
+  }
 });
 
 export default router;

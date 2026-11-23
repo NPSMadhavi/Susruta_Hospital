@@ -43,6 +43,10 @@ export function broadcastAppointmentUpdated(payload: {
   rescheduleDates?: string | null;
   rescheduleChosen?: string | null;
   slot?: any;
+  tokenStatus?: string | null;
+  tokenNumber?: number | null;
+  sessionName?: string | null;
+  schedulingType?: string | null;
 }) {
   broadcast("appointment_updated", payload);
 }

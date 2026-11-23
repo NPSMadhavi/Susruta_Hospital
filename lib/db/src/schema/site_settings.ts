@@ -31,6 +31,33 @@ export const siteSettingsTable = pgTable("site_settings", {
   // Patient ID counter: prefix letter(s) + counter number (e.g. A001..A999, AA01..AA99)
   patientIdPrefix: varchar("patient_id_prefix", { length: 10 }).notNull().default("A"),
   patientIdCurrentNumber: integer("patient_id_current_number").notNull().default(0),
+  // Offline Scheduling Configuration (TIME_BASED vs TOKEN_BASED)
+  offlineSchedulingType: varchar("offline_scheduling_type", { length: 30 }).notNull().default("TIME_BASED"),
+  timeMorningEnabled: boolean("time_morning_enabled").notNull().default(true),
+  timeMorningStart: varchar("time_morning_start", { length: 10 }).notNull().default("10:00 AM"),
+  timeMorningEnd: varchar("time_morning_end", { length: 10 }).notNull().default("01:30 PM"),
+  timeEveningEnabled: boolean("time_evening_enabled").notNull().default(true),
+  timeEveningStart: varchar("time_evening_start", { length: 10 }).notNull().default("06:00 PM"),
+  timeEveningEnd: varchar("time_evening_end", { length: 10 }).notNull().default("10:00 PM"),
+  timeSlotIntervalMinutes: integer("time_slot_interval_minutes").notNull().default(15),
+  tokenMorningEnabled: boolean("token_morning_enabled").notNull().default(true),
+  tokenMorningStart: varchar("token_morning_start", { length: 10 }).notNull().default("10:00 AM"),
+  tokenMorningEnd: varchar("token_morning_end", { length: 10 }).notNull().default("01:30 PM"),
+  tokenMorningMaxTokens: integer("token_morning_max_tokens").notNull().default(30),
+  tokenEveningEnabled: boolean("token_evening_enabled").notNull().default(true),
+  tokenEveningStart: varchar("token_evening_start", { length: 10 }).notNull().default("06:00 PM"),
+  tokenEveningEnd: varchar("token_evening_end", { length: 10 }).notNull().default("10:00 PM"),
+  tokenEveningMaxTokens: integer("token_evening_max_tokens").notNull().default(40),
+  // Online Scheduling Configuration (TIME_BASED vs TOKEN_BASED)
+  onlineSchedulingType: varchar("online_scheduling_type", { length: 20 }).notNull().default("TIME_BASED"),
+  onlineTokenMorningEnabled: boolean("online_token_morning_enabled").notNull().default(true),
+  onlineTokenMorningStart: varchar("online_token_morning_start", { length: 10 }).notNull().default("10:00 AM"),
+  onlineTokenMorningEnd: varchar("online_token_morning_end", { length: 10 }).notNull().default("01:30 PM"),
+  onlineTokenMorningMaxTokens: integer("online_token_morning_max_tokens").notNull().default(30),
+  onlineTokenEveningEnabled: boolean("online_token_evening_enabled").notNull().default(true),
+  onlineTokenEveningStart: varchar("online_token_evening_start", { length: 10 }).notNull().default("06:00 PM"),
+  onlineTokenEveningEnd: varchar("online_token_evening_end", { length: 10 }).notNull().default("10:00 PM"),
+  onlineTokenEveningMaxTokens: integer("online_token_evening_max_tokens").notNull().default(40),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 

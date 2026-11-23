@@ -10,7 +10,7 @@ export const appointmentsTable = pgTable("appointments", {
   patientEmail: varchar("patient_email", { length: 255 }),
   patientId: integer("patient_id").references(() => patientsTable.id, { onDelete: "set null" }),
   date: varchar("date", { length: 10 }).notNull(),
-  timeSlot: varchar("time_slot", { length: 20 }).notNull(),
+  timeSlot: varchar("time_slot", { length: 100 }).notNull(),
   reason: text("reason"),
   status: varchar("status", { length: 30 }).notNull().default("pending"),
   notes: text("notes"),
@@ -22,6 +22,11 @@ export const appointmentsTable = pgTable("appointments", {
   // Reschedule flow
   rescheduleDates: text("reschedule_dates"),
   rescheduleChosen: varchar("reschedule_chosen", { length: 10 }),
+  // Token-Based Consultation Fields
+  schedulingType: varchar("scheduling_type", { length: 20 }).notNull().default("TIME_BASED"),
+  sessionName: varchar("session_name", { length: 20 }),
+  tokenNumber: integer("token_number"),
+  tokenStatus: varchar("token_status", { length: 20 }).notNull().default("waiting"),
   // Follow-up
   followUpDate: varchar("follow_up_date", { length: 10 }),
   followUpConfirmed: boolean("follow_up_confirmed").notNull().default(false),

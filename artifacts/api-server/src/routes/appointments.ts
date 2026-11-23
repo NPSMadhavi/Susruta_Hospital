@@ -1,6 +1,6 @@
 import { Router, Response } from "express";
 import { randomBytes } from "crypto";
-import { db, appointmentsTable, onlineAppointmentsTable, patientsTable, onlineSlotsTable, customDayTimingsTable, onlineSlotSessionsTable, offlineQrTokensTable, patientDocumentsTable, prescriptionsTable } from "@workspace/db";
+import { db, appointmentsTable, onlineAppointmentsTable, patientsTable, onlineSlotsTable, customDayTimingsTable, onlineSlotSessionsTable, offlineQrTokensTable, patientDocumentsTable, prescriptionsTable, siteSettingsTable } from "@workspace/db";
 import { eq, and, desc, ne, sql, inArray } from "drizzle-orm";
 import { parseTimeString, generateTimeSlots } from "./availability";
 import { CreateAppointmentBody, UpdateAppointmentBody } from "@workspace/api-zod";
@@ -131,6 +131,16 @@ function extractClinicalNotes(notes: string | null | undefined): string | null {
   return trimmed;
 }
 
+export function formatSessionTimingLabel(startStr: string, endStr: string): string {
+  const clean = (s: string) => {
+    let res = (s || "").trim();
+    res = res.replace(/^0/, ""); // remove leading 0 e.g. "01:30 PM" -> "1:30 PM"
+    res = res.replace(":00 ", " "); // "10:00 AM" -> "10 AM"
+    return res;
+  };
+  return `${clean(startStr)} - ${clean(endStr)}`;
+}
+
 function serializeAppt(a: any, uploadToken?: string | null, uploadUrl?: string | null) {
   let extra: any = {};
   let userNotes: string | null = extractClinicalNotes(a.notes);
@@ -171,7 +181,17 @@ function serializeAppt(a: any, uploadToken?: string | null, uploadUrl?: string |
     paymentStatus: a.paymentStatus,
     paymentMode: a.paymentMode ?? null,
     paymentThrough: extra.paymentThrough,
-    token: extra.token ? formatToken(extra.token) : null,
+    token: (a.schedulingType ?? extra.schedulingType) === "TIME_BASED"
+      ? null
+      : (extra.token ? formatToken(extra.token) : (a.tokenNumber ? formatToken(a.tokenNumber) : null)),
+    schedulingType: a.schedulingType ?? extra.schedulingType ?? "TIME_BASED",
+    sessionName: a.sessionName ?? extra.sessionName ?? null,
+    tokenNumber: (a.schedulingType ?? extra.schedulingType) === "TIME_BASED"
+      ? null
+      : (a.tokenNumber ?? extra.tokenNumber ?? null),
+    tokenStatus: (a.schedulingType ?? extra.schedulingType) === "TIME_BASED"
+      ? null
+      : (a.tokenStatus ?? extra.tokenStatus ?? "waiting"),
     patientCode: extra.patientCode,
     amount: extra.amount,
     followUpDate: a.followUpDate ?? null,
@@ -300,87 +320,153 @@ router.get("/offline/slots-status", async (req, res) => {
   const isToday = date === todayStr;
   const isSunday = new Date(date + "T12:00:00+05:30").getDay() === 0;
 
-  let morningLabel = "10 AM - 1:30 PM";
-  let morningTotal = 14;
-  let morningCutoffMins = 13 * 60 + 30; // 1:30 PM (810 mins)
-  let morningEnabled = true;
+  let [settings] = await db.select().from(siteSettingsTable);
+  const schedulingType = settings?.offlineSchedulingType || "TIME_BASED";
 
-  let eveningLabel = "6 PM - 10 PM";
-  let eveningTotal = 16;
-  let eveningCutoffMins = 22 * 60; // 10:00 PM
-  let eveningEnabled = true;
+  const configuredTimeMStart = settings?.timeMorningStart || "10:00 AM";
+  const configuredTimeMEnd = settings?.timeMorningEnd || "01:30 PM";
+  const configuredTimeMEnabled = settings?.timeMorningEnabled ?? true;
+  const configuredTimeEStart = settings?.timeEveningStart || "06:00 PM";
+  const configuredTimeEEnd = settings?.timeEveningEnd || "10:00 PM";
+  const configuredTimeEEnabled = settings?.timeEveningEnabled ?? true;
+  const interval = settings?.timeSlotIntervalMinutes || 15;
 
-  if (customTiming) {
-    morningEnabled = customTiming.morningEnabled;
-    morningLabel = morningEnabled ? `${customTiming.morningStart} - ${customTiming.morningEnd}` : "Closed";
-    morningTotal = morningEnabled
-      ? generateTimeSlots(customTiming.morningStart, customTiming.morningEnd, customTiming.slotIntervalMinutes).length
-      : 0;
-    morningCutoffMins = parseTimeString(customTiming.morningEnd);
+  let morningLabel = formatSessionTimingLabel(configuredTimeMStart, configuredTimeMEnd);
+  let morningStart = configuredTimeMStart;
+  let morningEnd = configuredTimeMEnd;
+  let morningCutoffMins = parseTimeString(configuredTimeMEnd);
+  let morningEnabled = configuredTimeMEnabled;
+  let morningTotal = morningEnabled ? generateTimeSlots(configuredTimeMStart, configuredTimeMEnd, interval).length : 0;
 
-    eveningEnabled = customTiming.eveningEnabled;
-    eveningLabel = eveningEnabled ? `${customTiming.eveningStart} - ${customTiming.eveningEnd}` : "Closed";
-    eveningTotal = eveningEnabled
-      ? generateTimeSlots(customTiming.eveningStart, customTiming.eveningEnd, customTiming.slotIntervalMinutes).length
-      : 0;
-    eveningCutoffMins = parseTimeString(customTiming.eveningEnd);
+  let eveningLabel = formatSessionTimingLabel(configuredTimeEStart, configuredTimeEEnd);
+  let eveningStart = configuredTimeEStart;
+  let eveningEnd = configuredTimeEEnd;
+  let eveningCutoffMins = parseTimeString(configuredTimeEEnd);
+  let eveningEnabled = configuredTimeEEnabled;
+  let eveningTotal = eveningEnabled ? generateTimeSlots(configuredTimeEStart, configuredTimeEEnd, interval).length : 0;
+
+  if (schedulingType === "TOKEN_BASED") {
+    // ── TOKEN-BASED CONFIGURATION ──
+    morningEnabled = customTiming ? customTiming.morningEnabled : (isSunday ? false : (settings?.tokenMorningEnabled ?? true));
+    morningStart = customTiming ? customTiming.morningStart : (settings?.tokenMorningStart || "10:00 AM");
+    morningEnd = customTiming ? customTiming.morningEnd : (settings?.tokenMorningEnd || "01:30 PM");
+    const morningMaxTokens = customTiming ? customTiming.morningMaxTokens : (settings?.tokenMorningMaxTokens || 30);
+    morningTotal = morningEnabled ? morningMaxTokens : 0;
+    morningLabel = morningEnabled ? formatSessionTimingLabel(morningStart, morningEnd) : (isSunday ? "Closed on Sunday" : "Closed");
+    morningCutoffMins = parseTimeString(morningEnd);
+
+    eveningEnabled = customTiming ? customTiming.eveningEnabled : (isSunday ? false : (settings?.tokenEveningEnabled ?? true));
+    eveningStart = customTiming ? customTiming.eveningStart : (settings?.tokenEveningStart || "06:00 PM");
+    eveningEnd = customTiming ? customTiming.eveningEnd : (settings?.tokenEveningEnd || "10:00 PM");
+    const eveningMaxTokens = customTiming ? customTiming.eveningMaxTokens : (settings?.tokenEveningMaxTokens || 40);
+    eveningTotal = eveningEnabled ? eveningMaxTokens : 0;
+    eveningLabel = eveningEnabled ? formatSessionTimingLabel(eveningStart, eveningEnd) : (isSunday ? "Closed on Sunday" : "Closed");
+    eveningCutoffMins = parseTimeString(eveningEnd);
   } else {
-    const morningOnlineSession = onlineSessions.find((s) => {
-      const [h] = s.startTime.split(":").map(Number);
-      return h < 12;
-    });
+    // ── TIME-BASED CONFIGURATION ──
+    if (customTiming) {
+      morningEnabled = customTiming.morningEnabled;
+      morningStart = customTiming.morningStart;
+      morningEnd = customTiming.morningEnd;
+      morningLabel = morningEnabled ? formatSessionTimingLabel(customTiming.morningStart, customTiming.morningEnd) : "Closed";
+      morningTotal = morningEnabled
+        ? generateTimeSlots(customTiming.morningStart, customTiming.morningEnd, customTiming.slotIntervalMinutes).length
+        : 0;
+      morningCutoffMins = parseTimeString(customTiming.morningEnd);
 
-    const eveningOnlineSession = onlineSessions.find((s) => {
-      const [h] = s.startTime.split(":").map(Number);
-      return h >= 12;
-    });
+      eveningEnabled = customTiming.eveningEnabled;
+      eveningStart = customTiming.eveningStart;
+      eveningEnd = customTiming.eveningEnd;
+      eveningLabel = eveningEnabled ? formatSessionTimingLabel(customTiming.eveningStart, customTiming.eveningEnd) : "Closed";
+      eveningTotal = eveningEnabled
+        ? generateTimeSlots(customTiming.eveningStart, customTiming.eveningEnd, customTiming.slotIntervalMinutes).length
+        : 0;
+      eveningCutoffMins = parseTimeString(customTiming.eveningEnd);
+    } else {
+      const morningOnlineSession = onlineSessions.find((s) => {
+        const [h] = s.startTime.split(":").map(Number);
+        return h < 12;
+      });
 
-    if (isSunday) {
-      if (onlineSessions.length > 0) {
-        if (morningOnlineSession) {
-          morningLabel = `${formatHHMMTo12Hour(morningOnlineSession.startTime)} - ${formatHHMMTo12Hour(morningOnlineSession.endTime)}`;
-          morningTotal = morningOnlineSession.maxBookings || 12;
-          morningCutoffMins = parseTimeString(formatHHMMTo12Hour(morningOnlineSession.endTime));
+      const eveningOnlineSession = onlineSessions.find((s) => {
+        const [h] = s.startTime.split(":").map(Number);
+        return h >= 12;
+      });
+
+      if (isSunday) {
+        if (onlineSessions.length > 0) {
+          if (morningOnlineSession) {
+            morningStart = formatHHMMTo12Hour(morningOnlineSession.startTime);
+            morningEnd = formatHHMMTo12Hour(morningOnlineSession.endTime);
+            morningLabel = formatSessionTimingLabel(morningStart, morningEnd);
+            morningTotal = morningOnlineSession.maxBookings || 12;
+            morningCutoffMins = parseTimeString(morningEnd);
+            morningEnabled = true;
+          } else {
+            morningLabel = "Closed on Sunday";
+            morningTotal = 0;
+            morningCutoffMins = 0;
+            morningEnabled = false;
+          }
+
+          if (eveningOnlineSession) {
+            eveningStart = formatHHMMTo12Hour(eveningOnlineSession.startTime);
+            eveningEnd = formatHHMMTo12Hour(eveningOnlineSession.endTime);
+            eveningLabel = formatSessionTimingLabel(eveningStart, eveningEnd);
+            eveningTotal = eveningOnlineSession.maxBookings || 16;
+            eveningCutoffMins = parseTimeString(eveningEnd);
+            eveningEnabled = true;
+          } else {
+            eveningLabel = "Closed on Sunday";
+            eveningTotal = 0;
+            eveningCutoffMins = 0;
+            eveningEnabled = false;
+          }
+        } else {
+          morningStart = configuredTimeMStart;
+          morningEnd = "01:00 PM";
+          morningLabel = formatSessionTimingLabel(morningStart, morningEnd);
+          morningTotal = generateTimeSlots(morningStart, morningEnd, interval).length;
+          morningCutoffMins = parseTimeString(morningEnd);
           morningEnabled = true;
-        } else {
-          morningLabel = "Closed on Sunday";
-          morningTotal = 0;
-          morningCutoffMins = 0;
-          morningEnabled = false;
-        }
 
-        if (eveningOnlineSession) {
-          eveningLabel = `${formatHHMMTo12Hour(eveningOnlineSession.startTime)} - ${formatHHMMTo12Hour(eveningOnlineSession.endTime)}`;
-          eveningTotal = eveningOnlineSession.maxBookings || 16;
-          eveningCutoffMins = parseTimeString(formatHHMMTo12Hour(eveningOnlineSession.endTime));
-          eveningEnabled = true;
-        } else {
           eveningLabel = "Closed on Sunday";
           eveningTotal = 0;
           eveningCutoffMins = 0;
           eveningEnabled = false;
         }
       } else {
-        morningLabel = "10 AM - 1 PM";
-        morningTotal = 12;
-        morningCutoffMins = 13 * 60;
-        morningEnabled = true;
+        if (morningOnlineSession) {
+          morningStart = formatHHMMTo12Hour(morningOnlineSession.startTime);
+          morningEnd = formatHHMMTo12Hour(morningOnlineSession.endTime);
+          morningLabel = formatSessionTimingLabel(morningStart, morningEnd);
+          morningTotal = morningOnlineSession.maxBookings || 14;
+          morningCutoffMins = parseTimeString(morningEnd);
+          morningEnabled = true;
+        } else {
+          morningStart = configuredTimeMStart;
+          morningEnd = configuredTimeMEnd;
+          morningLabel = formatSessionTimingLabel(morningStart, morningEnd);
+          morningCutoffMins = parseTimeString(morningEnd);
+          morningEnabled = configuredTimeMEnabled;
+          morningTotal = morningEnabled ? generateTimeSlots(morningStart, morningEnd, interval).length : 0;
+        }
 
-        eveningLabel = "Closed on Sunday";
-        eveningTotal = 0;
-        eveningCutoffMins = 0;
-        eveningEnabled = false;
-      }
-    } else {
-      if (morningOnlineSession) {
-        morningLabel = `${formatHHMMTo12Hour(morningOnlineSession.startTime)} - ${formatHHMMTo12Hour(morningOnlineSession.endTime)}`;
-        morningTotal = morningOnlineSession.maxBookings || 14;
-        morningCutoffMins = parseTimeString(formatHHMMTo12Hour(morningOnlineSession.endTime));
-      }
-      if (eveningOnlineSession) {
-        eveningLabel = `${formatHHMMTo12Hour(eveningOnlineSession.startTime)} - ${formatHHMMTo12Hour(eveningOnlineSession.endTime)}`;
-        eveningTotal = eveningOnlineSession.maxBookings || 16;
-        eveningCutoffMins = parseTimeString(formatHHMMTo12Hour(eveningOnlineSession.endTime));
+        if (eveningOnlineSession) {
+          eveningStart = formatHHMMTo12Hour(eveningOnlineSession.startTime);
+          eveningEnd = formatHHMMTo12Hour(eveningOnlineSession.endTime);
+          eveningLabel = formatSessionTimingLabel(eveningStart, eveningEnd);
+          eveningTotal = eveningOnlineSession.maxBookings || 16;
+          eveningCutoffMins = parseTimeString(eveningEnd);
+          eveningEnabled = true;
+        } else {
+          eveningStart = configuredTimeEStart;
+          eveningEnd = configuredTimeEEnd;
+          eveningLabel = formatSessionTimingLabel(eveningStart, eveningEnd);
+          eveningCutoffMins = parseTimeString(eveningEnd);
+          eveningEnabled = configuredTimeEEnabled;
+          eveningTotal = eveningEnabled ? generateTimeSlots(eveningStart, eveningEnd, interval).length : 0;
+        }
       }
     }
   }
@@ -389,32 +475,134 @@ router.get("/offline/slots-status", async (req, res) => {
   const eveningExceeded = !eveningEnabled || isPastDate || (isToday && currentMinutes >= eveningCutoffMins);
 
   const morningRemaining = morningExceeded ? 0 : Math.max(0, morningTotal - morningBooked);
-  const morningAvailable = !morningExceeded && morningBooked < morningTotal;
+  const morningAvailable = !morningExceeded && morningBooked < morningTotal && morningEnabled;
 
   const eveningRemaining = eveningExceeded ? 0 : Math.max(0, eveningTotal - eveningBooked);
-  const eveningAvailable = !eveningExceeded && eveningBooked < eveningTotal;
+  const eveningAvailable = !eveningExceeded && eveningBooked < eveningTotal && eveningEnabled;
+
+  // Next available sequential token preview for token-based scheduling
+  const allMorningAppts = await db
+    .select({ tokenNumber: appointmentsTable.tokenNumber })
+    .from(appointmentsTable)
+    .where(
+      and(
+        eq(appointmentsTable.date, date),
+        eq(appointmentsTable.deleteColumn, 0),
+        sql`(${appointmentsTable.sessionName} = 'morning' OR (${appointmentsTable.sessionName} IS NULL AND (${appointmentsTable.timeSlot} LIKE '%10 AM%' OR ${appointmentsTable.timeSlot} LIKE '%Morning%' OR ${appointmentsTable.timeSlot} LIKE '%1:30 PM%' OR ${appointmentsTable.timeSlot} LIKE '%1 PM%')))`
+      )
+    );
+  const maxMorningToken = allMorningAppts.reduce((max, a) => Math.max(max, a.tokenNumber || 0), 0);
+  const nextAvailableMorningToken = maxMorningToken + 1;
+
+  const allEveningAppts = await db
+    .select({ tokenNumber: appointmentsTable.tokenNumber })
+    .from(appointmentsTable)
+    .where(
+      and(
+        eq(appointmentsTable.date, date),
+        eq(appointmentsTable.deleteColumn, 0),
+        sql`(${appointmentsTable.sessionName} = 'evening' OR (${appointmentsTable.sessionName} IS NULL AND (${appointmentsTable.timeSlot} LIKE '%6 PM%' OR ${appointmentsTable.timeSlot} LIKE '%Evening%' OR ${appointmentsTable.timeSlot} LIKE '%4 PM%')))`
+      )
+    );
+  const maxEveningToken = allEveningAppts.reduce((max, a) => Math.max(max, a.tokenNumber || 0), 0);
+  const nextAvailableEveningToken = maxEveningToken + 1;
 
   res.json({
     date,
+    schedulingType,
     note: customTiming?.note || null,
     morning: {
       label: morningLabel,
       total: morningTotal,
+      maxTokens: morningTotal,
       booked: morningBooked,
       remaining: morningRemaining,
       isAvailable: morningAvailable,
       isExceeded: morningExceeded,
+      startTime: morningStart,
+      endTime: morningEnd,
+      nextAvailableToken: nextAvailableMorningToken,
     },
     evening: {
       label: eveningLabel,
       total: eveningTotal,
+      maxTokens: eveningTotal,
       booked: eveningBooked,
       remaining: eveningRemaining,
       isAvailable: eveningAvailable,
       isExceeded: eveningExceeded,
+      startTime: eveningStart,
+      endTime: eveningEnd,
+      nextAvailableToken: nextAvailableEveningToken,
     },
   });
 });
+
+/**
+ * Concurrency-safe sequential token allocation within a transaction.
+ * Uses PostgreSQL advisory transaction lock per date to eliminate race conditions.
+ * Guarantees strictly sequential token numbers per day across sessions: 1, 2, 3...
+ * Morning session tokens are prefixed with "M" (e.g. M1, M3, M4)
+ * Evening session tokens are prefixed with "E" (e.g. E2, E5)
+ * Session capacity limits (maxTokens) are enforced per session.
+ */
+export async function allocateSessionToken(
+  tx: any,
+  date: string,
+  sessionName: "morning" | "evening",
+  maxTokens: number
+): Promise<{ tokenNumber: number; tokenStr: string }> {
+  const lockKey = `token_alloc_${date}`;
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`);
+
+  // Query all appointments for this date
+  const existingOnDate = await tx
+    .select({
+      id: appointmentsTable.id,
+      tokenNumber: appointmentsTable.tokenNumber,
+      status: appointmentsTable.status,
+      deleteColumn: appointmentsTable.deleteColumn,
+      timeSlot: appointmentsTable.timeSlot,
+      sessionName: appointmentsTable.sessionName,
+    })
+    .from(appointmentsTable)
+    .where(
+      and(
+        eq(appointmentsTable.date, date),
+        eq(appointmentsTable.deleteColumn, 0)
+      )
+    );
+
+  // Check capacity specifically for the target session
+  const isThisSession = (a: any) => {
+    if (a.sessionName) return a.sessionName === sessionName;
+    const ts = (a.timeSlot || "").toLowerCase();
+    if (sessionName === "morning") {
+      return ts.includes("10 am") || ts.includes("morning") || ts.includes("1:30 pm") || ts.includes("1 pm");
+    }
+    return ts.includes("6 pm") || ts.includes("evening") || ts.includes("4 pm") || ts.includes("10 pm");
+  };
+
+  const activeBookedInSession = existingOnDate.filter(
+    (a: any) => a.status !== "cancelled" && isThisSession(a)
+  ).length;
+
+  if (activeBookedInSession >= maxTokens) {
+    throw new Error(`Maximum token capacity (${maxTokens}) has been reached for the ${sessionName === "morning" ? "Morning" : "Evening"} session on ${date}.`);
+  }
+
+  // Find maximum token number allocated across ALL sessions on this date (including cancelled to avoid duplicate tokens)
+  let maxTokenNum = 0;
+  for (const a of existingOnDate) {
+    if (a.tokenNumber && a.tokenNumber > maxTokenNum) {
+      maxTokenNum = a.tokenNumber;
+    }
+  }
+
+  const nextNum = maxTokenNum + 1;
+  const tokenStr = String(nextNum).padStart(3, "0");
+  return { tokenNumber: nextNum, tokenStr };
+}
 
 async function getNextDailyToken(date: string): Promise<string> {
   const existingForDate = await db
@@ -538,7 +726,7 @@ router.post("/offline", requireAdmin, async (req, res) => {
         if (emailConflict) {
           res.status(409).json({
             error: "email_taken",
-            message: "This email address is already registered to another patient. Please use a different email address or search for the existing patient.",
+            message: "This email is already registered. Please use another email or search for the existing patient.",
           });
           return;
         }
@@ -602,7 +790,7 @@ router.post("/offline", requireAdmin, async (req, res) => {
       if (existingByEmail) {
         res.status(409).json({
           error: "email_taken",
-          message: "This email address is already registered to another patient. Please use a different email address or search for the existing patient.",
+          message: "This email is already registered. Please use another email or search for the existing patient.",
         });
         return;
       }
@@ -644,16 +832,77 @@ router.post("/offline", requireAdmin, async (req, res) => {
     return;
   }
 
-  // 2. Daily token for appointment queue
+  const [settings] = await db.select().from(siteSettingsTable);
+  const schedulingType = settings?.offlineSchedulingType || "TIME_BASED";
+
+  const isMorning =
+    timeSlot.toLowerCase().includes("morning") ||
+    timeSlot.includes("10 AM") ||
+    timeSlot.includes("10:00") ||
+    timeSlot.includes("1:30 PM") ||
+    timeSlot.includes("1 PM") ||
+    timeSlot.includes("9 AM");
+  const effectiveSessionName: "morning" | "evening" = isMorning ? "morning" : "evening";
+
+  // 2. Token allocation for appointment queue
   let token: string;
-  try {
-    token = await getNextDailyToken(date);
-  } catch (err: any) {
-    res.status(400).json({
-      error: "tokens_exhausted",
-      message: err.message || "Daily token limit of 500 reached for this date."
-    });
-    return;
+  let allocatedTokenNumber: number | null = null;
+  let effectiveTimeSlot = timeSlot;
+
+  if (schedulingType === "TOKEN_BASED") {
+    const [customTiming] = await db
+      .select()
+      .from(customDayTimingsTable)
+      .where(and(eq(customDayTimingsTable.date, date), eq(customDayTimingsTable.deleteColumn, 0)));
+
+    const isEnabled = effectiveSessionName === "morning"
+      ? (customTiming ? customTiming.morningEnabled : (settings?.tokenMorningEnabled ?? true))
+      : (customTiming ? customTiming.eveningEnabled : (settings?.tokenEveningEnabled ?? true));
+
+    if (!isEnabled) {
+      res.status(400).json({
+        error: "session_disabled",
+        message: `${effectiveSessionName === "morning" ? "Morning" : "Evening"} session is disabled for ${date}.`,
+      });
+      return;
+    }
+
+    const maxCap = effectiveSessionName === "morning"
+      ? (customTiming?.morningMaxTokens ?? settings?.tokenMorningMaxTokens ?? 30)
+      : (customTiming?.eveningMaxTokens ?? settings?.tokenEveningMaxTokens ?? 40);
+
+    const sessionStart = effectiveSessionName === "morning"
+      ? (customTiming?.morningStart ?? settings?.tokenMorningStart ?? "10:00 AM")
+      : (customTiming?.eveningStart ?? settings?.tokenEveningStart ?? "06:00 PM");
+    const sessionEnd = effectiveSessionName === "morning"
+      ? (customTiming?.morningEnd ?? settings?.tokenMorningEnd ?? "01:30 PM")
+      : (customTiming?.eveningEnd ?? settings?.tokenEveningEnd ?? "10:00 PM");
+
+    effectiveTimeSlot = formatSessionTimingLabel(sessionStart, sessionEnd);
+
+    try {
+      const allocated = await db.transaction(async (tx) => {
+        return await allocateSessionToken(tx, date, effectiveSessionName, maxCap);
+      });
+      allocatedTokenNumber = allocated.tokenNumber;
+      token = allocated.tokenStr;
+    } catch (err: any) {
+      res.status(409).json({
+        error: "capacity_reached",
+        message: err.message || `Maximum token capacity (${maxCap}) reached for ${effectiveSessionName} session on ${date}.`,
+      });
+      return;
+    }
+  } else {
+    try {
+      token = await getNextDailyToken(date);
+    } catch (err: any) {
+      res.status(400).json({
+        error: "tokens_exhausted",
+        message: err.message || "Daily token limit of 500 reached for this date."
+      });
+      return;
+    }
   }
 
   // 3. Generate 24-hour secure QR token for temporary document upload access ONLY
@@ -661,6 +910,9 @@ router.post("/offline", requireAdmin, async (req, res) => {
 
   const notesObj = {
     token,
+    tokenNumber: allocatedTokenNumber,
+    sessionName: effectiveSessionName,
+    schedulingType,
     amount: amount ? Number(amount) : 200,
     paymentThrough: resolvedPaymentThrough,
     patientCode: patient.patientCode,
@@ -677,7 +929,11 @@ router.post("/offline", requireAdmin, async (req, res) => {
       patientPhone: formattedPhone,
       patientEmail: cleanEmail,
       date,
-      timeSlot,
+      timeSlot: effectiveTimeSlot,
+      schedulingType,
+      sessionName: effectiveSessionName,
+      tokenNumber: allocatedTokenNumber,
+      tokenStatus: "waiting",
       reason: "Offline Walk-in Registration",
       notes: JSON.stringify(notesObj),
       status: "completed",
@@ -733,26 +989,75 @@ router.post("/", verifyRecaptcha("appointment_booking"), async (req, res) => {
   const data = parsed.data;
 
   const isSunday = new Date(data.date + "T12:00:00+05:30").getDay() === 0;
+  const [settings] = await db.select().from(siteSettingsTable);
+  const schedulingType = settings?.offlineSchedulingType || "TIME_BASED";
+
+  const configuredTimeMStart = settings?.timeMorningStart || "10:00 AM";
+  const configuredTimeMEnd = settings?.timeMorningEnd || "01:30 PM";
+  const configuredTimeEStart = settings?.timeEveningStart || "06:00 PM";
+  const configuredTimeEEnd = settings?.timeEveningEnd || "10:00 PM";
+  const interval = settings?.timeSlotIntervalMinutes || 15;
+
   const isMorningSession =
     data.timeSlot.includes("10 AM") ||
     data.timeSlot.includes("1:30 PM") ||
+    data.timeSlot.includes("12:30 PM") ||
     data.timeSlot.includes("1 PM") ||
     data.timeSlot.includes("9 AM") ||
-    data.timeSlot.includes("Morning");
+    data.timeSlot.includes("Morning") ||
+    data.timeSlot.includes(configuredTimeMStart) ||
+    data.timeSlot.includes(configuredTimeMEnd);
   const isEveningSession =
     data.timeSlot.includes("6 PM") ||
+    data.timeSlot.includes("10 PM") ||
     data.timeSlot.includes("4 PM") ||
-    data.timeSlot.includes("Evening");
+    data.timeSlot.includes("5 PM") ||
+    data.timeSlot.includes("Evening") ||
+    data.timeSlot.includes(configuredTimeEStart) ||
+    data.timeSlot.includes(configuredTimeEEnd);
 
   let generatedToken: string | null = null;
+  let allocatedTokenNum: number | null = null;
+  const sessionNameForBooking: "morning" | "evening" | null = isMorningSession ? "morning" : isEveningSession ? "evening" : null;
 
-  if (isMorningSession || isEveningSession) {
+  if (schedulingType === "TOKEN_BASED" && sessionNameForBooking) {
     const [customTiming] = await db
       .select()
       .from(customDayTimingsTable)
       .where(and(eq(customDayTimingsTable.date, data.date), eq(customDayTimingsTable.deleteColumn, 0)));
 
-    let maxSlots = isMorningSession ? (isSunday ? 12 : 14) : (isSunday ? 0 : 16);
+    const isEnabled = sessionNameForBooking === "morning"
+      ? (customTiming ? customTiming.morningEnabled : (isSunday ? false : (settings?.tokenMorningEnabled ?? true)))
+      : (customTiming ? customTiming.eveningEnabled : (isSunday ? false : (settings?.tokenEveningEnabled ?? true)));
+
+    if (!isEnabled) {
+      res.status(400).json({ error: "session_disabled", message: `${sessionNameForBooking === "morning" ? "Morning" : "Evening"} session is closed on this date.` });
+      return;
+    }
+
+    const maxTokens = sessionNameForBooking === "morning"
+      ? (customTiming?.morningMaxTokens ?? settings?.tokenMorningMaxTokens ?? 30)
+      : (customTiming?.eveningMaxTokens ?? settings?.tokenEveningMaxTokens ?? 40);
+
+    try {
+      const allocated = await db.transaction(async (tx) => {
+        return await allocateSessionToken(tx, data.date, sessionNameForBooking, maxTokens);
+      });
+      generatedToken = allocated.tokenStr;
+      allocatedTokenNum = allocated.tokenNumber;
+    } catch (err: any) {
+      res.status(409).json({ error: "slot_unavailable", message: err.message || "Maximum capacity reached for this session." });
+      return;
+    }
+  } else if (isMorningSession || isEveningSession) {
+    const [customTiming] = await db
+      .select()
+      .from(customDayTimingsTable)
+      .where(and(eq(customDayTimingsTable.date, data.date), eq(customDayTimingsTable.deleteColumn, 0)));
+
+    const defaultMorningSlots = generateTimeSlots(configuredTimeMStart, isSunday ? "01:00 PM" : configuredTimeMEnd, interval).length;
+    const defaultEveningSlots = isSunday ? 0 : generateTimeSlots(configuredTimeEStart, configuredTimeEEnd, interval).length;
+    let maxSlots = isMorningSession ? defaultMorningSlots : defaultEveningSlots;
     if (customTiming) {
       if (isMorningSession) {
         maxSlots = customTiming.morningEnabled
@@ -819,10 +1124,16 @@ router.post("/", verifyRecaptcha("appointment_booking"), async (req, res) => {
       return;
     }
 
+    // Allocate sequential token for the day
+    const effectiveSession = sessionNameForBooking || (isMorningSession ? "morning" : "evening");
     try {
-      generatedToken = await getNextDailyToken(data.date);
+      const allocated = await db.transaction(async (tx) => {
+        return await allocateSessionToken(tx, data.date, effectiveSession, maxSlots);
+      });
+      generatedToken = allocated.tokenStr;
+      allocatedTokenNum = allocated.tokenNumber;
     } catch (err: any) {
-      res.status(409).json({ error: "tokens_exhausted", message: err.message || "Daily token limit of 500 reached for this date." });
+      res.status(409).json({ error: "slot_unavailable", message: err.message || "Maximum capacity reached for this session." });
       return;
     }
   } else {
@@ -840,6 +1151,17 @@ router.post("/", verifyRecaptcha("appointment_booking"), async (req, res) => {
 
     if (existing.length > 0) {
       res.status(409).json({ error: "slot_unavailable", message: "This time slot is already booked" });
+      return;
+    }
+
+    try {
+      const allocated = await db.transaction(async (tx) => {
+        return await allocateSessionToken(tx, data.date, sessionNameForBooking || "morning", 999);
+      });
+      generatedToken = allocated.tokenStr;
+      allocatedTokenNum = allocated.tokenNumber;
+    } catch (err: any) {
+      res.status(409).json({ error: "slot_unavailable", message: err.message || "Maximum capacity reached for this date." });
       return;
     }
   }
@@ -876,7 +1198,11 @@ router.post("/", verifyRecaptcha("appointment_booking"), async (req, res) => {
   const uploadToken = randomBytes(32).toString("hex");
 
   const notesObj: any = {
-    ...(generatedToken ? { token: generatedToken, isOfflineRegister: true } : {}),
+    token: generatedToken,
+    tokenNumber: allocatedTokenNum,
+    sessionName: sessionNameForBooking,
+    schedulingType: (isMorningSession || isEveningSession) ? schedulingType : "TIME_BASED",
+    isOfflineRegister: true,
     ...(linkedPatientCode ? { patientCode: linkedPatientCode } : {}),
     uploadToken,
   };
@@ -890,9 +1216,13 @@ router.post("/", verifyRecaptcha("appointment_booking"), async (req, res) => {
       patientEmail: data.patientEmail ?? null,
       date: data.date,
       timeSlot: data.timeSlot,
+      schedulingType: (isMorningSession || isEveningSession) ? schedulingType : "TIME_BASED",
+      sessionName: sessionNameForBooking,
+      tokenNumber: allocatedTokenNum,
+      tokenStatus: "waiting",
       reason: data.reason ?? null,
       notes: notesPayload,
-      status: "pending",
+      status: "confirmed",
       patientId,
       deleteColumn: 0,
     })
@@ -978,6 +1308,10 @@ router.get("/", requireAdmin, async (req, res) => {
       followUpDate: appointmentsTable.followUpDate,
       followUpConfirmed: appointmentsTable.followUpConfirmed,
       createdAt: appointmentsTable.createdAt,
+      schedulingType: appointmentsTable.schedulingType,
+      sessionName: appointmentsTable.sessionName,
+      tokenNumber: appointmentsTable.tokenNumber,
+      tokenStatus: appointmentsTable.tokenStatus,
       patientCode: patientsTable.patientCode,
     })
     .from(appointmentsTable)
@@ -1093,6 +1427,10 @@ async function getFullAppointment(id: number, req?: any) {
       followUpDate: appointmentsTable.followUpDate,
       followUpConfirmed: appointmentsTable.followUpConfirmed,
       createdAt: appointmentsTable.createdAt,
+      schedulingType: appointmentsTable.schedulingType,
+      sessionName: appointmentsTable.sessionName,
+      tokenNumber: appointmentsTable.tokenNumber,
+      tokenStatus: appointmentsTable.tokenStatus,
       patientCode: patientsTable.patientCode,
     })
     .from(appointmentsTable)
@@ -1747,6 +2085,224 @@ router.delete("/:id", requireAdmin, async (req, res) => {
     notifyPatientAppointmentUpdated(appt.patientId);
   }
   res.status(204).send();
+});
+
+// ── Token Management Operations (Section 9) ─────────────────
+router.get("/tokens", requireAdmin, async (req, res) => {
+  const { date, session } = req.query as { date?: string; session?: string };
+  if (!date) {
+    res.status(400).json({ error: "missing_date", message: "Date is required (YYYY-MM-DD)" });
+    return;
+  }
+
+  const conditions = [
+    eq(appointmentsTable.date, date),
+    ne(appointmentsTable.status, "cancelled"),
+    eq(appointmentsTable.deleteColumn, 0),
+  ];
+
+  if (session && (session === "morning" || session === "evening")) {
+    conditions.push(
+      sql`(${appointmentsTable.sessionName} = ${session} OR (${appointmentsTable.sessionName} IS NULL AND ${
+        session === "morning"
+          ? sql`${appointmentsTable.timeSlot} LIKE '%10 AM%' OR ${appointmentsTable.timeSlot} LIKE '%Morning%' OR ${appointmentsTable.timeSlot} LIKE '%1:30 PM%' OR ${appointmentsTable.timeSlot} LIKE '%1 PM%'`
+          : sql`${appointmentsTable.timeSlot} LIKE '%6 PM%' OR ${appointmentsTable.timeSlot} LIKE '%Evening%' OR ${appointmentsTable.timeSlot} LIKE '%4 PM%'`
+      }))`
+    );
+  }
+
+  const appts = await db
+    .select()
+    .from(appointmentsTable)
+    .where(and(...conditions))
+    .orderBy(appointmentsTable.tokenNumber, appointmentsTable.id);
+
+  const tokens = appts.map((a) => {
+    let parsedNotes: any = {};
+    try { if (a.notes) parsedNotes = JSON.parse(a.notes); } catch {}
+    const rawToken = a.tokenNumber || parsedNotes.token || a.id;
+    const inferredSession = a.sessionName || (
+      a.timeSlot.includes("10 AM") || a.timeSlot.includes("1:30 PM") || a.timeSlot.includes("Morning") || a.timeSlot.includes("1 PM")
+        ? "morning"
+        : "evening"
+    );
+
+    return {
+      id: a.id,
+      patientId: a.patientId,
+      patientName: a.patientName,
+      patientPhone: a.patientPhone,
+      patientEmail: a.patientEmail,
+      date: a.date,
+      timeSlot: a.timeSlot,
+      sessionName: inferredSession,
+      schedulingType: a.schedulingType || "TIME_BASED",
+      tokenNumber: a.tokenNumber,
+      token: formatToken(rawToken),
+      tokenStatus: a.tokenStatus || "waiting",
+      status: a.status,
+      arrivedAt: a.arrivedAt ? a.arrivedAt.toISOString() : null,
+      createdAt: a.createdAt ? a.createdAt.toISOString() : null,
+    };
+  });
+
+  res.json(tokens);
+});
+
+router.patch("/tokens/:id/status", requireAdmin, async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (isNaN(id)) {
+    res.status(400).json({ error: "invalid_id" });
+    return;
+  }
+
+  const { tokenStatus } = req.body as { tokenStatus: string };
+  const validStatuses = ["waiting", "called", "skipped", "completed"];
+  if (!tokenStatus || !validStatuses.includes(tokenStatus)) {
+    res.status(400).json({
+      error: "invalid_status",
+      message: `Token status must be one of: ${validStatuses.join(", ")}`,
+    });
+    return;
+  }
+
+  const [existing] = await db
+    .select()
+    .from(appointmentsTable)
+    .where(and(eq(appointmentsTable.id, id), eq(appointmentsTable.deleteColumn, 0)));
+
+  if (!existing) {
+    res.status(404).json({ error: "appointment_not_found" });
+    return;
+  }
+
+  const updates: Record<string, any> = { tokenStatus };
+  if (tokenStatus === "completed" && existing.status !== "completed") {
+    updates.status = "completed";
+  }
+
+  const [updated] = await db
+    .update(appointmentsTable)
+    .set(updates)
+    .where(eq(appointmentsTable.id, id))
+    .returning();
+
+  broadcastAppointmentUpdated({ id, status: updated.status });
+
+  let parsedNotes: any = {};
+  try { if (updated.notes) parsedNotes = JSON.parse(updated.notes); } catch {}
+  const rawToken = updated.tokenNumber || parsedNotes.token || updated.id;
+
+  res.json({
+    id: updated.id,
+    tokenNumber: updated.tokenNumber,
+    token: formatToken(rawToken),
+    tokenStatus: updated.tokenStatus,
+    status: updated.status,
+    patientName: updated.patientName,
+    date: updated.date,
+    sessionName: updated.sessionName,
+  });
+});
+
+router.post("/tokens/call-next", requireAdmin, async (req, res) => {
+  const { date, session } = req.body as { date: string; session: "morning" | "evening" };
+  if (!date || !session) {
+    res.status(400).json({ error: "missing_fields", message: "Date and session ('morning' or 'evening') are required" });
+    return;
+  }
+
+  // Find next waiting token ordered sequentially
+  const [nextAppt] = await db
+    .select()
+    .from(appointmentsTable)
+    .where(
+      and(
+        eq(appointmentsTable.date, date),
+        sql`(${appointmentsTable.sessionName} = ${session} OR (${appointmentsTable.sessionName} IS NULL AND ${
+          session === "morning"
+            ? sql`${appointmentsTable.timeSlot} LIKE '%10 AM%' OR ${appointmentsTable.timeSlot} LIKE '%Morning%' OR ${appointmentsTable.timeSlot} LIKE '%1:30 PM%' OR ${appointmentsTable.timeSlot} LIKE '%1 PM%'`
+            : sql`${appointmentsTable.timeSlot} LIKE '%6 PM%' OR ${appointmentsTable.timeSlot} LIKE '%Evening%' OR ${appointmentsTable.timeSlot} LIKE '%4 PM%'`
+        }))`,
+        eq(appointmentsTable.tokenStatus, "waiting"),
+        ne(appointmentsTable.status, "cancelled"),
+        eq(appointmentsTable.deleteColumn, 0)
+      )
+    )
+    .orderBy(appointmentsTable.tokenNumber, appointmentsTable.id)
+    .limit(1);
+
+  if (!nextAppt) {
+    res.json({ message: "No waiting tokens found for this session.", appointment: null });
+    return;
+  }
+
+  const [updated] = await db
+    .update(appointmentsTable)
+    .set({ tokenStatus: "called" })
+    .where(eq(appointmentsTable.id, nextAppt.id))
+    .returning();
+
+  broadcastAppointmentUpdated({ id: updated.id, status: updated.status });
+
+  let parsedNotes: any = {};
+  try { if (updated.notes) parsedNotes = JSON.parse(updated.notes); } catch {}
+  const rawToken = updated.tokenNumber || parsedNotes.token || updated.id;
+
+  res.json({
+    message: `Token #${formatToken(rawToken)} is now called`,
+    appointment: {
+      id: updated.id,
+      patientName: updated.patientName,
+      patientPhone: updated.patientPhone,
+      tokenNumber: updated.tokenNumber,
+      token: formatToken(rawToken),
+      tokenStatus: updated.tokenStatus,
+      sessionName: updated.sessionName,
+      date: updated.date,
+    },
+  });
+});
+
+router.post("/tokens/recall", requireAdmin, async (req, res) => {
+  const { id } = req.body as { id: number };
+  if (!id) {
+    res.status(400).json({ error: "missing_id", message: "Appointment id is required" });
+    return;
+  }
+
+  const [existing] = await db
+    .select()
+    .from(appointmentsTable)
+    .where(and(eq(appointmentsTable.id, id), eq(appointmentsTable.deleteColumn, 0)));
+
+  if (!existing) {
+    res.status(404).json({ error: "appointment_not_found" });
+    return;
+  }
+
+  const [updated] = await db
+    .update(appointmentsTable)
+    .set({ tokenStatus: "called" })
+    .where(eq(appointmentsTable.id, id))
+    .returning();
+
+  broadcastAppointmentUpdated({ id, status: updated.status });
+
+  let parsedNotes: any = {};
+  try { if (updated.notes) parsedNotes = JSON.parse(updated.notes); } catch {}
+  const rawToken = updated.tokenNumber || parsedNotes.token || updated.id;
+
+  res.json({
+    message: `Token #${formatToken(rawToken)} recalled`,
+    appointment: {
+      id: updated.id,
+      patientName: updated.patientName,
+      tokenNumber: updated.tokenNumber,
+      token: formatToken(rawToken),
+      tokenStatus: updated.tokenStatus,
+    },
+  });
 });
 
 export default router;

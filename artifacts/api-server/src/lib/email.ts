@@ -1459,3 +1459,137 @@ export async function sendAccountDeletionConfirmationEmail(opts: {
     return false;
   }
 }
+
+// ── Blocked Date / Clinic Closure Notification to All Patients ─────────────
+export async function sendBlockedDateNotificationEmail(opts: {
+  to: string;
+  patientName: string;
+  date: string;
+  reason?: string;
+  hasAppointment?: boolean;
+  type?: "offline" | "online";
+  timeSlot?: string;
+  tokenNumber?: number | string | null;
+}): Promise<boolean> {
+  const { to, patientName, date, reason, hasAppointment = false, type, timeSlot, tokenNumber } = opts;
+
+  try {
+    const cfg = await getSmtpConfig();
+    if (!cfg) {
+      console.log(`[email] Blocked date notice -> ${to} on ${date} — SMTP not configured`);
+      return false;
+    }
+
+    const fmtDate = (d: string) => {
+      try {
+        return new Date(d + "T00:00:00").toLocaleDateString("en-IN", {
+          weekday: "long",
+          day: "numeric",
+          month: "long",
+          year: "numeric",
+        });
+      } catch {
+        return d;
+      }
+    };
+
+    const typeLabel = type === "online" ? "Online Video Consultation" : type === "offline" ? "In-Person (Offline) Consultation" : undefined;
+    const displayReason = reason?.trim() || "Hospital Holiday / Doctor Leave";
+    const subject = hasAppointment
+      ? `Notice: Consultation Cancelled for ${fmtDate(date)} — Susruta Hospital`
+      : `Notice: Hospital Closed on ${fmtDate(date)} — Susruta Hospital`;
+
+    const bodyHtml = `
+      <tr><td style="padding:36px 36px 24px;">
+        <p style="color:#444;font-size:15px;margin:0 0 12px;font-family:Arial,sans-serif;">Namaste, <strong>${patientName}</strong></p>
+        <p style="color:#555;font-size:15px;line-height:1.6;margin:0 0 20px;font-family:Arial,sans-serif;">
+          Please be informed that <strong>Susruta Hospital will be closed and no patient consultations will be held on ${fmtDate(date)}</strong>.
+        </p>
+
+        <div style="background:#fff1f2;border:1px solid #fecdd3;border-radius:12px;padding:20px 24px;margin:0 0 24px;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+            <tr><td style="padding:4px 0 8px;">
+              <p style="color:#9f1239;font-size:12px;font-family:Arial,sans-serif;margin:0;text-transform:uppercase;letter-spacing:0.5px;font-weight:bold;">Status</p>
+              <p style="color:#be123c;font-size:15px;font-weight:bold;font-family:Arial,sans-serif;margin:2px 0 0;">${hasAppointment ? "Appointment Cancelled — Date Blocked" : "Hospital Closed — No Consultations"}</p>
+            </td></tr>
+            <tr><td style="padding:8px 0 4px;border-top:1px dashed #fecdd3;">
+              <p style="color:#666;font-size:12px;font-family:Arial,sans-serif;margin:0;text-transform:uppercase;letter-spacing:0.5px;">Date</p>
+              <p style="color:#1a3d2b;font-size:14px;font-weight:bold;font-family:Arial,sans-serif;margin:2px 0 0;">${fmtDate(date)}</p>
+            </td></tr>
+            <tr><td style="padding:8px 0 4px;border-top:1px dashed #fecdd3;">
+              <p style="color:#666;font-size:12px;font-family:Arial,sans-serif;margin:0;text-transform:uppercase;letter-spacing:0.5px;">Reason</p>
+              <p style="color:#1a3d2b;font-size:14px;font-weight:bold;font-family:Arial,sans-serif;margin:2px 0 0;">${displayReason}</p>
+            </td></tr>
+            ${hasAppointment && typeLabel ? `<tr><td style="padding:8px 0 4px;border-top:1px dashed #fecdd3;">
+              <p style="color:#666;font-size:12px;font-family:Arial,sans-serif;margin:0;text-transform:uppercase;letter-spacing:0.5px;">Your Booked Appointment</p>
+              <p style="color:#1a3d2b;font-size:14px;font-weight:bold;font-family:Arial,sans-serif;margin:2px 0 0;">
+                ${typeLabel}${timeSlot ? ` &middot; ${timeSlot}` : ""}${tokenNumber ? ` &middot; Token #${String(tokenNumber).padStart(3, "0")}` : ""}
+              </p>
+            </td></tr>` : ""}
+          </table>
+        </div>
+
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:16px 20px;margin:0 0 24px;">
+          <p style="color:#334155;font-size:13.5px;font-weight:bold;font-family:Arial,sans-serif;margin:0 0 6px;">Important Information:</p>
+          ${hasAppointment ? `
+            <p style="color:#e11d48;font-size:13px;line-height:1.6;margin:0 0 8px;font-family:Arial,sans-serif;font-weight:600;">
+              &bull; Your scheduled appointment for this date cannot take place due to clinic closure.
+            </p>
+            <p style="color:#64748b;font-size:13px;line-height:1.6;margin:0;font-family:Arial,sans-serif;">
+              &bull; Please visit our website or patient portal to reschedule or choose another available date for your consultation with <strong>Dr. P. Murali Krishna</strong>.
+            </p>
+          ` : `
+            <p style="color:#64748b;font-size:13px;line-height:1.6;margin:0 0 8px;font-family:Arial,sans-serif;">
+              &bull; Outpatient consultations and appointments will not be available on this date.
+            </p>
+            <p style="color:#64748b;font-size:13px;line-height:1.6;margin:0;font-family:Arial,sans-serif;">
+              &bull; If you need to consult <strong>Dr. P. Murali Krishna</strong>, please book an appointment on any other available working day via our website.
+            </p>
+          `}
+        </div>
+
+        <p style="color:#555;font-size:14px;line-height:1.6;margin:0 0 20px;font-family:Arial,sans-serif;">
+          We sincerely apologize for any inconvenience caused. For immediate assistance or emergency queries, please call our reception at <strong>+91 9492068180</strong>.
+        </p>
+
+        <p style="color:#999;font-size:12px;font-family:Arial,sans-serif;margin:0;">
+          Susruta Hospital &middot; 119, Ramulavari North Mada Street, Tirupati &middot; +91 9492068180
+        </p>
+      </td></tr>`;
+
+    const html = emailWrapper(bodyHtml);
+    const text = [
+      `Namaste, ${patientName}`,
+      "",
+      `Please be informed that Susruta Hospital will be closed and no patient consultations will be held on ${fmtDate(date)}.`,
+      "",
+      `Status: ${hasAppointment ? "Appointment Cancelled — Date Blocked" : "Hospital Closed — No Consultations"}`,
+      `Date: ${fmtDate(date)}`,
+      `Reason: ${displayReason}`,
+      hasAppointment && typeLabel ? `Your Booked Appointment: ${typeLabel}${timeSlot ? ` - ${timeSlot}` : ""}${tokenNumber ? ` (Token #${tokenNumber})` : ""}` : "",
+      "",
+      "Important Information:",
+      hasAppointment
+        ? "- Your scheduled appointment for this date cannot take place due to clinic closure.\n- Please visit our website or patient portal to reschedule or choose another available date."
+        : "- Outpatient consultations will not be available on this date.\n- Please visit our website to book an appointment on any other available working day.",
+      "",
+      "We sincerely apologize for any inconvenience. For any queries, please call +91 9492068180.",
+      "",
+      "─────────────────────────────────────────",
+      "Susruta Hospital · Tirupati · +91 9492068180",
+    ].filter(Boolean).join("\n");
+
+    await buildTransport(cfg).sendMail({
+      from: senderStr(cfg.fromName, cfg.fromEmail),
+      to,
+      subject,
+      html,
+      text,
+      attachments: logoAttachments(),
+    });
+    return true;
+  } catch (err: any) {
+    console.error(`[email] Failed to send blocked date notification to ${to}:`, err?.message || err);
+    return false;
+  }
+}

@@ -100,6 +100,8 @@ export interface CustomDayTiming {
   eveningStart: string;
   eveningEnd: string;
   slotIntervalMinutes: number;
+  morningMaxTokens?: number;
+  eveningMaxTokens?: number;
   note?: string | null;
   createdAt: string;
 }
@@ -113,6 +115,8 @@ export interface SetCustomTimingRequest {
   eveningStart?: string;
   eveningEnd?: string;
   slotIntervalMinutes?: number;
+  morningMaxTokens?: number;
+  eveningMaxTokens?: number;
   note?: string | null;
 }
 

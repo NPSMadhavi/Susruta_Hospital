@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { AdminLayout } from "@/components/admin/AdminLayout";
 import { AdminToastContainer } from "@/components/admin/AdminToast";
 import { useAdminNotifications } from "@/hooks/useAdminNotifications";
@@ -7,7 +7,7 @@ import {
   CheckCircle2, XCircle, Clock, Banknote, Smartphone,
   Calendar, RefreshCw, Bell, BellOff, UserCheck, ChevronDown, ChevronUp, X,
   Video, Loader2, Camera, Upload, ImageIcon, Play, Square,
-  AlertCircle, FileText, MapPin, User, Mic, Eye, RotateCcw, Trash2, Users, Printer
+  AlertCircle, FileText, MapPin, User, Mic, Eye, RotateCcw, Trash2, Users, Printer, Ticket, Sun, Moon
 } from "lucide-react";
 import QRCode from "qrcode";
 import logoImg from "@assets/logo_1773840200056.png";
@@ -107,6 +107,7 @@ type Appt = {
   arrivedAt?: string; paymentStatus: string; paymentMode?: string;
   rescheduleDates?: string; rescheduleChosen?: string; followUpDate?: string;
   followUpConfirmed: boolean; createdAt: string;
+  schedulingType?: string; sessionName?: string; tokenNumber?: number; tokenStatus?: string;
 };
 type DocFile = { name: string; objectPath: string; contentType: string; size: number };
 type Prescription = { photoObjectPath: string | null; notes: string | null; updatedAt: string };
@@ -120,7 +121,66 @@ type OnlineAppt = {
   permissions: ParticipantPerm[];
   rescheduleDates?: string | null;
   rescheduleChosen?: string | null;
+  schedulingType?: string | null;
+  sessionName?: string | null;
+  tokenNumber?: number | null;
+  token?: string | null;
+  tokenStatus?: string | null;
 };
+
+// ── Scheduling Mode Classification Helpers ───────────────────────
+function getOfflineToken(appt: Appt): string | null {
+  let rawToken = (appt as any).tokenNumber ?? (appt as any).token;
+  if (appt.notes) {
+    try {
+      const parsed = JSON.parse(appt.notes);
+      if (parsed.token) rawToken = parsed.token;
+      else if (parsed.tokenNumber) rawToken = parsed.tokenNumber;
+    } catch {}
+  }
+  if (rawToken === null || rawToken === undefined || rawToken === "") return null;
+  return formatToken(rawToken);
+}
+
+function getSessionForAppointment(appt: Appt): "morning" | "evening" | null {
+  const sess = (appt.sessionName || (appt as any).session)?.toLowerCase();
+  if (sess === "morning" || sess === "evening") return sess;
+  if (appt.notes) {
+    try {
+      const parsed = JSON.parse(appt.notes);
+      if (parsed.sessionName === "morning" || parsed.sessionName === "evening") return parsed.sessionName;
+    } catch {}
+  }
+  if (appt.timeSlot) {
+    const ts = appt.timeSlot.toLowerCase();
+    if (ts.includes("10 am") || ts.includes("morning") || ts.includes("1:30 pm") || ts.includes("1 pm") || ts.includes("10:00") || ts.includes("11:") || ts.includes("12:") || ts.includes("13:")) return "morning";
+    if (ts.includes("6 pm") || ts.includes("evening") || ts.includes("4 pm") || ts.includes("10 pm") || ts.includes("18:") || ts.includes("19:") || ts.includes("20:") || ts.includes("21:")) return "evening";
+  }
+  return null;
+}
+
+export function isOfflineTokenAppt(appt: Appt): boolean {
+  if (appt.schedulingType === "TOKEN_BASED") return true;
+  if (appt.schedulingType === "TIME_BASED") return false;
+  if (typeof appt.tokenNumber === "number" && appt.tokenNumber > 0) return true;
+  return false;
+}
+
+export function isOfflineTimeAppt(appt: Appt): boolean {
+  return !isOfflineTokenAppt(appt);
+}
+
+export function isOnlineTokenAppt(appt: OnlineAppt): boolean {
+  if (appt.schedulingType === "TOKEN_BASED") return true;
+  if (appt.schedulingType === "TIME_BASED") return false;
+  if (typeof appt.tokenNumber === "number" && appt.tokenNumber > 0) return true;
+  if (appt.token && appt.token.trim() !== "" && appt.token !== "—") return true;
+  return false;
+}
+
+export function isOnlineTimeAppt(appt: OnlineAppt): boolean {
+  return !isOnlineTokenAppt(appt);
+}
 
 // ── Helpers ──────────────────────────────────────────────────────
 const IST = "Asia/Kolkata";
@@ -189,8 +249,13 @@ function OfflineReceiptModal({ appt, onClose }: { appt: Appt; onClose: () => voi
     }
   }
 
-  const rawToken = (appt as any).token || notesObj.token || String(appt.id).padStart(3, "0");
-  const token = formatToken(rawToken);
+  const rawToken =
+    (appt as any).tokenNumber ??
+    (appt as any).token ??
+    notesObj.tokenNumber ??
+    notesObj.token ??
+    (appt.tokenNumber != null ? appt.tokenNumber : null);
+  const token = rawToken ? formatToken(rawToken) : "001";
   const patientCode = (appt as any).patientCode || notesObj.patientCode || "—";
   const amount = (appt as any).amount || notesObj.amount || 200;
   const paymentThrough = ((appt as any).paymentThrough || notesObj.paymentThrough || appt.paymentMode || "UPI").toUpperCase();
@@ -1400,8 +1465,10 @@ function OnlineAppointmentsTable({
   totalItems,
   pageSize = 10,
   onPageChange,
+  showTokenColumn = true,
 }: {
   appts: OnlineAppt[];
+  showTokenColumn?: boolean;
   onJoinToggle: (id: number, enable: boolean) => void;
   onRenotify: (id: number) => void;
   onPrescriptionClick: (appt: OnlineAppt) => void;
@@ -1432,6 +1499,7 @@ function OnlineAppointmentsTable({
           <thead className="bg-muted/50 text-muted-foreground text-xs font-semibold tracking-wider border-b border-border">
             <tr>
               <th className="py-3.5 px-4">Patient ID</th>
+              {showTokenColumn && <th className="py-3.5 px-4">Token</th>}
               <th className="py-3.5 px-4">Name</th>
               <th className="py-3.5 px-4">Date & Time</th>
               {/* <th className="py-3.5 px-4">Type</th> */}
@@ -1443,6 +1511,8 @@ function OnlineAppointmentsTable({
           <tbody className="divide-y divide-border text-xs">
             {appts.map((appt) => {
               const code = appt.patient.patientCode || `A00${appt.patient.id}`;
+              const rawToken = appt.schedulingType === "TIME_BASED" ? null : (appt.tokenNumber || (appt as any).token);
+              const token = rawToken ? formatToken(rawToken) : null;
               const slotTime = appt.slot ? `${fmtTime(appt.slot.startTime)} – ${fmtTime(appt.slot.endTime)}` : "";
               const dateStr = appt.slot?.date ? `${fmtFull(appt.slot.date)} ${slotTime}` : "";
               const hasRx = !!appt.prescription?.photoObjectPath;
@@ -1459,7 +1529,20 @@ function OnlineAppointmentsTable({
                       </span>
                     </td>
 
-                    {/* 2. Name */}
+                    {/* 2. Token */}
+                    {showTokenColumn && (
+                      <td className="py-3.5 px-4 font-mono font-bold whitespace-nowrap">
+                        {token ? (
+                          <span className="inline-block bg-orange-50 text-[#D95B2F] border border-orange-200 px-2.5 py-1 rounded-lg text-xs">
+                            {token}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground text-xs italic font-normal">—</span>
+                        )}
+                      </td>
+                    )}
+
+                    {/* 3. Name */}
                     <td className="py-3.5 px-4 font-semibold text-foreground">
                       <div className="text-sm font-bold text-foreground">{appt.patient.name}</div>
                     </td>
@@ -1621,7 +1704,7 @@ function OnlineAppointmentsTable({
                   </tr>
                   {isExpanded && (
                     <tr className="bg-muted/20">
-                      <td colSpan={7} className="px-6 py-4 border-b border-border space-y-2 text-xs">
+                      <td colSpan={showTokenColumn ? 7 : 6} className="px-6 py-4 border-b border-border space-y-2 text-xs">
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                           
                           {appt.patient.email && (
@@ -1682,8 +1765,10 @@ function OfflineAppointmentsTable({
   totalItems,
   pageSize = 10,
   onPageChange,
+  showTokenColumn = true,
 }: {
   appts: Appt[];
+  showTokenColumn?: boolean;
   onApprove: (id: number) => void;
   onReschedule: (appt: Appt) => void;
   onCancel: (appt: Appt) => void;
@@ -1706,7 +1791,7 @@ function OfflineAppointmentsTable({
           <thead className="bg-muted/50 text-muted-foreground text-xs font-semibold tracking-wider border-b border-border">
             <tr>
               <th className="py-3.5 px-4">Patient ID</th>
-              <th className="py-3.5 px-4">Token</th>
+              {showTokenColumn && <th className="py-3.5 px-4">Token</th>}
               <th className="py-3.5 px-4">Name</th>
               <th className="py-3.5 px-4">Date & Time</th>
               {/* <th className="py-3.5 px-4">Type</th> */}
@@ -1718,14 +1803,8 @@ function OfflineAppointmentsTable({
           <tbody className="divide-y divide-border text-xs">
             {appts.map((appt) => {
               const patientId = (appt as any).patientCode || "—";
-              let rawToken = (appt as any).token;
-              if (!rawToken && appt.notes) {
-                try {
-                  const parsed = JSON.parse(appt.notes);
-                  if (parsed.token) rawToken = parsed.token;
-                } catch {}
-              }
-              const token = rawToken ? formatToken(rawToken) : null;
+              const token = getOfflineToken(appt);
+              const isTokenBased = Boolean(token) || (appt as any).schedulingType === "TOKEN_BASED" || (appt as any).tokenNumber != null;
               const isExpanded = expanded === appt.id;
               const reschedDates: string[] = appt.rescheduleDates ? JSON.parse(appt.rescheduleDates) : [];
               const isPassed = isAppointmentDatePassed(appt.date);
@@ -1741,15 +1820,17 @@ function OfflineAppointmentsTable({
                     </td>
 
                     {/* 2. Token */}
-                    <td className="py-3.5 px-4 font-mono font-bold whitespace-nowrap">
-                      {token ? (
-                        <span className="inline-block bg-orange-50 text-[#D95B2F] border border-orange-200 px-2.5 py-1 rounded-lg text-xs">
-                          {token}
-                        </span>
-                      ) : (
-                        <span className="text-muted-foreground text-xs italic font-normal">—</span>
-                      )}
-                    </td>
+                    {showTokenColumn && (
+                      <td className="py-3.5 px-4 font-mono font-bold whitespace-nowrap">
+                        {token ? (
+                          <span className="inline-block bg-orange-50 text-[#D95B2F] border border-orange-200 px-2.5 py-1 rounded-lg text-xs">
+                            {token}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground text-xs italic font-normal">—</span>
+                        )}
+                      </td>
+                    )}
 
                     {/* 2. Name */}
                     <td className="py-3.5 px-4 font-semibold text-foreground">
@@ -1779,10 +1860,10 @@ function OfflineAppointmentsTable({
                       <span
                         className={cn(
                           "text-[10px] font-bold tracking-wide px-2.5 py-0.5 rounded-full border capitalize",
-                          STATUS_COLORS[appt.status] || (appt.status === "reschedule_proposed" ? "bg-orange-100 text-orange-800 border-orange-300" : "bg-gray-100 text-gray-600 border-gray-200")
+                          STATUS_COLORS[appt.status === "pending" ? "confirmed" : appt.status] || (appt.status === "reschedule_proposed" ? "bg-orange-100 text-orange-800 border-orange-300" : "bg-gray-100 text-gray-600 border-gray-200")
                         )}
                       >
-                        {STATUS_LABELS[appt.status] || (appt.status === "reschedule_proposed" ? "Rescheduled" : appt.status)}
+                        {STATUS_LABELS[appt.status === "pending" ? "confirmed" : appt.status] || (appt.status === "reschedule_proposed" ? "Rescheduled" : appt.status)}
                       </span>
                     </td>
 
@@ -1822,35 +1903,19 @@ function OfflineAppointmentsTable({
                             </>
                           ) : (
                             <>
-                              {appt.status === "pending" && (
-                                <>
-                                  <button
-                                    onClick={() => onApprove(appt.id)}
-                                    className="flex items-center gap-1.5 bg-green-600 hover:bg-green-700 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer"
-                                  >
-                                    <CheckCircle2 size={12} /> Approve
-                                  </button>
-                                  <button
-                                    onClick={() => onReschedule(appt)}
-                                    className="flex items-center gap-1.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer"
-                                  >
-                                    <RefreshCw size={12} /> Reschedule
-                                  </button>
-                                  <button
-                                    onClick={() => onCancel(appt)}
-                                    className="flex items-center gap-1.5 bg-red-500 hover:bg-red-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer"
-                                  >
-                                    <XCircle size={12} /> Cancel
-                                  </button>
-                                </>
-                              )}
-                              {appt.status === "confirmed" && (
+                              {(appt.status === "confirmed" || appt.status === "pending") && (
                                 <>
                                   <button
                                     onClick={() => onArrive(appt.id)}
                                     className="flex items-center gap-1.5 bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer"
                                   >
                                     <UserCheck size={12} /> Arrived
+                                  </button>
+                                  <button
+                                    onClick={() => onReschedule(appt)}
+                                    className="flex items-center gap-1.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer"
+                                  >
+                                    <RefreshCw size={12} /> Reschedule
                                   </button>
                                   <button
                                     onClick={() => onCancel(appt)}
@@ -1900,7 +1965,7 @@ function OfflineAppointmentsTable({
                   </tr>
                   {isExpanded && (
                     <tr className="bg-muted/20">
-                      <td colSpan={8} className="px-6 py-4 border-b border-border space-y-2 text-xs">
+                      <td colSpan={showTokenColumn ? 8 : 7} className="px-6 py-4 border-b border-border space-y-2 text-xs">
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                           
                           {appt.patientEmail && (
@@ -1986,6 +2051,9 @@ function matchesStatusFilter(itemStatus: string, activeFilter: string): boolean 
   if (activeFilter === "rescheduled") {
     return itemStatus === "rescheduled" || itemStatus === "reschedule_proposed" || itemStatus === "reschedule_accepted";
   }
+  if (activeFilter === "confirmed") {
+    return itemStatus === "confirmed" || itemStatus === "pending";
+  }
   return itemStatus === activeFilter;
 }
 
@@ -2009,7 +2077,18 @@ export default function AdminAppointments() {
     return "all";
   };
 
-  const updateUrlParams = (tabVal: "inperson" | "online", filterVal: string) => {
+  const getInitialType = (): "all" | "time" | "token" => {
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      const ty = sp.get("type");
+      if (ty === "time" || ty === "token" || ty === "all") return ty;
+    }
+    return "all";
+  };
+
+  const [consultationType, setConsultationType] = useState<"all" | "time" | "token">(getInitialType);
+
+  const updateUrlParams = (tabVal: "inperson" | "online", filterVal: string, typeVal?: "all" | "time" | "token") => {
     if (typeof window !== "undefined") {
       const url = new URL(window.location.href);
       if (tabVal === "online") {
@@ -2022,6 +2101,12 @@ export default function AdminAppointments() {
       } else {
         url.searchParams.delete("filter");
       }
+      const curType = typeVal !== undefined ? typeVal : consultationType;
+      if (curType && curType !== "all") {
+        url.searchParams.set("type", curType);
+      } else {
+        url.searchParams.delete("type");
+      }
       window.history.replaceState({}, "", url.toString());
     }
   };
@@ -2029,6 +2114,10 @@ export default function AdminAppointments() {
   // In-person state
   const [appts, setAppts] = useState<Appt[]>([]);
   const [filter, setFilter] = useState<string>(getInitialFilter);
+  const [offlineSessionFilter, setOfflineSessionFilter] = useState<"all" | "morning" | "evening">("all");
+  const [offlineDateFilter, setOfflineDateFilter] = useState<string>("");
+  const [onlineDateFilter, setOnlineDateFilter] = useState<string>("");
+  const todayStr = useMemo(() => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }), []);
   const [loading, setLoading] = useState(true);
   const [payModal, setPayModal] = useState<Appt | null>(null);
   const [receiptModalAppt, setReceiptModalAppt] = useState<Appt | null>(null);
@@ -2049,14 +2138,21 @@ export default function AdminAppointments() {
 
   const handleTabChange = (newTab: "inperson" | "online") => {
     setMainTab(newTab);
-    updateUrlParams(newTab, filter);
+    updateUrlParams(newTab, filter, consultationType);
   };
 
   const handleFilterChange = (newFilter: string) => {
     setFilter(newFilter);
     setOfflinePage(1);
     setOnlinePage(1);
-    updateUrlParams(mainTab, newFilter);
+    updateUrlParams(mainTab, newFilter, consultationType);
+  };
+
+  const handleConsultationTypeChange = (newType: "all" | "time" | "token") => {
+    setConsultationType(newType);
+    setOfflinePage(1);
+    setOnlinePage(1);
+    updateUrlParams(mainTab, filter, newType);
   };
   const [onlineAppts, setOnlineAppts] = useState<OnlineAppt[]>([]);
   const [onlineLoading, setOnlineLoading] = useState(false);
@@ -2267,10 +2363,98 @@ export default function AdminAppointments() {
   const onlinePendingCount = onlineAppts.filter(a => ["pending", "confirmed"].includes(a.status) || a.joinEnabled).length;
   const onlineLiveCount = onlineAppts.filter(a => a.joinEnabled).length;
   const todayAppts = appts.filter(a => a.date === today);
-  const shownOffline = filter === "all" ? appts : appts.filter(a => matchesStatusFilter(a.status, filter));
-  const shownOnline = filter === "all" ? onlineAppts : onlineAppts.filter(a => matchesStatusFilter(a.status, filter));
+
+  const offlineTimeCount = useMemo(() => appts.filter(isOfflineTimeAppt).length, [appts]);
+  const offlineTokenCount = useMemo(() => appts.filter(isOfflineTokenAppt).length, [appts]);
+
+  const onlineTimeCount = useMemo(() => onlineAppts.filter(isOnlineTimeAppt).length, [onlineAppts]);
+  const onlineTokenCount = useMemo(() => onlineAppts.filter(isOnlineTokenAppt).length, [onlineAppts]);
+
+  // Offline sorting: if token consultations, sort by token number ascending
+  const sortedOfflineAppts = useMemo(() => {
+    return [...appts].sort((a, b) => {
+      const dateA = a.date || "";
+      const dateB = b.date || "";
+      if (dateA !== dateB) return dateB.localeCompare(dateA);
+
+      const isTokA = isOfflineTokenAppt(a);
+      const isTokB = isOfflineTokenAppt(b);
+      if (isTokA && isTokB) {
+        const rawA = getOfflineToken(a);
+        const rawB = getOfflineToken(b);
+        const numA = rawA ? parseInt(rawA.replace(/\D/g, ""), 10) : 999999;
+        const numB = rawB ? parseInt(rawB.replace(/\D/g, ""), 10) : 999999;
+        if (numA !== numB) return numA - numB;
+      }
+      return b.id - a.id;
+    });
+  }, [appts]);
+
+  const typeFilteredOffline = useMemo(() => {
+    if (consultationType === "time") return sortedOfflineAppts.filter(isOfflineTimeAppt);
+    if (consultationType === "token") return sortedOfflineAppts.filter(isOfflineTokenAppt);
+    return sortedOfflineAppts;
+  }, [sortedOfflineAppts, consultationType]);
+
+  const dateFilteredOfflineForSessions = useMemo(() => {
+    return offlineDateFilter ? typeFilteredOffline.filter(a => a.date === offlineDateFilter) : typeFilteredOffline;
+  }, [typeFilteredOffline, offlineDateFilter]);
+
+  const shownOffline = useMemo(() => {
+    let list = typeFilteredOffline;
+    if (offlineDateFilter) {
+      list = list.filter(a => a.date === offlineDateFilter);
+    }
+    if (offlineSessionFilter !== "all") {
+      list = list.filter(a => getSessionForAppointment(a) === offlineSessionFilter);
+    }
+    return filter === "all" ? list : list.filter(a => matchesStatusFilter(a.status, filter));
+  }, [typeFilteredOffline, filter, offlineSessionFilter, offlineDateFilter]);
+
+  const sortedOnlineAppts = useMemo(() => {
+    return [...onlineAppts].sort((a, b) => {
+      const dateA = a.slot?.date || "";
+      const dateB = b.slot?.date || "";
+      if (dateA !== dateB) return dateB.localeCompare(dateA);
+
+      const timeA = a.slot?.startTime || "";
+      const timeB = b.slot?.startTime || "";
+      if (timeA !== timeB) return timeA.localeCompare(timeB);
+
+      const numA = typeof a.tokenNumber === "number" ? a.tokenNumber : (a.token ? parseInt(String(a.token).replace(/\D/g, ""), 10) : null);
+      const numB = typeof b.tokenNumber === "number" ? b.tokenNumber : (b.token ? parseInt(String(b.token).replace(/\D/g, ""), 10) : null);
+
+      if (numA !== null && numB !== null) {
+        return numA - numB;
+      }
+      if (numA !== null) return -1;
+      if (numB !== null) return 1;
+
+      return a.id - b.id;
+    });
+  }, [onlineAppts]);
+
+  const typeFilteredOnline = useMemo(() => {
+    if (consultationType === "time") return sortedOnlineAppts.filter(isOnlineTimeAppt);
+    if (consultationType === "token") return sortedOnlineAppts.filter(isOnlineTokenAppt);
+    return sortedOnlineAppts;
+  }, [sortedOnlineAppts, consultationType]);
+
+  const shownOnline = useMemo(() => {
+    let list = typeFilteredOnline;
+    if (onlineDateFilter) {
+      list = list.filter(a => a.slot?.date === onlineDateFilter);
+    }
+    return filter === "all" ? list : list.filter(a => matchesStatusFilter(a.status, filter));
+  }, [typeFilteredOnline, filter, onlineDateFilter]);
+
   const paginatedOffline = shownOffline.slice((offlinePage - 1) * PAGE_SIZE, offlinePage * PAGE_SIZE);
   const paginatedOnline = shownOnline.slice((onlinePage - 1) * PAGE_SIZE, onlinePage * PAGE_SIZE);
+
+  useEffect(() => {
+    setOfflinePage(1);
+    setOnlinePage(1);
+  }, [consultationType]);
 
   useEffect(() => {
     setOfflinePage(1);
@@ -2435,6 +2619,141 @@ export default function AdminAppointments() {
             </div>
           )}
 
+          {/* Scheduling Type Sub-Tabs (Time-Based vs Token-Based) & Online Date Filter */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2 p-1.5 bg-muted/40 rounded-2xl border border-border w-fit">
+              <button
+                type="button"
+                onClick={() => handleConsultationTypeChange("all")}
+                className={cn(
+                  "px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer",
+                  consultationType === "all"
+                    ? "bg-white text-foreground shadow-sm border border-border"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <span>All Consultations</span>
+                <span className={cn(
+                  "text-[10px] px-1.5 py-0.5 rounded-full font-bold",
+                  consultationType === "all" ? "bg-muted text-foreground" : "bg-muted/70 text-muted-foreground"
+                )}>
+                  {onlineAppts.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleConsultationTypeChange("time")}
+                className={cn(
+                  "px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer",
+                  consultationType === "time"
+                    ? "bg-white text-emerald-800 shadow-sm border border-emerald-200"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <Clock size={13} className={consultationType === "time" ? "text-emerald-700" : "text-muted-foreground"} />
+                <span>Time-Based Consultation</span>
+                <span className={cn(
+                  "text-[10px] px-1.5 py-0.5 rounded-full font-bold",
+                  consultationType === "time" ? "bg-emerald-100 text-emerald-800" : "bg-muted/70 text-muted-foreground"
+                )}>
+                  {onlineTimeCount}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleConsultationTypeChange("token")}
+                className={cn(
+                  "px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer",
+                  consultationType === "token"
+                    ? "bg-white text-[#D95B2F] shadow-sm border border-orange-200"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <Ticket size={13} className={consultationType === "token" ? "text-[#D95B2F]" : "text-muted-foreground"} />
+                <span>Token-Based Consultation</span>
+                <span className={cn(
+                  "text-[10px] px-1.5 py-0.5 rounded-full font-bold",
+                  consultationType === "token" ? "bg-orange-100 text-[#D95B2F]" : "bg-muted/70 text-muted-foreground"
+                )}>
+                  {onlineTokenCount}
+                </span>
+              </button>
+            </div>
+
+            {/* Online Date Filter */}
+            <div className="flex items-center gap-1.5 p-1.5 bg-muted/40 rounded-2xl border border-border w-fit">
+              <button
+                type="button"
+                onClick={() => { setOnlineDateFilter(""); setOnlinePage(1); }}
+                className={cn(
+                  "px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer",
+                  !onlineDateFilter
+                    ? "bg-white text-foreground shadow-sm border border-border"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <Calendar size={13} className={!onlineDateFilter ? "text-[#D95B2F]" : "text-muted-foreground"} />
+                <span>All Dates</span>
+                <span className={cn(
+                  "text-[10px] px-1.5 py-0.5 rounded-full font-bold",
+                  !onlineDateFilter ? "bg-muted text-foreground" : "bg-muted/70 text-muted-foreground"
+                )}>
+                  {typeFilteredOnline.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => { setOnlineDateFilter(todayStr); setOnlinePage(1); }}
+                className={cn(
+                  "px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer",
+                  onlineDateFilter === todayStr
+                    ? "bg-white text-emerald-800 shadow-sm border border-emerald-300"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <span>Today</span>
+                <span className={cn(
+                  "text-[10px] px-1.5 py-0.5 rounded-full font-bold",
+                  onlineDateFilter === todayStr ? "bg-emerald-100 text-emerald-800" : "bg-muted/70 text-muted-foreground"
+                )}>
+                  {typeFilteredOnline.filter(a => a.slot?.date === todayStr).length}
+                </span>
+              </button>
+
+              <div className={cn(
+                "flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-bold transition-all border",
+                onlineDateFilter && onlineDateFilter !== todayStr
+                  ? "bg-white text-[#D95B2F] shadow-sm border-orange-300"
+                  : "bg-transparent border-transparent text-muted-foreground hover:text-foreground"
+              )}>
+                <label htmlFor="online-date-filter" className="cursor-pointer flex items-center gap-1 text-xs">
+                  <Calendar size={12} />
+                  <span>Select Date:</span>
+                </label>
+                <input
+                  id="online-date-filter"
+                  type="date"
+                  value={onlineDateFilter}
+                  onChange={(e) => { setOnlineDateFilter(e.target.value); setOnlinePage(1); }}
+                  className="bg-transparent text-xs font-bold text-foreground focus:outline-none cursor-pointer"
+                />
+                {onlineDateFilter && (
+                  <button
+                    type="button"
+                    onClick={() => { setOnlineDateFilter(""); setOnlinePage(1); }}
+                    className="text-muted-foreground hover:text-foreground p-0.5 rounded-full hover:bg-muted cursor-pointer"
+                    title="Clear date filter"
+                  >
+                    <X size={12} />
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
           {/* Online Filter tabs */}
           <div className="flex flex-wrap gap-2">
             {["all", "pending", "confirmed", "rescheduled", "completed", "cancelled"].map(s => (
@@ -2460,6 +2779,7 @@ export default function AdminAppointments() {
           ) : (
             <OnlineAppointmentsTable
               appts={paginatedOnline}
+              showTokenColumn={consultationType !== "time"}
               onJoinToggle={toggleJoin}
               onRenotify={renotify}
               onPrescriptionClick={appt => setUploadModalAppt(appt)}
@@ -2504,6 +2824,205 @@ export default function AdminAppointments() {
       {mainTab === "inperson" && (
         <div className="space-y-5">
 
+          {/* Scheduling Type Sub-Tabs (Time-Based vs Token-Based) & Morning / Evening Session Toggle */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2 p-1.5 bg-muted/40 rounded-2xl border border-border w-fit">
+              <button
+                type="button"
+                onClick={() => handleConsultationTypeChange("all")}
+                className={cn(
+                  "px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer",
+                  consultationType === "all"
+                    ? "bg-white text-foreground shadow-sm border border-border"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <span>All Consultations</span>
+                <span className={cn(
+                  "text-[10px] px-1.5 py-0.5 rounded-full font-bold",
+                  consultationType === "all" ? "bg-muted text-foreground" : "bg-muted/70 text-muted-foreground"
+                )}>
+                  {appts.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleConsultationTypeChange("time")}
+                className={cn(
+                  "px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer",
+                  consultationType === "time"
+                    ? "bg-white text-emerald-800 shadow-sm border border-emerald-200"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <Clock size={13} className={consultationType === "time" ? "text-emerald-700" : "text-muted-foreground"} />
+                <span>Time-Based Consultation</span>
+                <span className={cn(
+                  "text-[10px] px-1.5 py-0.5 rounded-full font-bold",
+                  consultationType === "time" ? "bg-emerald-100 text-emerald-800" : "bg-muted/70 text-muted-foreground"
+                )}>
+                  {offlineTimeCount}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleConsultationTypeChange("token")}
+                className={cn(
+                  "px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer",
+                  consultationType === "token"
+                    ? "bg-white text-[#D95B2F] shadow-sm border border-orange-200"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <Ticket size={13} className={consultationType === "token" ? "text-[#D95B2F]" : "text-muted-foreground"} />
+                <span>Token-Based Consultation</span>
+                <span className={cn(
+                  "text-[10px] px-1.5 py-0.5 rounded-full font-bold",
+                  consultationType === "token" ? "bg-orange-100 text-[#D95B2F]" : "bg-muted/70 text-muted-foreground"
+                )}>
+                  {offlineTokenCount}
+                </span>
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              {/* Offline Date Filter */}
+              <div className="flex items-center gap-1.5 p-1.5 bg-muted/40 rounded-2xl border border-border w-fit">
+                <button
+                  type="button"
+                  onClick={() => { setOfflineDateFilter(""); setOfflinePage(1); }}
+                  className={cn(
+                    "px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer",
+                    !offlineDateFilter
+                      ? "bg-white text-foreground shadow-sm border border-border"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <Calendar size={13} className={!offlineDateFilter ? "text-[#D95B2F]" : "text-muted-foreground"} />
+                  <span>All Dates</span>
+                  <span className={cn(
+                    "text-[10px] px-1.5 py-0.5 rounded-full font-bold",
+                    !offlineDateFilter ? "bg-muted text-foreground" : "bg-muted/70 text-muted-foreground"
+                  )}>
+                    {typeFilteredOffline.length}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => { setOfflineDateFilter(todayStr); setOfflinePage(1); }}
+                  className={cn(
+                    "px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer",
+                    offlineDateFilter === todayStr
+                      ? "bg-white text-emerald-800 shadow-sm border border-emerald-300"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <span>Today</span>
+                  <span className={cn(
+                    "text-[10px] px-1.5 py-0.5 rounded-full font-bold",
+                    offlineDateFilter === todayStr ? "bg-emerald-100 text-emerald-800" : "bg-muted/70 text-muted-foreground"
+                  )}>
+                    {typeFilteredOffline.filter(a => a.date === todayStr).length}
+                  </span>
+                </button>
+
+                <div className={cn(
+                  "flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-bold transition-all border",
+                  offlineDateFilter && offlineDateFilter !== todayStr
+                    ? "bg-white text-[#D95B2F] shadow-sm border-orange-300"
+                    : "bg-transparent border-transparent text-muted-foreground hover:text-foreground"
+                )}>
+                  <label htmlFor="offline-date-filter" className="cursor-pointer flex items-center gap-1 text-xs">
+                    <Calendar size={12} />
+                    <span>Select Date:</span>
+                  </label>
+                  <input
+                    id="offline-date-filter"
+                    type="date"
+                    value={offlineDateFilter}
+                    onChange={(e) => { setOfflineDateFilter(e.target.value); setOfflinePage(1); }}
+                    className="bg-transparent text-xs font-bold text-foreground focus:outline-none cursor-pointer"
+                  />
+                  {offlineDateFilter && (
+                    <button
+                      type="button"
+                      onClick={() => { setOfflineDateFilter(""); setOfflinePage(1); }}
+                      className="text-muted-foreground hover:text-foreground p-0.5 rounded-full hover:bg-muted cursor-pointer"
+                      title="Clear date filter"
+                    >
+                      <X size={12} />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Offline Morning & Evening Session Filter Toggle */}
+              <div className="flex items-center gap-1.5 p-1.5 bg-muted/40 rounded-2xl border border-border w-fit">
+                <button
+                  type="button"
+                  onClick={() => { setOfflineSessionFilter("all"); setOfflinePage(1); }}
+                  className={cn(
+                    "px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer",
+                    offlineSessionFilter === "all"
+                      ? "bg-white text-foreground shadow-sm border border-border"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <span>All Sessions</span>
+                  <span className={cn(
+                    "text-[10px] px-1.5 py-0.5 rounded-full font-bold",
+                    offlineSessionFilter === "all" ? "bg-muted text-foreground" : "bg-muted/70 text-muted-foreground"
+                  )}>
+                    {dateFilteredOfflineForSessions.length}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => { setOfflineSessionFilter("morning"); setOfflinePage(1); }}
+                  className={cn(
+                    "px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer",
+                    offlineSessionFilter === "morning"
+                      ? "bg-white text-amber-800 shadow-sm border border-amber-300"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <Sun size={13} className={offlineSessionFilter === "morning" ? "text-amber-600" : "text-muted-foreground"} />
+                  <span>Morning Session</span>
+                  <span className={cn(
+                    "text-[10px] px-1.5 py-0.5 rounded-full font-bold",
+                    offlineSessionFilter === "morning" ? "bg-amber-100 text-amber-800" : "bg-muted/70 text-muted-foreground"
+                  )}>
+                    {dateFilteredOfflineForSessions.filter(a => getSessionForAppointment(a) === "morning").length}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => { setOfflineSessionFilter("evening"); setOfflinePage(1); }}
+                  className={cn(
+                    "px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer",
+                    offlineSessionFilter === "evening"
+                      ? "bg-white text-indigo-800 shadow-sm border border-indigo-300"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <Moon size={13} className={offlineSessionFilter === "evening" ? "text-indigo-600" : "text-muted-foreground"} />
+                  <span>Evening Session</span>
+                  <span className={cn(
+                    "text-[10px] px-1.5 py-0.5 rounded-full font-bold",
+                    offlineSessionFilter === "evening" ? "bg-indigo-100 text-indigo-800" : "bg-muted/70 text-muted-foreground"
+                  )}>
+                    {dateFilteredOfflineForSessions.filter(a => getSessionForAppointment(a) === "evening").length}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+
           {/* Filter tabs */}
           <div className="flex flex-wrap gap-2">
             {["all", "pending", "confirmed", "arrived", "completed", "rescheduled", "cancelled"].map(s => (
@@ -2525,11 +3044,25 @@ export default function AdminAppointments() {
               </div>
             ) : shownOffline.length === 0 ? (
               <div className="py-16 text-center text-muted-foreground bg-white rounded-2xl border border-border">
-                No appointments found
+                {offlineDateFilter ? (
+                  <div className="space-y-1">
+                    <p className="font-semibold text-foreground">No appointments found for {fmtFull(offlineDateFilter)}</p>
+                    <button
+                      type="button"
+                      onClick={() => setOfflineDateFilter("")}
+                      className="text-xs text-[#D95B2F] underline hover:opacity-80 cursor-pointer"
+                    >
+                      Clear date filter
+                    </button>
+                  </div>
+                ) : (
+                  "No appointments found"
+                )}
               </div>
             ) : (
               <OfflineAppointmentsTable
                 appts={paginatedOffline}
+                showTokenColumn={consultationType !== "time"}
                 onApprove={approve}
                 onReschedule={setRescheduleModal}
                 onCancel={(appt) => setCancellingAppt({

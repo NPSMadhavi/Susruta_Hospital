@@ -7,9 +7,9 @@
 export function formatToken(token?: string | number | null): string {
   if (token === null || token === undefined || token === "") return "";
   const s = String(token).trim();
-  const m = s.match(/^T?(\d+)$/i);
-  if (m) {
-    return m[1].padStart(3, "0");
+  const digits = s.replace(/\D/g, "");
+  if (digits) {
+    return digits.padStart(3, "0");
   }
-  return s.replace(/^T/i, "");
+  return s;
 }
