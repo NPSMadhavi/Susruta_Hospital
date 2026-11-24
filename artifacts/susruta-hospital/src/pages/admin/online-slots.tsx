@@ -492,7 +492,7 @@ export default function AdminOnlineSlots() {
               }}
               className={`relative rounded-2xl p-5 border-2 transition-all cursor-pointer select-none pointer-events-auto ${
                 isTimeBased
-                  ? "border-[#1a3d2b] bg-white shadow-lg ring-2 ring-[#1a3d2b]/15"
+                  ? "border-[#D95B2F] bg-white shadow-lg"
                   : "border-[#EDEFEB] bg-white hover:border-gray-300 hover:shadow-sm"
               }`}
             >
@@ -501,7 +501,7 @@ export default function AdminOnlineSlots() {
                   <div
                     className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${
                       isTimeBased
-                        ? "bg-[#1a3d2b] text-white shadow-sm"
+                        ? "bg-[#D95B2F] text-white shadow-sm"
                         : "bg-gray-100 text-gray-500"
                     }`}
                   >
@@ -510,9 +510,7 @@ export default function AdminOnlineSlots() {
                   <div>
                     <div className="flex items-center gap-2">
                       <h3 className="font-bold text-base text-[#1E293B]">Time-Based Consultation</h3>
-                      <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
-                        Existing
-                      </span>
+                      
                     </div>
                     <p className="text-xs text-[#64748B] mt-1 leading-relaxed">
                       Manage appointments using fixed time slots and consultation durations.
@@ -521,7 +519,7 @@ export default function AdminOnlineSlots() {
                 </div>
 
                 {isTimeBased && (
-                  <div className="w-6 h-6 rounded-full bg-[#1a3d2b] text-white flex items-center justify-center shrink-0 shadow-xs">
+                  <div className="w-6 h-6 rounded-full bg-[#D95B2F] text-white flex items-center justify-center shrink-0 shadow-xs">
                     <Check size={14} strokeWidth={3} />
                   </div>
                 )}
@@ -529,14 +527,6 @@ export default function AdminOnlineSlots() {
 
               <div className="mt-4 pt-3 border-t border-[#F1F5F9] flex items-center justify-between text-xs">
                 <span className="font-medium text-[#64748B]">Fixed Slot Intervals (15 / 30 mins)</span>
-                {isTimeBased ? (
-                  <span className="inline-flex items-center gap-1.5 font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-100">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                    Active Mode
-                  </span>
-                ) : (
-                  <span className="text-gray-400 font-semibold hover:text-gray-600">Click to Select</span>
-                )}
               </div>
             </div>
 
@@ -553,7 +543,7 @@ export default function AdminOnlineSlots() {
               }}
               className={`relative rounded-2xl p-5 border-2 transition-all cursor-pointer select-none pointer-events-auto ${
                 isTokenBased
-                  ? "border-[#D95B2F] bg-white shadow-lg ring-2 ring-[#D95B2F]/15"
+                  ? "border-[#D95B2F] bg-white shadow-lg"
                   : "border-[#EDEFEB] bg-white hover:border-gray-300 hover:shadow-sm"
               }`}
             >
@@ -571,9 +561,7 @@ export default function AdminOnlineSlots() {
                   <div>
                     <div className="flex items-center gap-2">
                       <h3 className="font-bold text-base text-[#1E293B]">Token-Based Consultation</h3>
-                      <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-orange-100 text-orange-700 border border-orange-200">
-                        New
-                      </span>
+                      
                     </div>
                     <p className="text-xs text-[#64748B] mt-1 leading-relaxed">
                       Manage appointments using a maximum number of patient tokens per session.
@@ -590,14 +578,6 @@ export default function AdminOnlineSlots() {
 
               <div className="mt-4 pt-3 border-t border-[#F1F5F9] flex items-center justify-between text-xs">
                 <span className="font-medium text-[#64748B]">Capacity Sessions (No individual time slots)</span>
-                {isTokenBased ? (
-                  <span className="inline-flex items-center gap-1.5 font-bold text-[#D95B2F] bg-orange-50 px-2 py-0.5 rounded-md border border-orange-200">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#D95B2F]" />
-                    Active Mode
-                  </span>
-                ) : (
-                  <span className="text-gray-400 font-semibold hover:text-gray-600">Click to Select</span>
-                )}
               </div>
             </div>
           </div>
@@ -737,7 +717,7 @@ export default function AdminOnlineSlots() {
                   className="flex items-center gap-2 px-5 py-2.5 bg-[#D95B2F] text-white rounded-xl font-bold text-sm hover:bg-[#c44e25] transition-colors disabled:opacity-60 shadow-sm cursor-pointer"
                 >
                   {creating ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />}
-                  {creating ? "Creating…" : `Create Session (${preview.length} slots)`}
+                  {creating ? "Creating…" : `Create Session`}
                 </button>
               </div>
             </form>
@@ -823,15 +803,36 @@ export default function AdminOnlineSlots() {
                 <div>
                   <label className={labelCls}>Maximum Tokens *</label>
                   <input
-                    type="number"
-                    min={1}
-                    max={500}
+                    type="text"
+                    inputMode="numeric"
                     value={tokenForm.maxTokens}
-                    onChange={(e) => setTokenForm(f => ({ ...f, maxTokens: parseInt(e.target.value) || 1 }))}
+                    onChange={(e) => {
+                      const value = e.target.value;
+
+                      if (value === "") {
+                        setTokenForm(f => ({ ...f, maxTokens: "" }));
+                        return;
+                      }
+
+                      if (/^\d+$/.test(value)) {
+                        const num = parseInt(value, 10);
+                        if (num <= 500) {
+                          setTokenForm(f => ({ ...f, maxTokens: num }));
+                        }
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+                        e.preventDefault();
+                      }
+                    }}
+                    onWheel={(e) => e.currentTarget.blur()}
                     className={inputCls}
                     required
                   />
-                  <p className="text-xs text-muted-foreground mt-1">Maximum patients allowed in this session</p>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Maximum patients allowed in this session
+                  </p>
                 </div>
               </div>
 
@@ -863,7 +864,7 @@ export default function AdminOnlineSlots() {
                   className="flex items-center gap-2 px-6 py-2.5 bg-[#D95B2F] text-white rounded-xl font-bold text-sm hover:bg-[#c44e25] transition-colors disabled:opacity-60 shadow-sm cursor-pointer"
                 >
                   {creating ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />}
-                  {creating ? "Creating…" : "+ Create Session"}
+                  {creating ? "Creating…" : "Create Session"}
                 </button>
               </div>
             </form>
@@ -1100,18 +1101,6 @@ export default function AdminOnlineSlots() {
               </strong>.
             </p>
 
-            {futureAppointmentsCount > 0 && (
-              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 font-semibold mb-4 space-y-1">
-                <p className="flex items-center gap-1.5 font-bold">
-                  <AlertCircle size={14} className="text-amber-700" />
-                  {futureAppointmentsCount} Active or Upcoming Appointment(s) Found
-                </p>
-                <p className="text-[11px] font-normal leading-relaxed text-amber-800">
-                  Switching modes applies to future bookings only. Existing appointments will retain their original scheduling mode and will not be altered or deleted.
-                </p>
-              </div>
-            )}
-
             <div className="flex items-center justify-end gap-3 pt-2">
               <button
                 type="button"
@@ -1131,7 +1120,7 @@ export default function AdminOnlineSlots() {
                 className="px-5 py-2 rounded-xl bg-[#D95B2F] hover:bg-[#c44e25] text-white text-xs font-bold transition-all shadow-sm flex items-center gap-1.5"
               >
                 {savingConfig ? <Loader2 size={13} className="animate-spin" /> : null}
-                Confirm Switch
+                Confirm
               </button>
             </div>
           </div>

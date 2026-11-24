@@ -13,8 +13,53 @@ import {
   Calendar, Plus, X, Clock, Ticket, Check, AlertTriangle, Users,
   Phone, ArrowRight, CheckCircle, Loader2, Save, ShieldAlert, Sparkles, Hash
 } from "lucide-react";
-import { format, parseISO } from "date-fns";
+import { format, parseISO, parse, isValid } from "date-fns";
 import { formatToken } from "@/lib/token-utils";
+
+function parseDateSafe(dateVal: any): Date | null {
+  if (!dateVal) return null;
+  if (dateVal instanceof Date) {
+    return isValid(dateVal) ? dateVal : null;
+  }
+  if (typeof dateVal !== "string") {
+    const d = new Date(dateVal);
+    return isValid(d) ? d : null;
+  }
+
+  const str = dateVal.trim();
+  if (!str) return null;
+
+  // Try parseISO first (handles YYYY-MM-DD, YYYY-MM-DDTHH:mm:ss, etc.)
+  const isoParsed = parseISO(str);
+  if (isValid(isoParsed)) return isoParsed;
+
+  // Try standard JS Date constructor
+  const jsDate = new Date(str);
+  if (isValid(jsDate)) return jsDate;
+
+  // Try common Indian formats: dd-MM-yyyy or dd/MM/yyyy
+  const dmyHyphen = parse(str, "dd-MM-yyyy", new Date());
+  if (isValid(dmyHyphen)) return dmyHyphen;
+
+  const dmySlash = parse(str, "dd/MM/yyyy", new Date());
+  if (isValid(dmySlash)) return dmySlash;
+
+  // Try yyyy/MM/dd
+  const ymdSlash = parse(str, "yyyy/MM/dd", new Date());
+  if (isValid(ymdSlash)) return ymdSlash;
+
+  return null;
+}
+
+function formatCustomDate(dateVal: any, fmt: string, fallback: string = ""): string {
+  const d = parseDateSafe(dateVal);
+  if (!d) return fallback;
+  try {
+    return format(d, fmt);
+  } catch {
+    return fallback;
+  }
+}
 
 interface OfflineConfig {
   schedulingType: "TIME_BASED" | "TOKEN_BASED";
@@ -260,7 +305,9 @@ export default function AdminAvailability() {
   };
 
   const handleEditCustomTiming = (timing: CustomDayTiming) => {
-    setCustomDate(timing.date);
+    const parsed = parseDateSafe(timing.date);
+    const normalizedDate = parsed ? format(parsed, "yyyy-MM-dd") : timing.date;
+    setCustomDate(normalizedDate || "");
     setMorningEnabled(timing.morningEnabled);
     setMorningStart(timing.morningStart);
     setMorningEnd(timing.morningEnd);
@@ -282,12 +329,15 @@ export default function AdminAvailability() {
     setSavingCustomTiming(true);
 
     try {
+      const parsedDate = parseDateSafe(customDate);
+      const dateToSend = parsedDate ? format(parsedDate, "yyyy-MM-dd") : customDate;
+
       const res = await fetch("/api/availability/custom-timings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
         body: JSON.stringify({
-          date: customDate,
+          date: dateToSend,
           morningEnabled,
           morningStart,
           morningEnd,
@@ -462,7 +512,7 @@ export default function AdminAvailability() {
             onClick={() => handleSelectMode("TIME_BASED")}
             className={`relative rounded-2xl p-5 border-2 transition-all cursor-pointer select-none ${
               isTimeBased
-                ? "border-[#1a3d2b] bg-white shadow-lg ring-2 ring-[#1a3d2b]/15"
+                ? "border-[#D95B2F] bg-white shadow-lg"
                 : "border-[#EDEFEB] bg-white hover:border-gray-300 hover:shadow-sm"
             }`}
           >
@@ -471,7 +521,7 @@ export default function AdminAvailability() {
                 <div
                   className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${
                     isTimeBased
-                      ? "bg-[#1a3d2b] text-white shadow-sm"
+                      ? "bg-[#D95B2F] text-white shadow-sm"
                       : "bg-gray-100 text-gray-500"
                   }`}
                 >
@@ -480,9 +530,7 @@ export default function AdminAvailability() {
                 <div>
                   <div className="flex items-center gap-2">
                     <h3 className="font-bold text-base text-[#1E293B]">Time-Based Consultation</h3>
-                    <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
-                      Existing
-                    </span>
+                    
                   </div>
                   <p className="text-xs text-[#64748B] mt-1 leading-relaxed">
                     Manage appointments using fixed time slots and consultation durations.
@@ -491,7 +539,7 @@ export default function AdminAvailability() {
               </div>
 
               {isTimeBased && (
-                <div className="w-6 h-6 rounded-full bg-[#1a3d2b] text-white flex items-center justify-center shrink-0 shadow-xs">
+                <div className="w-6 h-6 rounded-full bg-[#D95B2F] text-white flex items-center justify-center shrink-0 shadow-xs">
                   <Check size={14} strokeWidth={3} />
                 </div>
               )}
@@ -499,14 +547,6 @@ export default function AdminAvailability() {
 
             <div className="mt-4 pt-3 border-t border-[#F1F5F9] flex items-center justify-between text-xs">
               <span className="font-medium text-[#64748B]">Fixed Slot Intervals (15 / 30 mins)</span>
-              {isTimeBased ? (
-                <span className="inline-flex items-center gap-1.5 font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-100">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                  Active Mode
-                </span>
-              ) : (
-                <span className="text-gray-400 font-semibold group-hover:text-gray-600">Click to Select</span>
-              )}
             </div>
           </div>
 
@@ -515,7 +555,7 @@ export default function AdminAvailability() {
             onClick={() => handleSelectMode("TOKEN_BASED")}
             className={`relative rounded-2xl p-5 border-2 transition-all cursor-pointer select-none ${
               isTokenBased
-                ? "border-[#D95B2F] bg-white shadow-lg ring-2 ring-[#D95B2F]/15"
+                ? "border-[#D95B2F] bg-white shadow-lg"
                 : "border-[#EDEFEB] bg-white hover:border-gray-300 hover:shadow-sm"
             }`}
           >
@@ -533,9 +573,7 @@ export default function AdminAvailability() {
                 <div>
                   <div className="flex items-center gap-2">
                     <h3 className="font-bold text-base text-[#1E293B]">Token-Based Consultation</h3>
-                    <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-orange-100 text-orange-700 border border-orange-200">
-                      New
-                    </span>
+                    
                   </div>
                   <p className="text-xs text-[#64748B] mt-1 leading-relaxed">
                     Manage appointments using a maximum number of patient tokens per session.
@@ -552,14 +590,6 @@ export default function AdminAvailability() {
 
             <div className="mt-4 pt-3 border-t border-[#F1F5F9] flex items-center justify-between text-xs">
               <span className="font-medium text-[#64748B]">Session Max Tokens (e.g. 30 / 40 per session)</span>
-              {isTokenBased ? (
-                <span className="inline-flex items-center gap-1.5 font-bold text-[#D95B2F] bg-orange-50 px-2 py-0.5 rounded-md border border-orange-200">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#D95B2F]" />
-                  Active Mode
-                </span>
-              ) : (
-                <span className="text-gray-400 font-semibold group-hover:text-gray-600">Click to Select</span>
-              )}
             </div>
           </div>
         </div>
@@ -594,7 +624,6 @@ export default function AdminAvailability() {
               <div className="p-5 rounded-2xl bg-gray-50/70 border border-gray-200 space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#D95B2F]" />
                     <span className="font-bold text-sm text-[#1E293B]">Morning Session</span>
                   </div>
                   <label className="flex items-center gap-2 text-xs font-semibold text-[#475569] cursor-pointer">
@@ -654,7 +683,6 @@ export default function AdminAvailability() {
               <div className="p-5 rounded-2xl bg-gray-50/70 border border-gray-200 space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#1a3d2b]" />
                     <span className="font-bold text-sm text-[#1E293B]">Evening Session</span>
                   </div>
                   <label className="flex items-center gap-2 text-xs font-semibold text-[#475569] cursor-pointer">
@@ -715,10 +743,10 @@ export default function AdminAvailability() {
               <Button
                 type="submit"
                 disabled={savingConfig}
-                className="bg-[#D95B2F] hover:bg-[#c04e26] text-white px-6 py-2.5 rounded-xl text-xs font-bold shadow-md flex items-center gap-2 cursor-pointer"
+                className="bg-[#D95B2F] hover:bg-[#c04e26] text-white w-[100px] h-[42px] px-6 py-2.5 rounded-xl text-xs font-bold shadow-md flex items-center justify-center gap-2 cursor-pointer"
               >
-                {savingConfig ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-                Save Session Configuration
+                {savingConfig && <Loader2 size={14} className="animate-spin" />}
+                Save
               </Button>
             </div>
           </form>
@@ -749,7 +777,7 @@ export default function AdminAvailability() {
               <div className="p-5 rounded-2xl bg-orange-50/40 border border-orange-100 space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#D95B2F]" />
+                    
                     <span className="font-bold text-sm text-[#1E293B]">Morning Session</span>
                   </div>
                   <label className="flex items-center gap-2 text-xs font-semibold text-[#475569] cursor-pointer">
@@ -789,15 +817,39 @@ export default function AdminAvailability() {
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-[#64748B] mb-1">Maximum Tokens</label>
+                  <label className="block text-[11px] font-bold text-[#64748B] mb-1">
+                    Maximum Tokens
+                  </label>
+
                   <input
-                    type="number"
-                    min="1"
+                    type="text"
+                    inputMode="numeric"
                     disabled={!config.tokenMorningEnabled}
                     value={config.tokenMorningMaxTokens}
-                    onChange={(e) => setConfig({ ...config, tokenMorningMaxTokens: parseInt(e.target.value, 10) || 1 })}
+                    onChange={(e) => {
+                      const value = e.target.value;
+
+                      if (value === "") {
+                        setConfig({ ...config, tokenMorningMaxTokens: "" });
+                        return;
+                      }
+
+                      if (/^\d+$/.test(value)) {
+                        setConfig({
+                          ...config,
+                          tokenMorningMaxTokens: Math.max(1, parseInt(value, 10)),
+                        });
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+                        e.preventDefault();
+                      }
+                    }}
+                    onWheel={(e) => e.currentTarget.blur()}
                     className="w-full px-3 py-2 rounded-xl border border-gray-300 text-xs font-bold text-[#1E293B] bg-white disabled:bg-gray-100"
                   />
+
                   <span className="text-[10px] text-gray-500 mt-0.5 block">
                     Total patient tokens permitted for morning consultations (e.g. 30).
                   </span>
@@ -808,7 +860,6 @@ export default function AdminAvailability() {
               <div className="p-5 rounded-2xl bg-orange-50/40 border border-orange-100 space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#1a3d2b]" />
                     <span className="font-bold text-sm text-[#1E293B]">Evening Session</span>
                   </div>
                   <label className="flex items-center gap-2 text-xs font-semibold text-[#475569] cursor-pointer">
@@ -848,17 +899,43 @@ export default function AdminAvailability() {
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-[#64748B] mb-1">Maximum Tokens</label>
+                  <label className="block text-[11px] font-bold text-[#64748B] mb-1">
+                    Maximum Tokens
+                  </label>
+
                   <input
-                    type="number"
-                    min="1"
+                    type="text"
+                    inputMode="numeric"
                     disabled={!config.tokenEveningEnabled}
                     value={config.tokenEveningMaxTokens}
-                    onChange={(e) => setConfig({ ...config, tokenEveningMaxTokens: parseInt(e.target.value, 10) || 1 })}
+                    onChange={(e) => {
+                      const value = e.target.value;
+
+                      // Allow empty value for manual editing and backspace
+                      if (value === "") {
+                        setConfig({ ...config, tokenEveningMaxTokens: "" });
+                        return;
+                      }
+
+                      // Allow only positive whole numbers
+                      if (/^\d+$/.test(value)) {
+                        setConfig({
+                          ...config,
+                          tokenEveningMaxTokens: Math.max(1, parseInt(value, 10)),
+                        });
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+                        e.preventDefault();
+                      }
+                    }}
+                    onWheel={(e) => e.currentTarget.blur()}
                     className="w-full px-3 py-2 rounded-xl border border-gray-300 text-xs font-bold text-[#1E293B] bg-white disabled:bg-gray-100"
                   />
+
                   <span className="text-[10px] text-gray-500 mt-0.5 block">
-                    Default: 6:00 PM – 10:00 PM with 40 maximum tokens.
+                    Total patient tokens permitted for evening consultations (e.g. 40).
                   </span>
                 </div>
               </div>
@@ -868,10 +945,10 @@ export default function AdminAvailability() {
               <Button
                 type="submit"
                 disabled={savingConfig}
-                className="bg-[#D95B2F] hover:bg-[#c04e26] text-white px-6 py-2.5 rounded-xl text-xs font-bold shadow-md flex items-center gap-2 cursor-pointer"
+                className="bg-[#D95B2F] hover:bg-[#c04e26] text-white w-[100px] h-[42px] px-6 py-2.5 rounded-xl text-xs font-bold shadow-md flex items-center justify-center gap-2 cursor-pointer"
               >
-                {savingConfig ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-                Save Session Configuration
+                {savingConfig && <Loader2 size={14} className="animate-spin" />}
+                Save
               </Button>
             </div>
           </form>
@@ -897,8 +974,8 @@ export default function AdminAvailability() {
             const currentMonthStr = format(new Date(), "yyyy-MM");
             const isPast = monthKey < currentMonthStr;
             const isOpen = !isPast && (monthStatusMap.has(monthKey) ? monthStatusMap.get(monthKey)! : true);
-            const monthDate = parseISO(`${monthKey}-01`);
-            const monthLabel = format(monthDate, "MMMM yyyy");
+            const monthDate = parseDateSafe(`${monthKey}-01`);
+            const monthLabel = monthDate ? formatCustomDate(monthDate, "MMMM yyyy", monthKey) : monthKey;
 
             return (
               <div
@@ -1036,10 +1113,9 @@ export default function AdminAvailability() {
                   </td>
                 </tr>
               ) : (
-                customTimings.map((c) => {
-                  const parsed = parseISO(c.date);
-                  const formattedDate = format(parsed, "dd MMM yyyy").toUpperCase();
-                  const dayName = format(parsed, "EEEE");
+                customTimings.map((c: any) => {
+                  const formattedDate = formatCustomDate(c.date, "dd MMM yyyy", String(c.date || "N/A")).toUpperCase();
+                  const dayName = formatCustomDate(c.date, "EEEE", "-");
 
                   return (
                     <tr key={c.id} className="hover:bg-[#F8F9FA] transition-colors">
@@ -1148,10 +1224,9 @@ export default function AdminAvailability() {
                   </td>
                 </tr>
               ) : (
-                blockedDates.map((b) => {
-                  const parsed = parseISO(b.date);
-                  const formattedDate = format(parsed, "dd MMM yyyy").toUpperCase();
-                  const dayName = format(parsed, "EEEE");
+                blockedDates.map((b: any) => {
+                  const formattedDate = formatCustomDate(b.date, "dd MMM yyyy", String(b.date || "N/A")).toUpperCase();
+                  const dayName = formatCustomDate(b.date, "EEEE", "-");
 
                   return (
                     <tr key={b.id} className="hover:bg-[#F8F9FA] transition-colors">
@@ -1191,96 +1266,57 @@ export default function AdminAvailability() {
       {/* ══════════════════════════════════════════════════════════════
           MODAL: MODE SWITCH CONFIRMATION DIALOG
       ══════════════════════════════════════════════════════════════ */}
+      
       {isSwitchModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl border border-[#EDEFEB] shadow-xl w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-200">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-[#EDEFEB]">
-              <h3 className="font-bold text-base text-[#1E293B] flex items-center gap-2">
-                <ShieldAlert size={20} className="text-[#D95B2F]" />
-                Switch Consultation Scheduling Mode
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-gray-100">
+            <div className="flex items-center gap-3 text-amber-600 mb-4">
+              <div className="w-10 h-10 rounded-xl bg-amber-100 flex items-center justify-center shrink-0">
+                <AlertTriangle size={20} />
+              </div>
+              <h3 className="font-bold text-base text-gray-900">
+                Switch Offline Consultation Mode?
               </h3>
+            </div>
+
+            <p className="text-sm text-gray-600 leading-relaxed mb-4">
+              You are switching the active offline scheduling mode to{" "}
+              <strong className="text-gray-900">
+                {pendingModeSwitch === "TOKEN_BASED"
+                  ? "Token-Based Consultation"
+                  : "Time-Based Consultation"}
+              </strong>.
+            </p>
+
+            <div className="flex items-center justify-end gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => {
                   setIsSwitchModalOpen(false);
                   setPendingModeSwitch(null);
                 }}
-                className="text-[#94A3B8] hover:text-[#334155] p-1 rounded-lg"
+                disabled={savingConfig}
+                className="px-4 py-2 rounded-xl border border-gray-300 text-xs font-bold text-gray-700 hover:bg-gray-50 transition-colors"
               >
-                <X size={18} />
+                Cancel
               </button>
-            </div>
 
-            <div className="p-6 space-y-4">
-              <p className="text-sm text-[#475569]">
-                You are switching the active offline scheduling mode to:
-              </p>
-
-              <div className="p-3.5 rounded-xl bg-orange-50 border border-orange-200 flex items-center gap-3">
-                {pendingModeSwitch === "TOKEN_BASED" ? (
-                  <Ticket size={24} className="text-[#D95B2F] shrink-0" />
-                ) : (
-                  <Clock size={24} className="text-[#1a3d2b] shrink-0" />
-                )}
-                <div>
-                  <h4 className="font-bold text-sm text-[#1E293B]">
-                    {pendingModeSwitch === "TOKEN_BASED" ? "Option B: Token-Based Consultation" : "Option A: Time-Based Consultation"}
-                  </h4>
-                  <p className="text-xs text-[#64748B]">
-                    {pendingModeSwitch === "TOKEN_BASED"
-                      ? "Appointments will be scheduled using maximum tokens per session without fixed duration slots."
-                      : "Appointments will use fixed time slots and consultation durations (15/30 mins)."}
-                  </p>
-                </div>
-              </div>
-
-              {checkingAppts ? (
-                <div className="flex items-center gap-2 text-xs text-gray-500 py-2">
-                  <Loader2 size={14} className="animate-spin text-[#D95B2F]" />
-                  Checking existing future appointments…
-                </div>
-              ) : futureApptInfo && futureApptInfo.count > 0 ? (
-                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 space-y-1">
-                  <div className="flex items-center gap-1.5 font-bold">
-                    <AlertTriangle size={15} className="shrink-0 text-amber-600" />
-                    <span>{futureApptInfo.count} Active Future Appointment(s) Found</span>
-                  </div>
-                  <p className="text-[11px] leading-relaxed">
-                    Existing appointments will remain intact and will NOT be modified or deleted. New patient bookings from both Admin Offline Register and Patient Portal will use the new mode.
-                  </p>
-                </div>
-              ) : (
-                <p className="text-xs text-emerald-700 bg-emerald-50 p-2.5 rounded-lg border border-emerald-100">
-                  ✓ No scheduling conflicts detected. Switching applies to future registrations.
-                </p>
-              )}
-
-              <div className="flex items-center justify-end gap-3 pt-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => {
-                    setIsSwitchModalOpen(false);
-                    setPendingModeSwitch(null);
-                  }}
-                  className="rounded-xl text-xs cursor-pointer"
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="button"
-                  disabled={savingConfig}
-                  onClick={handleConfirmModeSwitch}
-                  className="bg-[#D95B2F] hover:bg-[#c04e26] text-white rounded-xl text-xs font-bold cursor-pointer"
-                >
-                  {savingConfig ? <Loader2 size={14} className="animate-spin mr-1" /> : null}
-                  Confirm & Switch Mode
-                </Button>
-              </div>
+              <button
+                type="button"
+                onClick={handleConfirmModeSwitch}
+                disabled={savingConfig}
+                className="px-5 py-2 rounded-xl bg-[#D95B2F] hover:bg-[#c44e25] text-white text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {savingConfig ? (
+                  <Loader2 size={13} className="animate-spin" />
+                ) : null}
+                Confirm
+              </button>
             </div>
           </div>
         </div>
       )}
+
 
       {/* ══════════════════════════════════════════════════════════════
           MODAL: SET CUSTOM DAY TIMINGS (Supports Both Modes)
@@ -1485,7 +1521,7 @@ export default function AdminAvailability() {
                   className="bg-[#D95B2F] hover:bg-[#c04e26] text-white rounded-xl text-xs font-bold cursor-pointer"
                 >
                   {savingCustomTiming ? <Loader2 size={14} className="animate-spin mr-1" /> : null}
-                  Save Custom Timing
+                  Save
                 </Button>
               </div>
             </form>

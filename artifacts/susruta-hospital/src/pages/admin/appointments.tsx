@@ -314,6 +314,20 @@ function OfflineReceiptModal({ appt, onClose }: { appt: Appt; onClose: () => voi
     return p;
   }
 
+  function maskEmail(email?: string | null) {
+    if (!email || typeof email !== "string") return "";
+    const trimmed = email.trim();
+    const parts = trimmed.split("@");
+    if (parts.length !== 2) return trimmed;
+    const [local, domain] = parts;
+    if (local.length <= 2) {
+      return `${local.charAt(0)}***@${domain}`;
+    }
+    const visibleCount = local.length > 4 ? 4 : Math.max(1, local.length - 2);
+    const visible = local.slice(0, visibleCount);
+    return `${visible}***@${domain}`;
+  }
+
   function formatShortDate(d?: string) {
     if (!d) return "";
     try {
@@ -432,7 +446,7 @@ function OfflineReceiptModal({ appt, onClose }: { appt: Appt; onClose: () => voi
                     EMAIL
                   </span>
                   <span className="receipt-value font-bold text-[#1E293B] text-right text-xs break-words pl-2">
-                    {appt.patientEmail}
+                    {maskEmail(appt.patientEmail)}
                   </span>
                 </div>
               )}
@@ -2632,7 +2646,7 @@ export default function AdminAppointments() {
                     : "text-muted-foreground hover:text-foreground"
                 )}
               >
-                <span>All Consultations</span>
+                <span>All</span>
                 <span className={cn(
                   "text-[10px] px-1.5 py-0.5 rounded-full font-bold",
                   consultationType === "all" ? "bg-muted text-foreground" : "bg-muted/70 text-muted-foreground"
@@ -2824,7 +2838,7 @@ export default function AdminAppointments() {
       {mainTab === "inperson" && (
         <div className="space-y-5">
 
-          {/* Scheduling Type Sub-Tabs (Time-Based vs Token-Based) & Morning / Evening Session Toggle */}
+          {/* Row 1: Consultation Type Filters on left, Date Filters on right */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2 p-1.5 bg-muted/40 rounded-2xl border border-border w-fit">
               <button
@@ -2837,7 +2851,7 @@ export default function AdminAppointments() {
                     : "text-muted-foreground hover:text-foreground"
                 )}
               >
-                <span>All Consultations</span>
+                <span>All</span>
                 <span className={cn(
                   "text-[10px] px-1.5 py-0.5 rounded-full font-bold",
                   consultationType === "all" ? "bg-muted text-foreground" : "bg-muted/70 text-muted-foreground"
@@ -2887,153 +2901,153 @@ export default function AdminAppointments() {
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              {/* Offline Date Filter */}
-              <div className="flex items-center gap-1.5 p-1.5 bg-muted/40 rounded-2xl border border-border w-fit">
-                <button
-                  type="button"
-                  onClick={() => { setOfflineDateFilter(""); setOfflinePage(1); }}
-                  className={cn(
-                    "px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer",
-                    !offlineDateFilter
-                      ? "bg-white text-foreground shadow-sm border border-border"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  <Calendar size={13} className={!offlineDateFilter ? "text-[#D95B2F]" : "text-muted-foreground"} />
-                  <span>All Dates</span>
-                  <span className={cn(
-                    "text-[10px] px-1.5 py-0.5 rounded-full font-bold",
-                    !offlineDateFilter ? "bg-muted text-foreground" : "bg-muted/70 text-muted-foreground"
-                  )}>
-                    {typeFilteredOffline.length}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => { setOfflineDateFilter(todayStr); setOfflinePage(1); }}
-                  className={cn(
-                    "px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer",
-                    offlineDateFilter === todayStr
-                      ? "bg-white text-emerald-800 shadow-sm border border-emerald-300"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  <span>Today</span>
-                  <span className={cn(
-                    "text-[10px] px-1.5 py-0.5 rounded-full font-bold",
-                    offlineDateFilter === todayStr ? "bg-emerald-100 text-emerald-800" : "bg-muted/70 text-muted-foreground"
-                  )}>
-                    {typeFilteredOffline.filter(a => a.date === todayStr).length}
-                  </span>
-                </button>
-
-                <div className={cn(
-                  "flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-bold transition-all border",
-                  offlineDateFilter && offlineDateFilter !== todayStr
-                    ? "bg-white text-[#D95B2F] shadow-sm border-orange-300"
-                    : "bg-transparent border-transparent text-muted-foreground hover:text-foreground"
+            {/* Offline Date Filter */}
+            <div className="flex items-center gap-1.5 p-1.5 bg-muted/40 rounded-2xl border border-border w-fit shrink-0">
+              <button
+                type="button"
+                onClick={() => { setOfflineDateFilter(""); setOfflinePage(1); }}
+                className={cn(
+                  "px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer",
+                  !offlineDateFilter
+                    ? "bg-white text-foreground shadow-sm border border-border"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <span>All</span>
+                <span className={cn(
+                  "text-[10px] px-1.5 py-0.5 rounded-full font-bold",
+                  !offlineDateFilter ? "bg-muted text-foreground" : "bg-muted/70 text-muted-foreground"
                 )}>
-                  <label htmlFor="offline-date-filter" className="cursor-pointer flex items-center gap-1 text-xs">
-                    <Calendar size={12} />
-                    <span>Select Date:</span>
-                  </label>
-                  <input
-                    id="offline-date-filter"
-                    type="date"
-                    value={offlineDateFilter}
-                    onChange={(e) => { setOfflineDateFilter(e.target.value); setOfflinePage(1); }}
-                    className="bg-transparent text-xs font-bold text-foreground focus:outline-none cursor-pointer"
-                  />
-                  {offlineDateFilter && (
-                    <button
-                      type="button"
-                      onClick={() => { setOfflineDateFilter(""); setOfflinePage(1); }}
-                      className="text-muted-foreground hover:text-foreground p-0.5 rounded-full hover:bg-muted cursor-pointer"
-                      title="Clear date filter"
-                    >
-                      <X size={12} />
-                    </button>
-                  )}
-                </div>
-              </div>
+                  {typeFilteredOffline.length}
+                </span>
+              </button>
 
-              {/* Offline Morning & Evening Session Filter Toggle */}
-              <div className="flex items-center gap-1.5 p-1.5 bg-muted/40 rounded-2xl border border-border w-fit">
-                <button
-                  type="button"
-                  onClick={() => { setOfflineSessionFilter("all"); setOfflinePage(1); }}
-                  className={cn(
-                    "px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer",
-                    offlineSessionFilter === "all"
-                      ? "bg-white text-foreground shadow-sm border border-border"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  <span>All Sessions</span>
-                  <span className={cn(
-                    "text-[10px] px-1.5 py-0.5 rounded-full font-bold",
-                    offlineSessionFilter === "all" ? "bg-muted text-foreground" : "bg-muted/70 text-muted-foreground"
-                  )}>
-                    {dateFilteredOfflineForSessions.length}
-                  </span>
-                </button>
+              <button
+                type="button"
+                onClick={() => { setOfflineDateFilter(todayStr); setOfflinePage(1); }}
+                className={cn(
+                  "px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer",
+                  offlineDateFilter === todayStr
+                    ? "bg-white text-emerald-800 shadow-sm border border-emerald-300"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <span>Today</span>
+                <span className={cn(
+                  "text-[10px] px-1.5 py-0.5 rounded-full font-bold",
+                  offlineDateFilter === todayStr ? "bg-emerald-100 text-emerald-800" : "bg-muted/70 text-muted-foreground"
+                )}>
+                  {typeFilteredOffline.filter(a => a.date === todayStr).length}
+                </span>
+              </button>
 
-                <button
-                  type="button"
-                  onClick={() => { setOfflineSessionFilter("morning"); setOfflinePage(1); }}
-                  className={cn(
-                    "px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer",
-                    offlineSessionFilter === "morning"
-                      ? "bg-white text-amber-800 shadow-sm border border-amber-300"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  <Sun size={13} className={offlineSessionFilter === "morning" ? "text-amber-600" : "text-muted-foreground"} />
-                  <span>Morning Session</span>
-                  <span className={cn(
-                    "text-[10px] px-1.5 py-0.5 rounded-full font-bold",
-                    offlineSessionFilter === "morning" ? "bg-amber-100 text-amber-800" : "bg-muted/70 text-muted-foreground"
-                  )}>
-                    {dateFilteredOfflineForSessions.filter(a => getSessionForAppointment(a) === "morning").length}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => { setOfflineSessionFilter("evening"); setOfflinePage(1); }}
-                  className={cn(
-                    "px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer",
-                    offlineSessionFilter === "evening"
-                      ? "bg-white text-indigo-800 shadow-sm border border-indigo-300"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  <Moon size={13} className={offlineSessionFilter === "evening" ? "text-indigo-600" : "text-muted-foreground"} />
-                  <span>Evening Session</span>
-                  <span className={cn(
-                    "text-[10px] px-1.5 py-0.5 rounded-full font-bold",
-                    offlineSessionFilter === "evening" ? "bg-indigo-100 text-indigo-800" : "bg-muted/70 text-muted-foreground"
-                  )}>
-                    {dateFilteredOfflineForSessions.filter(a => getSessionForAppointment(a) === "evening").length}
-                  </span>
-                </button>
+              <div className={cn(
+                "flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-bold transition-all border",
+                offlineDateFilter && offlineDateFilter !== todayStr
+                  ? "bg-white text-[#D95B2F] shadow-sm border-orange-300"
+                  : "bg-transparent border-transparent text-muted-foreground hover:text-foreground"
+              )}>
+                <label htmlFor="offline-date-filter" className="cursor-pointer flex items-center gap-1 text-xs">
+                  <Calendar size={12} />
+                  <span>Select Date:</span>
+                </label>
+                <input
+                  id="offline-date-filter"
+                  type="date"
+                  value={offlineDateFilter}
+                  onChange={(e) => { setOfflineDateFilter(e.target.value); setOfflinePage(1); }}
+                  className="bg-transparent text-xs font-bold text-foreground focus:outline-none cursor-pointer"
+                />
+                {offlineDateFilter && (
+                  <button
+                    type="button"
+                    onClick={() => { setOfflineDateFilter(""); setOfflinePage(1); }}
+                    className="text-muted-foreground hover:text-foreground p-0.5 rounded-full hover:bg-muted cursor-pointer"
+                    title="Clear date filter"
+                  >
+                    <X size={12} />
+                  </button>
+                )}
               </div>
             </div>
           </div>
 
-          {/* Filter tabs */}
-          <div className="flex flex-wrap gap-2">
-            {["all", "pending", "confirmed", "arrived", "completed", "rescheduled", "cancelled"].map(s => (
-              <button key={s} onClick={() => handleFilterChange(s)}
-                className={cn("px-3.5 py-1.5 rounded-xl text-sm font-medium transition-all border capitalize",
-                  filter === s
-                    ? "bg-[#D95B2F] text-white border-[#D95B2F]/5"
-                    : "bg-white border-border text-muted-foreground")}>
-                {STATUS_LABELS[s] || s}
+          {/* Row 2: Status Filters on left, Session Filters on right */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {/* Filter tabs */}
+            <div className="flex flex-wrap items-center gap-2">
+              {["all", "pending", "confirmed", "arrived", "completed", "rescheduled", "cancelled"].map(s => (
+                <button key={s} onClick={() => handleFilterChange(s)}
+                  className={cn("px-3.5 py-1.5 rounded-xl text-sm font-medium transition-all border capitalize cursor-pointer",
+                    filter === s
+                      ? "bg-[#D95B2F] text-white border-[#D95B2F]/5"
+                      : "bg-white border-border text-muted-foreground hover:text-foreground")}>
+                  {STATUS_LABELS[s] || s}
+                </button>
+              ))}
+            </div>
+
+            {/* Offline Morning & Evening Session Filter Toggle */}
+            <div className="flex items-center gap-1.5 p-1.5 bg-muted/40 rounded-2xl border border-border w-fit shrink-0">
+              <button
+                type="button"
+                onClick={() => { setOfflineSessionFilter("all"); setOfflinePage(1); }}
+                className={cn(
+                  "px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer",
+                  offlineSessionFilter === "all"
+                    ? "bg-white text-foreground shadow-sm border border-border"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <span>All</span>
+                <span className={cn(
+                  "text-[10px] px-1.5 py-0.5 rounded-full font-bold",
+                  offlineSessionFilter === "all" ? "bg-muted text-foreground" : "bg-muted/70 text-muted-foreground"
+                )}>
+                  {dateFilteredOfflineForSessions.length}
+                </span>
               </button>
-            ))}
+
+              <button
+                type="button"
+                onClick={() => { setOfflineSessionFilter("morning"); setOfflinePage(1); }}
+                className={cn(
+                  "px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer",
+                  offlineSessionFilter === "morning"
+                    ? "bg-white text-amber-800 shadow-sm border border-amber-300"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <Sun size={13} className={offlineSessionFilter === "morning" ? "text-amber-600" : "text-muted-foreground"} />
+                <span>Morning Session</span>
+                <span className={cn(
+                  "text-[10px] px-1.5 py-0.5 rounded-full font-bold",
+                  offlineSessionFilter === "morning" ? "bg-amber-100 text-amber-800" : "bg-muted/70 text-muted-foreground"
+                )}>
+                  {dateFilteredOfflineForSessions.filter(a => getSessionForAppointment(a) === "morning").length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => { setOfflineSessionFilter("evening"); setOfflinePage(1); }}
+                className={cn(
+                  "px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer",
+                  offlineSessionFilter === "evening"
+                    ? "bg-white text-indigo-800 shadow-sm border border-indigo-300"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <Moon size={13} className={offlineSessionFilter === "evening" ? "text-indigo-600" : "text-muted-foreground"} />
+                <span>Evening Session</span>
+                <span className={cn(
+                  "text-[10px] px-1.5 py-0.5 rounded-full font-bold",
+                  offlineSessionFilter === "evening" ? "bg-indigo-100 text-indigo-800" : "bg-muted/70 text-muted-foreground"
+                )}>
+                  {dateFilteredOfflineForSessions.filter(a => getSessionForAppointment(a) === "evening").length}
+                </span>
+              </button>
+            </div>
           </div>
 
           {/* Table List with Pagination */}

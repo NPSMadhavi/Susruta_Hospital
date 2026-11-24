@@ -329,14 +329,16 @@ export default function PortalLogin() {
 
                 {/* Forgot/Reset header */}
                 {(mode === "forgot" || mode === "reset") && (
-                  <div className="mb-6">
-                    <div className="w-11 h-11 rounded-2xl bg-primary/10 flex items-center justify-center mb-4">
-                      <KeyRound size={20} className="text-primary" />
+                  <div className="mb-6 flex flex-col items-center text-center font-['DM_Sans',sans-serif]">
+                    <div className="w-11 h-11 rounded-2xl bg-[#D95B2F]/10 flex items-center justify-center mb-4">
+                      <KeyRound size={20} className="text-[#D95B2F]" />
                     </div>
-                    <h2 className="text-xl font-bold text-foreground">
+
+                    <h2 className="text-xl font-bold text-foreground font-['DM_Sans',sans-serif]">
                       {mode === "forgot" ? "Forgot your password?" : "Set a new password"}
                     </h2>
-                    <p className="text-sm text-muted-foreground mt-1">
+
+                    <p className="text-sm text-muted-foreground mt-1 font-['DM_Sans',sans-serif]">
                       {mode === "forgot"
                         ? "Enter your registered email and we'll send you a reset link."
                         : "Choose a strong password for your account."}
@@ -439,7 +441,7 @@ export default function PortalLogin() {
                       </div>
                     </div>
                     <button type="submit" disabled={loading}
-                      className="w-full py-3 rounded-xl bg-primary text-white font-semibold text-sm flex items-center justify-center gap-2 hover:bg-primary/90 disabled:opacity-60 transition-all shadow-sm shadow-primary/20">
+                      className="w-full py-3 rounded-xl bg-[#D95B2F] text-white font-semibold text-sm flex items-center justify-center gap-2 hover:bg-[#c44e25] disabled:opacity-60 transition-all shadow-sm shadow-[#D95B2F]/20">
                       {loading ? "Updating..." : "Set New Password"}
                       {!loading && <ArrowRight size={15} />}
                     </button>

@@ -480,6 +480,20 @@ export default function AdminOfflineRegister() {
     return phone;
   };
 
+  const maskEmail = (email?: string | null) => {
+    if (!email || typeof email !== "string") return "";
+    const trimmed = email.trim();
+    const parts = trimmed.split("@");
+    if (parts.length !== 2) return trimmed;
+    const [local, domain] = parts;
+    if (local.length <= 2) {
+      return `${local.charAt(0)}***@${domain}`;
+    }
+    const visibleCount = local.length > 4 ? 4 : Math.max(1, local.length - 2);
+    const visible = local.slice(0, visibleCount);
+    return `${visible}***@${domain}`;
+  };
+
   return (
     <AdminLayout>
       <div className="w-full flex flex-col items-center justify-center py-2">
@@ -1414,7 +1428,7 @@ export default function AdminOfflineRegister() {
                             EMAIL
                           </span>
                           <span className="receipt-value font-bold text-[#1E293B] text-right text-xs break-words pl-2">
-                            {bookingResult.patientEmail}
+                            {maskEmail(bookingResult.patientEmail)}
                           </span>
                         </div>
                       )}

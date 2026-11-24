@@ -354,7 +354,7 @@ export default function AdminTestimonials() {
                   </label>
                   <input
                     required
-                    placeholder="e.g. Sahu Pavan"
+                    placeholder="e.g. John Doe"
                     className="w-full px-4 py-2.5 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#1a3d2b]/20 focus:border-[#1a3d2b] transition-all"
                     value={form.patientName}
                     onChange={(e) => setForm({ ...form, patientName: e.target.value })}
@@ -365,7 +365,7 @@ export default function AdminTestimonials() {
                     Location or Department <span className="text-muted-foreground font-normal">(Optional)</span>
                   </label>
                   <input
-                    placeholder="e.g. Tirupati or Joint & Arthritis Care"
+                    placeholder="e.g. Tirupati"
                     className="w-full px-4 py-2.5 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#1a3d2b]/20 focus:border-[#1a3d2b] transition-all"
                     value={form.patientLocation}
                     onChange={(e) => setForm({ ...form, patientLocation: e.target.value })}
@@ -392,7 +392,7 @@ export default function AdminTestimonials() {
                   Write a Review (Telugu Translation) <span className="text-muted-foreground font-normal">(Optional)</span>
                 </label>
                 <textarea
-                  placeholder="రోగి అనుభవం తెలుగులో..."
+                  placeholder="అభిప్రాయాన్ని రాయండి తెలుగులో..."
                   className="w-full px-4 py-2.5 border border-border rounded-xl text-sm resize-none focus:outline-none focus:ring-2 focus:ring-[#1a3d2b]/20 focus:border-[#1a3d2b] transition-all"
                   rows={3}
                   value={form.contentTe}
