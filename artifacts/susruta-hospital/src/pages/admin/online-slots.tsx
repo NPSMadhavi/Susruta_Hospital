@@ -194,7 +194,12 @@ export default function AdminOnlineSlots() {
   const endTimeRef = useRef<HTMLInputElement>(null);
 
   // Token-Based Session Form State (Direct start/end time and max tokens)
-  const [tokenForm, setTokenForm] = useState({
+  const [tokenForm, setTokenForm] = useState<{
+    date: string;
+    startTime: string;
+    endTime: string;
+    maxTokens: number | "";
+  }>({
     date: "",
     startTime: "10:00",
     endTime: "13:00",
@@ -351,7 +356,7 @@ export default function AdminOnlineSlots() {
     setErr("");
     if (!tokenForm.date) { setErr("Please select a session date."); return; }
     if (!tokenForm.startTime || !tokenForm.endTime) { setErr("Please select session start and end time."); return; }
-    if (!tokenForm.maxTokens || tokenForm.maxTokens < 1) { setErr("Please enter a valid maximum token number."); return; }
+    if (!tokenForm.maxTokens || Number(tokenForm.maxTokens) < 1) { setErr("Please enter a valid maximum token number."); return; }
 
     setCreating(true);
     try {
@@ -860,7 +865,7 @@ export default function AdminOnlineSlots() {
               <div className="flex justify-end pt-2">
                 <button
                   type="submit"
-                  disabled={creating || !tokenForm.date || !tokenForm.startTime || !tokenForm.endTime || tokenForm.maxTokens < 1}
+                  disabled={creating || !tokenForm.date || !tokenForm.startTime || !tokenForm.endTime || !tokenForm.maxTokens || Number(tokenForm.maxTokens) < 1}
                   className="flex items-center gap-2 px-6 py-2.5 bg-[#D95B2F] text-white rounded-xl font-bold text-sm hover:bg-[#c44e25] transition-colors disabled:opacity-60 shadow-sm cursor-pointer"
                 >
                   {creating ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />}

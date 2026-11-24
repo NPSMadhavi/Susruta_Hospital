@@ -66,11 +66,11 @@ interface OfflineConfig {
   tokenMorningEnabled: boolean;
   tokenMorningStart: string;
   tokenMorningEnd: string;
-  tokenMorningMaxTokens: number;
+  tokenMorningMaxTokens: number | "";
   tokenEveningEnabled: boolean;
   tokenEveningStart: string;
   tokenEveningEnd: string;
-  tokenEveningMaxTokens: number;
+  tokenEveningMaxTokens: number | "";
   timeMorningEnabled?: boolean;
   timeMorningStart?: string;
   timeMorningEnd?: string;
@@ -298,8 +298,8 @@ export default function AdminAvailability() {
     setEveningStart("06:00 PM");
     setEveningEnd("10:00 PM");
     setSlotIntervalMinutes(30);
-    setMorningMaxTokens(config.tokenMorningMaxTokens || 30);
-    setEveningMaxTokens(config.tokenEveningMaxTokens || 40);
+    setMorningMaxTokens(Number(config.tokenMorningMaxTokens) || 30);
+    setEveningMaxTokens(Number(config.tokenEveningMaxTokens) || 40);
     setTimingNote("");
     setCustomTimingError("");
   };
