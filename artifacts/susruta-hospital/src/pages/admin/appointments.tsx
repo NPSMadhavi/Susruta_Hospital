@@ -2708,8 +2708,7 @@ export default function AdminAppointments() {
                     : "text-muted-foreground hover:text-foreground"
                 )}
               >
-                <Calendar size={13} className={!onlineDateFilter ? "text-[#D95B2F]" : "text-muted-foreground"} />
-                <span>All Dates</span>
+                <span>All</span>
                 <span className={cn(
                   "text-[10px] px-1.5 py-0.5 rounded-full font-bold",
                   !onlineDateFilter ? "bg-muted text-foreground" : "bg-muted/70 text-muted-foreground"
@@ -2770,7 +2769,7 @@ export default function AdminAppointments() {
 
           {/* Online Filter tabs */}
           <div className="flex flex-wrap gap-2">
-            {["all", "pending", "confirmed", "rescheduled", "completed", "cancelled"].map(s => (
+            {["all", "pending", "rescheduled", "completed", "cancelled"].map(s => (
               <button key={s} onClick={() => handleFilterChange(s)}
                 className={cn("px-3.5 py-1.5 rounded-xl text-sm font-medium transition-all border capitalize",
                   filter === s
