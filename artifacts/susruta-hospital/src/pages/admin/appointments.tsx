@@ -2975,7 +2975,7 @@ export default function AdminAppointments() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             {/* Filter tabs */}
             <div className="flex flex-wrap items-center gap-2">
-              {["all", "pending", "confirmed", "arrived", "completed", "rescheduled", "cancelled"].map(s => (
+              {["all", "confirmed", "arrived", "completed", "rescheduled", "cancelled"].map(s => (
                 <button key={s} onClick={() => handleFilterChange(s)}
                   className={cn("px-3.5 py-1.5 rounded-xl text-sm font-medium transition-all border capitalize cursor-pointer",
                     filter === s
