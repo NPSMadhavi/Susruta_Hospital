@@ -35,6 +35,7 @@ type Settings = {
   smtpConfigured: boolean;
   doctorPortalConfigured: boolean;
   pharmacyPortalConfigured: boolean;
+  inhouseAdminPortalConfigured: boolean;
   meetingLink: string | null;
   phonepeQrObjectPath: string | null;
   patientIdPrefix: string;
@@ -177,6 +178,8 @@ export default function AdminSettings() {
   const [showDoctorPass, setShowDoctorPass] = useState(false);
   const [pharmacyPassword, setPharmacyPassword] = useState("");
   const [showPharmacyPass, setShowPharmacyPass] = useState(false);
+  const [inhouseAdminPassword, setInhouseAdminPassword] = useState("");
+  const [showInhouseAdminPass, setShowInhouseAdminPass] = useState(false);
   const [qrUploading, setQrUploading] = useState(false);
   const queryClient = useQueryClient();
   const [featureUpdating, setFeatureUpdating] = useState<string | null>(null);
@@ -241,6 +244,7 @@ export default function AdminSettings() {
       if (!passChanged) delete payload.smtpPass;
       if (doctorPassword.trim()) payload.doctorPassword = doctorPassword;
       if (pharmacyPassword.trim()) payload.pharmacyPassword = pharmacyPassword;
+      if (inhouseAdminPassword.trim()) payload.inhouseAdminPassword = inhouseAdminPassword;
       if (payload.patientIdCurrentNumber !== undefined) {
         payload.patientIdCurrentNumber = parseInt(String(payload.patientIdCurrentNumber || 0), 10) || 0;
       }
@@ -255,6 +259,7 @@ export default function AdminSettings() {
       setPassChanged(false);
       setDoctorPassword("");
       setPharmacyPassword("");
+      setInhouseAdminPassword("");
       setSaveResult({ ok: true, msg: "Settings saved successfully." });
       await queryClient.invalidateQueries({ queryKey: ["/api/admin/settings"] });
     } catch (err: any) {
@@ -769,6 +774,42 @@ export default function AdminSettings() {
                 </div>
                 <p className="text-xs text-muted-foreground mt-1.5">Cannot be recovered — only reset.</p>
               </div>
+            </Card>
+
+            <Card title="In-House Admin Portal Access" subtitle="Set the shared password for authorized In-House Admin staff to access the portal at /inhouseadmin." icon={Shield}>
+              <div className={cn(
+                "flex items-center gap-2.5 rounded-xl px-4 py-3 text-sm font-medium",
+                form.inhouseAdminPortalConfigured ? "bg-green-50 text-green-700 border border-green-200" : "bg-amber-50 text-amber-700 border border-amber-200"
+              )}>
+                {form.inhouseAdminPortalConfigured
+                  ? <><CheckCircle2 size={15} /> In-House Admin portal is configured</>
+                  : <><AlertCircle size={15} /> In-House Admin portal password not yet set — staff cannot log in</>}
+              </div>
+              <div>
+                <label className={labelCls}>
+                  {form.inhouseAdminPortalConfigured ? "Change In-House Admin Portal Password" : "Set In-House Admin Portal Password"}
+                </label>
+                <div className="relative">
+                  <Lock size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                  <input
+                    type={showInhouseAdminPass ? "text" : "password"}
+                    value={inhouseAdminPassword}
+                    onChange={e => setInhouseAdminPassword(e.target.value)}
+                    placeholder={form.inhouseAdminPortalConfigured ? "Leave blank to keep current password" : "Set a new password"}
+                    autoComplete="new-password"
+                    className={cn(inputCls, "pl-9 pr-10")}
+                  />
+                  <button type="button" onClick={() => setShowInhouseAdminPass(v => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
+                    {showInhouseAdminPass ? <EyeOff size={14} /> : <Eye size={14} />}
+                  </button>
+                </div>
+                <p className="text-xs text-muted-foreground mt-1.5">Cannot be recovered — only reset.</p>
+              </div>
+              <a href="/inhouseadmin" target="_blank" rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-sm text-primary font-semibold hover:underline">
+                <Shield size={13} /> Open In-House Admin Portal →
+              </a>
             </Card>
           </div>
         )}

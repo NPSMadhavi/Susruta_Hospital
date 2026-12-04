@@ -77,8 +77,8 @@ export default function AdminDashboard() {
       .finally(() => setOnlineLoading(false));
   }, []);
 
-  const pending = appointments.filter(a => a.status === 'pending').length;
-  const confirmed = appointments.filter(a => a.status === 'confirmed').length;
+  const pending = appointments.filter(a => a.status === 'pending' || a.status === 'confirmed').length;
+  const completedOffline = appointments.filter(a => (a.status as string) === 'completed').length;
   const completedOnline = onlineAppts.filter(a => a.status === 'completed').length;
 
   const formatTime12h = (timeStr?: string) => {
@@ -91,6 +91,9 @@ export default function AdminDashboard() {
   };
 
   const formatStatus = (s: string) => {
+    if (s === "confirmed") return "Pending";
+    if (s === "in_queue") return "In Queue";
+    if (s === "in_progress") return "In Progress";
     if (s === "reschedule_proposed" || s === "reschedule_accepted") return "Rescheduled";
     return s ? s.charAt(0).toUpperCase() + s.slice(1) : "Pending";
   };
@@ -152,10 +155,10 @@ export default function AdminDashboard() {
 
         <div className="bg-white p-6 rounded-2xl border border-border shadow-sm">
           <div className="flex items-center justify-between mb-4">
-            <h3 className="font-semibold text-muted-foreground text-sm">Confirmed Offline<br></br> Consultations</h3>
+            <h3 className="font-semibold text-muted-foreground text-sm">Completed Offline<br></br> Consultations</h3>
             <div className="p-2 bg-green-500/10 text-green-600 rounded-lg"><CalendarIcon size={18}/></div>
           </div>
-          <p className="text-4xl font-bold font-sans text-green-600">{isLoading ? '-' : confirmed}</p>
+          <p className="text-4xl font-bold font-sans text-green-600">{isLoading ? '-' : completedOffline}</p>
         </div>
 
         <div className="bg-white p-6 rounded-2xl border border-border shadow-sm">
@@ -204,8 +207,10 @@ export default function AdminDashboard() {
                             ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                             : apt.status.toLowerCase() === 'pending'
                             ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                            : apt.status.toLowerCase() === 'confirmed'
-                            ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                            : apt.status.toLowerCase() === 'in queue'
+                            ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                            : apt.status.toLowerCase() === 'in progress'
+                            ? 'bg-orange-50 text-orange-700 border border-orange-200'
                             : apt.status.toLowerCase() === 'rescheduled'
                             ? 'bg-orange-50 text-orange-700 border border-orange-200'
                             : 'bg-gray-50 text-gray-700 border border-gray-200'

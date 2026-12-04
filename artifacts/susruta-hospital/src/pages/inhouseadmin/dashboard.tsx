@@ -1,0 +1,1632 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation } from "wouter";
+import {
+  AlertCircle,
+  Banknote,
+  Calendar,
+  CalendarClock,
+  CheckCircle2,
+  Loader2,
+  Moon,
+  Plus,
+  Printer,
+  RefreshCw,
+  Search,
+  Send,
+  Smartphone,
+  Sun,
+  Trash2,
+  UserCheck,
+  UserPlus,
+  X,
+  XCircle,
+} from "lucide-react";
+import { InHouseAdminLayout } from "@/components/inhouseadmin/InHouseAdminLayout";
+import {
+  OfflineReceiptModal,
+  type ReceiptAppointment,
+} from "@/components/appointments/OfflineReceiptModal";
+import { cn } from "@/lib/utils";
+import { todayIST, fmtTimeIST, getDefaultOfflineSession } from "@/lib/ist";
+import { formatToken } from "@/lib/token-utils";
+import { useToast } from "@/hooks/use-toast";
+
+const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
+const API = `${BASE}/api/inhouse-admin`;
+
+interface TodayAppointment extends ReceiptAppointment {
+  patientId?: number | null;
+  reason?: string | null;
+  status: string;
+  arrivedAt?: string | null;
+  schedulingType?: string | null;
+  sessionName?: string | null;
+  tokenStatus?: string | null;
+  queueEnteredAt?: string | null;
+  queuePosition?: number | null;
+  sentToDoctorAt?: string | null;
+  completedAt?: string | null;
+  paidAt?: string | null;
+  paymentAmount?: number | null;
+  followUpDate?: string | null;
+  followUpConfirmed?: boolean;
+  createdAt?: string | null;
+}
+
+type SessionFilter = "all" | "morning" | "evening";
+type StatusFilter =
+  | "all"
+  | "pending"
+  | "arrived"
+  | "in_queue"
+  | "in_progress"
+  | "completed"
+  | "cancelled";
+
+const STATUS_LABELS: Record<string, string> = {
+  pending: "Pending",
+  arrived: "Arrived",
+  rescheduled: "Rescheduled",
+  reschedule_proposed: "Rescheduled",
+  in_queue: "In Queue",
+  in_progress: "In Progress",
+  completed: "Completed",
+  cancelled: "Cancelled",
+};
+
+const STATUS_FILTER_TABS: Array<{ key: StatusFilter; label: string }> = [
+  { key: "all", label: "All" },
+  { key: "pending", label: "Pending" },
+  { key: "completed", label: "Completed" },
+  { key: "cancelled", label: "Cancelled" },
+];
+
+const STATUS_PILL_STYLES: Record<string, { bg: string }> = {
+  pending: {
+    bg: "bg-amber-50 text-amber-800 border-amber-200",
+  },
+  arrived: {
+    bg: "bg-teal-50 text-teal-800 border-teal-200",
+  },
+  rescheduled: {
+    bg: "bg-orange-50 text-orange-800 border-orange-200",
+  },
+  reschedule_proposed: {
+    bg: "bg-orange-50 text-orange-800 border-orange-200",
+  },
+  in_queue: {
+    bg: "bg-indigo-50 text-indigo-800 border-indigo-200",
+  },
+  in_progress: {
+    bg: "bg-orange-50 text-orange-800 border-orange-200",
+  },
+  completed: {
+    bg: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  },
+  cancelled: {
+    bg: "bg-red-50 text-red-700 border-red-200",
+  },
+};
+
+function getSessionForAppointment(appt: TodayAppointment): "morning" | "evening" | null {
+  const sess = appt.sessionName?.toLowerCase();
+  if (sess === "morning" || sess === "evening") return sess;
+  if (appt.notes) {
+    try {
+      const parsed = JSON.parse(appt.notes);
+      if (parsed.sessionName === "morning" || parsed.sessionName === "evening") {
+        return parsed.sessionName;
+      }
+    } catch {}
+  }
+  if (appt.timeSlot) {
+    const ts = appt.timeSlot.toLowerCase();
+    if (
+      ts.includes("10 am") ||
+      ts.includes("morning") ||
+      ts.includes("1:30 pm") ||
+      ts.includes("1 pm") ||
+      ts.includes("10:00") ||
+      ts.includes("11:") ||
+      ts.includes("12:") ||
+      ts.includes("13:")
+    ) {
+      return "morning";
+    }
+    if (
+      ts.includes("6 pm") ||
+      ts.includes("evening") ||
+      ts.includes("4 pm") ||
+      ts.includes("10 pm") ||
+      ts.includes("18:") ||
+      ts.includes("19:") ||
+      ts.includes("20:") ||
+      ts.includes("21:")
+    ) {
+      return "evening";
+    }
+  }
+  return null;
+}
+
+function getDisplayToken(appt: TodayAppointment): string | null {
+  if (appt.paymentStatus !== "paid") return null;
+  let raw: string | number | null | undefined = appt.tokenNumber ?? appt.token;
+  if ((raw === null || raw === undefined || raw === "") && appt.notes) {
+    try {
+      const parsed = JSON.parse(appt.notes);
+      raw = parsed.token ?? parsed.tokenNumber ?? null;
+    } catch {}
+  }
+  if (raw === null || raw === undefined || raw === "") return null;
+  return formatToken(raw);
+}
+
+function formatLongISTDate(dateStr: string): string {
+  try {
+    return new Date(`${dateStr}T00:00:00+05:30`).toLocaleDateString("en-IN", {
+      timeZone: "Asia/Kolkata",
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    });
+  } catch {
+    return dateStr;
+  }
+}
+
+export default function InHouseAdminDashboard() {
+  const [, navigate] = useLocation();
+  const { toast } = useToast();
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const [todayDate, setTodayDate] = useState<string>(() => todayIST());
+  const [selectedDate, setSelectedDate] = useState<string>(() => todayIST());
+  const [eveningQueueActive, setEveningQueueActive] = useState<boolean>(false);
+  const [appointments, setAppointments] = useState<TodayAppointment[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [sessionFilter, setSessionFilter] = useState<SessionFilter>("all");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+
+  const [updatingId, setUpdatingId] = useState<number | null>(null);
+  const [payModalAppt, setPayModalAppt] = useState<TodayAppointment | null>(null);
+  const [selectedPayMode, setSelectedPayMode] = useState<"cash" | "upi">("cash");
+  const [receiptAppt, setReceiptAppt] = useState<TodayAppointment | null>(null);
+  const [detailAppt, setDetailAppt] = useState<TodayAppointment | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<TodayAppointment | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  // Bulk Reschedule Modal state (In-House Admin only)
+  const [bulkRescheduleOpen, setBulkRescheduleOpen] = useState(false);
+  const [selectedRescheduleIds, setSelectedRescheduleIds] = useState<number[]>([]);
+  const [rescheduleTargetDate, setRescheduleTargetDate] = useState<string>(() => todayIST());
+  const [rescheduleTargetSession, setRescheduleTargetSession] = useState<"morning" | "evening">("morning");
+  const [rescheduleSlots, setRescheduleSlots] = useState<{
+    morning: { label: string; isAvailable: boolean };
+    evening: { label: string; isAvailable: boolean };
+  } | null>(null);
+  const [loadingRescheduleSlots, setLoadingRescheduleSlots] = useState(false);
+  const [reschedulingBulk, setReschedulingBulk] = useState(false);
+  const [rescheduleError, setRescheduleError] = useState("");
+
+  const [cancelTarget, setCancelTarget] = useState<TodayAppointment | null>(null);
+
+  const fetchAppointments = useCallback(async (isBackground = false, dateParam: string = selectedDate) => {
+    if (isBackground) setRefreshing(true);
+    else setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch(`${API}/appointments?date=${encodeURIComponent(dateParam)}`, {
+        credentials: "include",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.message || "Failed to load appointments.");
+      }
+      if (data?.today) setTodayDate(data.today);
+      if (typeof data?.eveningQueueActive === "boolean") {
+        setEveningQueueActive(data.eveningQueueActive);
+      }
+      const list = Array.isArray(data?.appointments) ? data.appointments : [];
+      setAppointments(
+        list.map((a: TodayAppointment) => ({
+          ...a,
+          status: a.status === "confirmed" ? "pending" : a.status,
+        }))
+      );
+    } catch (err: any) {
+      setError(err?.message || "Failed to load appointments.");
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [selectedDate]);
+
+  useEffect(() => {
+    fetchAppointments(false, selectedDate);
+  }, [fetchAppointments, selectedDate]);
+
+  // Real-time SSE sync with Doctor Portal & other admin tabs
+  useEffect(() => {
+    let es: EventSource | null = null;
+    const connect = () => {
+      if (es) es.close();
+      es = new EventSource(`${API}/appointments/stream`, { withCredentials: true });
+      es.addEventListener("queue_updated", () => {
+        fetchAppointments(true, selectedDate);
+      });
+    };
+    const onPageHide = () => {
+      if (es) {
+        es.close();
+        es = null;
+      }
+    };
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) {
+        connect();
+        fetchAppointments(true, selectedDate);
+      }
+    };
+    connect();
+    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("pageshow", onPageShow);
+      if (es) es.close();
+    };
+  }, [fetchAppointments, selectedDate]);
+
+  // Keyboard shortcut: `/` to focus search
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "/") return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable) {
+        return;
+      }
+      e.preventDefault();
+      searchInputRef.current?.focus();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const matchesSearch = useCallback(
+    (appt: TodayAppointment) => {
+      const q = searchQuery.trim().toLowerCase();
+      if (!q) return true;
+      const name = (appt.patientName || "").toLowerCase();
+      const pid = (appt.patientCode || "").toLowerCase();
+      const tok = (getDisplayToken(appt) || "").toLowerCase();
+      const rawTok = appt.tokenNumber != null ? String(appt.tokenNumber) : "";
+      const phone = (appt.patientPhone || "").toLowerCase();
+      return (
+        name.includes(q) ||
+        pid.includes(q) ||
+        tok.includes(q) ||
+        rawTok.includes(q) ||
+        phone.includes(q)
+      );
+    },
+    [searchQuery]
+  );
+
+  // Appointments matching search (used for session counts)
+  const searchMatched = useMemo(
+    () => appointments.filter(matchesSearch),
+    [appointments, matchesSearch]
+  );
+
+  const sessionCounts = useMemo(() => {
+    let morning = 0;
+    let evening = 0;
+    for (const a of searchMatched) {
+      const s = getSessionForAppointment(a);
+      if (s === "morning") morning += 1;
+      else if (s === "evening") evening += 1;
+    }
+    return {
+      all: searchMatched.length,
+      morning,
+      evening,
+    };
+  }, [searchMatched]);
+
+  // Appointments matching search + session (used for status counts)
+  const sessionAndSearchMatched = useMemo(() => {
+    if (sessionFilter === "all") return searchMatched;
+    return searchMatched.filter((a) => getSessionForAppointment(a) === sessionFilter);
+  }, [searchMatched, sessionFilter]);
+
+  const statusCounts = useMemo(() => {
+    const counts: Record<StatusFilter, number> = {
+      all: sessionAndSearchMatched.length,
+      pending: 0,
+      arrived: 0,
+      in_queue: 0,
+      in_progress: 0,
+      completed: 0,
+      cancelled: 0,
+    };
+    for (const a of sessionAndSearchMatched) {
+      const st = a.status as StatusFilter;
+      if (st in counts && st !== "all") {
+        counts[st] += 1;
+      }
+    }
+    return counts;
+  }, [sessionAndSearchMatched]);
+
+  const sessionQueueCounts = useMemo(() => {
+    let morning = 0;
+    let evening = 0;
+    for (const a of appointments) {
+      if (a.status === "in_queue") {
+        const s = getSessionForAppointment(a);
+        if (s === "morning") morning += 1;
+        else if (s === "evening") evening += 1;
+      }
+    }
+    return { morning, evening };
+  }, [appointments]);
+
+  const sortByTokenNumber = useCallback((list: TodayAppointment[]) => {
+    return [...list].sort((a, b) => {
+      const tokA = a.tokenNumber ?? (getDisplayToken(a) ? parseInt(getDisplayToken(a)!, 10) : 999999);
+      const tokB = b.tokenNumber ?? (getDisplayToken(b) ? parseInt(getDisplayToken(b)!, 10) : 999999);
+      if (!isNaN(tokA) && !isNaN(tokB) && tokA !== tokB) return tokA - tokB;
+      return a.id - b.id;
+    });
+  }, []);
+
+  // Auto-check every 60s when viewing today before Evening queue activates (e.g. crossing Morning end time)
+  useEffect(() => {
+    if (selectedDate !== todayDate || eveningQueueActive) return;
+    const timer = setInterval(() => {
+      fetchAppointments(true, selectedDate);
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, [selectedDate, todayDate, eveningQueueActive, fetchAppointments]);
+
+  const filteredAppointments = useMemo(() => {
+    const base =
+      statusFilter === "all"
+        ? sessionAndSearchMatched
+        : sessionAndSearchMatched.filter((a) => a.status === statusFilter);
+    if (sessionFilter === "all") {
+      const morning = sortByTokenNumber(
+        base.filter((a) => getSessionForAppointment(a) !== "evening")
+      );
+      const evening = sortByTokenNumber(
+        base.filter((a) => getSessionForAppointment(a) === "evening")
+      );
+      return [...morning, ...evening];
+    }
+    return sortByTokenNumber(base);
+  }, [sessionAndSearchMatched, statusFilter, sessionFilter, sortByTokenNumber]);
+
+  const pendingAppointments = useMemo(
+    () => appointments.filter((a) => a.status === "pending"),
+    [appointments]
+  );
+
+  const loadRescheduleSlots = useCallback(async (dateStr: string) => {
+    setLoadingRescheduleSlots(true);
+    try {
+      const res = await fetch(`${BASE}/api/appointments/offline/slots-status?date=${encodeURIComponent(dateStr)}`, {
+        credentials: "include",
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const defM = getDefaultOfflineSession(dateStr, "morning");
+        const defE = getDefaultOfflineSession(dateStr, "evening");
+        const m = data.morning ?? defM;
+        const e = data.evening ?? defE;
+        setRescheduleSlots({
+          morning: {
+            label: (m.label || defM.label).replace(/\s*-\s*/g, " – "),
+            isAvailable: Boolean(m.isAvailable && !m.isExceeded && (m.remaining ?? 0) > 0 && m.label !== "Closed" && m.label !== "Closed on Sunday"),
+          },
+          evening: {
+            label: (e.label || defE.label).replace(/\s*-\s*/g, " – "),
+            isAvailable: Boolean(e.isAvailable && !e.isExceeded && (e.remaining ?? 0) > 0 && e.label !== "Closed" && e.label !== "Closed on Sunday"),
+          },
+        });
+      } else {
+        setRescheduleSlots(null);
+      }
+    } catch {
+      setRescheduleSlots(null);
+    } finally {
+      setLoadingRescheduleSlots(false);
+    }
+  }, []);
+
+  const openBulkRescheduleModal = () => {
+    const defaultTarget = selectedDate >= todayDate ? selectedDate : todayDate;
+    setSelectedRescheduleIds(pendingAppointments.map((a) => a.id));
+    setRescheduleTargetDate(defaultTarget);
+    setRescheduleTargetSession("morning");
+    setRescheduleError("");
+    setBulkRescheduleOpen(true);
+    loadRescheduleSlots(defaultTarget);
+  };
+
+  const toggleRescheduleId = (id: number) => {
+    setSelectedRescheduleIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const handleBulkRescheduleSave = async () => {
+    if (reschedulingBulk) return;
+    if (selectedRescheduleIds.length === 0) {
+      setRescheduleError("Please select at least one pending patient.");
+      return;
+    }
+    if (!rescheduleTargetDate || rescheduleTargetDate < todayDate) {
+      setRescheduleError("Please select today or an upcoming date.");
+      return;
+    }
+
+    setRescheduleError("");
+    setReschedulingBulk(true);
+    try {
+      const slotLabel =
+        rescheduleTargetSession === "morning"
+          ? rescheduleSlots?.morning.label || "10:00 AM – 01:30 PM"
+          : rescheduleSlots?.evening.label || "06:00 PM – 10:00 PM";
+
+      const res = await fetch(`${API}/appointments/bulk-reschedule`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          appointmentIds: selectedRescheduleIds,
+          date: rescheduleTargetDate,
+          sessionName: rescheduleTargetSession,
+          timeSlot: slotLabel,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.message || "Failed to reschedule appointments.");
+      setBulkRescheduleOpen(false);
+      await fetchAppointments(true, selectedDate);
+      toast({
+        title: "Appointments rescheduled",
+        description: `${data.count || selectedRescheduleIds.length} appointment(s) moved to ${rescheduleTargetDate} (${rescheduleTargetSession}) and prioritized first.`,
+      });
+    } catch (err: any) {
+      setRescheduleError(err?.message || "Failed to reschedule appointments.");
+    } finally {
+      setReschedulingBulk(false);
+    }
+  };
+
+  const handleMarkArrived = async (apptId: number) => {
+    if (updatingId === apptId) return;
+    setUpdatingId(apptId);
+    try {
+      const res = await fetch(`${API}/appointments/${apptId}/arrive`, {
+        method: "PATCH",
+        credentials: "include",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.message || "Failed to mark as arrived.");
+      await fetchAppointments(true, selectedDate);
+      toast({
+        title: "Marked as Arrived",
+        description: "Patient is marked as Arrived. Collect payment to generate token and add to queue.",
+      });
+    } catch (err: any) {
+      toast({
+        title: "Action failed",
+        description: err?.message || "Could not mark appointment as arrived.",
+        variant: "destructive",
+      });
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const handleCancelConfirm = async () => {
+    if (!cancelTarget || updatingId === cancelTarget.id) return;
+    setUpdatingId(cancelTarget.id);
+    try {
+      const res = await fetch(`${API}/appointments/${cancelTarget.id}/cancel`, {
+        method: "PATCH",
+        credentials: "include",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.message || "Failed to cancel appointment.");
+      setCancelTarget(null);
+      await fetchAppointments(true, selectedDate);
+      toast({
+        title: "Appointment cancelled",
+        description: `${cancelTarget.patientName}'s appointment has been cancelled.`,
+      });
+    } catch (err: any) {
+      toast({
+        title: "Cancel failed",
+        description: err?.message || "Could not cancel appointment.",
+        variant: "destructive",
+      });
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const handleMarkPaid = async (apptId: number, mode: "cash" | "upi") => {
+    if (updatingId === apptId) return;
+    setUpdatingId(apptId);
+    try {
+      const res = await fetch(`${API}/appointments/${apptId}/pay`, {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.message || "Failed to record payment.");
+      setPayModalAppt(null);
+      await fetchAppointments(true, selectedDate);
+      toast({
+        title: "Payment recorded",
+        description: `Marked as Paid via ${mode.toUpperCase()}. Token generated and added to queue.`,
+      });
+    } catch (err: any) {
+      toast({
+        title: "Payment failed",
+        description: err?.message || "Could not record payment.",
+        variant: "destructive",
+      });
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const handleAddToQueue = async (apptId: number) => {
+    if (updatingId === apptId) return;
+    setUpdatingId(apptId);
+    try {
+      const res = await fetch(`${API}/appointments/${apptId}/add-to-queue`, {
+        method: "PATCH",
+        credentials: "include",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.message || "Failed to add patient to queue.");
+      await fetchAppointments(true, selectedDate);
+      toast({
+        title: "Added to Queue",
+        description: "Patient is now In Queue and eligible to be sent to the doctor.",
+      });
+    } catch (err: any) {
+      toast({
+        title: "Action failed",
+        description: err?.message || "Could not add patient to queue.",
+        variant: "destructive",
+      });
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const handleSendToDoctor = async (apptId: number) => {
+    if (updatingId === apptId) return;
+    setUpdatingId(apptId);
+    try {
+      const res = await fetch(`${API}/appointments/${apptId}/send-to-doctor`, {
+        method: "PATCH",
+        credentials: "include",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.message || "Failed to send patient to doctor.");
+      await fetchAppointments(true, selectedDate);
+      toast({
+        title: "Sent to Doctor",
+        description: "Patient is now In Progress in the Doctor Portal.",
+      });
+    } catch (err: any) {
+      toast({
+        title: "Action failed",
+        description: err?.message || "Could not send patient to doctor.",
+        variant: "destructive",
+      });
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(`${API}/appointments/${deleteTarget.id}`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data?.message || "Failed to delete appointment.");
+      }
+      setDeleteTarget(null);
+      await fetchAppointments(true, selectedDate);
+      toast({ title: "Appointment deleted" });
+    } catch (err: any) {
+      toast({
+        title: "Delete failed",
+        description: err?.message || "Could not delete appointment.",
+        variant: "destructive",
+      });
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const hasActiveFilters =
+    searchQuery.trim() !== "" || sessionFilter !== "all" || statusFilter !== "all";
+
+  return (
+    <InHouseAdminLayout>
+      <div className="space-y-5">
+        {/* Breadcrumb + Header Row */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl sm:text-[28px] font-bold text-[#1E293B] tracking-tight leading-tight">
+              {selectedDate === todayDate ? "Today's Appointments" : "Appointments"}
+            </h1>
+            <p className="text-xs sm:text-sm text-[#64748B] mt-1">
+              {formatLongISTDate(selectedDate)} &bull; {appointments.length}{" "}
+              {appointments.length === 1 ? "appointment" : "appointments"}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2.5 self-start sm:self-auto flex-wrap">
+            {/* Date Selection before Refresh */}
+            <div className="inline-flex items-center gap-1.5 bg-white px-3 h-10 rounded-full border border-[#E5E2DC]">
+              <Calendar size={14} className="text-[#64748B] shrink-0" />
+              <input
+                type="date"
+                aria-label="Select appointment date"
+                value={selectedDate}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSelectedDate(val || todayDate);
+                  setStatusFilter("all");
+                }}
+                className="text-xs font-semibold text-[#1E293B] bg-transparent border-0 outline-none cursor-pointer"
+              />
+              {selectedDate !== todayDate && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedDate(todayDate);
+                    setStatusFilter("all");
+                  }}
+                  className="text-[11px] font-bold text-[#D95B2F] hover:underline pl-1 cursor-pointer"
+                >
+                  Today
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => fetchAppointments(true, selectedDate)}
+              disabled={refreshing}
+              title="Refresh appointments"
+              className="w-10 h-10 rounded-full bg-white border border-[#E5E2DC] text-[#475569] hover:text-[#1E293B] hover:bg-[#FAF9F6] flex items-center justify-center transition-colors cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw size={15} className={cn(refreshing && "animate-spin")} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate("/inhouseadmin/offline-register")}
+              className="inline-flex items-center gap-2 bg-[#D95B2F] hover:bg-[#c04e26] text-white text-sm font-semibold px-5 py-2.5 rounded-full shadow-[0_6px_18px_rgba(217,91,47,0.28)] transition-all cursor-pointer"
+            >
+              <Plus size={16} />
+              Create New Token
+            </button>
+          </div>
+        </div>
+
+        {/* Search & Session Filter Row */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="relative flex-1 max-w-md">
+            <Search
+              size={15}
+              className="absolute left-4 top-1/2 -translate-y-1/2 text-[#94A3B8] pointer-events-none"
+            />
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search by name, patient ID, token or phone"
+              className="w-full h-11 pl-10 pr-12 rounded-full bg-white border border-[#E5E2DC] text-sm text-[#1E293B] placeholder:text-[#94A3B8] outline-none focus:border-[#D95B2F]/60 focus:ring-2 focus:ring-[#D95B2F]/10 transition-all"
+            />
+            {searchQuery ? (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                aria-label="Clear search"
+                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#94A3B8] hover:text-[#334155] p-1 cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            ) : (
+              <kbd className="absolute right-3.5 top-1/2 -translate-y-1/2 bg-[#F8F7F4] border border-[#E5E2DC] text-[#64748B] text-[11px] font-mono px-2 py-0.5 rounded-md pointer-events-none">
+                /
+              </kbd>
+            )}
+          </div>
+
+          {/* Session Segmented Filter */}
+          <div className="inline-flex flex-wrap items-center gap-1 bg-[#EFECE6]/80 p-1 rounded-full border border-[#E5E2DC] self-start lg:self-auto">
+            <button
+              type="button"
+              onClick={() => setSessionFilter("all")}
+              className={cn(
+                "inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-medium transition-all cursor-pointer",
+                sessionFilter === "all"
+                  ? "bg-white text-[#1E293B] font-semibold shadow-xs"
+                  : "text-[#475569] hover:text-[#1E293B]"
+              )}
+            >
+              <span>All</span>
+              <span
+                className={cn(
+                  "text-[11px] px-1.5 py-0.5 rounded-full font-bold",
+                  sessionFilter === "all"
+                    ? "bg-[#FDF2EE] text-[#D95B2F]"
+                    : "bg-white/70 text-[#64748B]"
+                )}
+              >
+                {sessionCounts.all}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSessionFilter("morning")}
+              className={cn(
+                "inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium transition-all cursor-pointer",
+                sessionFilter === "morning"
+                  ? "bg-white text-[#1E293B] font-semibold shadow-xs"
+                  : "text-[#475569] hover:text-[#1E293B]"
+              )}
+            >
+              <Sun size={13} className="text-[#64748B]" />
+              <span>Morning session</span>
+              <span
+                className={cn(
+                  "text-[11px] px-1.5 py-0.5 rounded-full font-bold",
+                  sessionFilter === "morning"
+                    ? "bg-[#FDF2EE] text-[#D95B2F]"
+                    : "bg-white/70 text-[#64748B]"
+                )}
+              >
+                {sessionCounts.morning}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSessionFilter("evening")}
+              className={cn(
+                "inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium transition-all cursor-pointer",
+                sessionFilter === "evening"
+                  ? "bg-white text-[#1E293B] font-semibold shadow-xs"
+                  : "text-[#475569] hover:text-[#1E293B]"
+              )}
+            >
+              <Moon size={13} className="text-[#64748B]" />
+              <span>Evening session</span>
+              <span
+                className={cn(
+                  "text-[11px] px-1.5 py-0.5 rounded-full font-bold",
+                  sessionFilter === "evening"
+                    ? "bg-[#FDF2EE] text-[#D95B2F]"
+                    : "bg-white/70 text-[#64748B]"
+                )}
+              >
+                {sessionCounts.evening}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {/* Status Filter Pills + Right-Side Reschedule Button */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {STATUS_FILTER_TABS.map((tab) => {
+              const active = statusFilter === tab.key;
+              const count = statusCounts[tab.key];
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.key)}
+                  className={cn(
+                    "inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer",
+                    active
+                      ? "bg-[#D95B2F] text-white shadow-[0_4px_12px_rgba(217,91,47,0.28)]"
+                      : "bg-white text-[#334155] border border-[#E5E2DC] hover:bg-[#FAF9F6]"
+                  )}
+                >
+                  <span>{tab.label}</span>
+                  <span
+                    className={cn(
+                      "text-[11px] px-1.5 py-0.5 rounded-full font-bold leading-none",
+                      active
+                        ? "bg-white/20 text-white"
+                        : "bg-[#F3F0EA] text-[#64748B]"
+                    )}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={openBulkRescheduleModal}
+            className="inline-flex items-center gap-1.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold px-4 py-2 rounded-full shadow-xs transition-colors cursor-pointer"
+          >
+            <RefreshCw size={13} />
+            <span>Reschedule</span>
+            {pendingAppointments.length > 0 && (
+              <span className="bg-white/25 text-white text-[11px] px-1.5 py-0.5 rounded-full leading-none">
+                {pendingAppointments.length}
+              </span>
+            )}
+          </button>
+        </div>
+
+        {/* Error State */}
+        {error && (
+          <div className="bg-red-50 border border-red-200 rounded-2xl p-4 flex items-center justify-between gap-4 text-sm text-red-700">
+            <div className="flex items-center gap-2.5">
+              <AlertCircle size={18} className="shrink-0" />
+              <span>{error}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => fetchAppointments(false, selectedDate)}
+              className="px-3.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer shrink-0"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        {/* Table Card */}
+        <div className="bg-white rounded-2xl border border-[#EAE6DF] shadow-xs overflow-hidden">
+          {loading ? (
+            <div className="py-20 flex flex-col items-center justify-center gap-3 text-[#64748B]">
+              <Loader2 className="w-7 h-7 animate-spin text-[#D95B2F]" />
+              <p className="text-sm font-medium">
+                Loading appointments...
+              </p>
+            </div>
+          ) : filteredAppointments.length === 0 ? (
+            <div className="py-16 px-4 text-center">
+              <p className="text-base font-semibold text-[#1E293B]">
+                {appointments.length === 0
+                  ? `No appointments scheduled for ${selectedDate === todayDate ? "today" : selectedDate}`
+                  : "No appointments match your filters"}
+              </p>
+              <p className="text-xs text-[#64748B] mt-1">
+                {appointments.length === 0
+                  ? "Use Create New Token to book a walk-in or advance appointment."
+                  : "Try clearing the search query or switching session/status filters."}
+              </p>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery("");
+                    setSessionFilter("all");
+                    setStatusFilter("all");
+                  }}
+                  className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#FDF2EE] text-[#D95B2F] text-xs font-semibold hover:bg-[#FAE4DC] transition-colors cursor-pointer"
+                >
+                  Clear filters
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-[#EFECE6] text-[12px] font-semibold text-[#64748B] bg-[#FCFBFA]">
+                    <th className="py-3.5 px-5 whitespace-nowrap">Patient ID</th>
+                    <th className="py-3.5 px-4 whitespace-nowrap">Token</th>
+                    <th className="py-3.5 px-4 whitespace-nowrap">Name</th>
+                    <th className="py-3.5 px-4 whitespace-nowrap">Session</th>
+                    <th className="py-3.5 px-4 whitespace-nowrap">Phone</th>
+                    <th className="py-3.5 px-4 whitespace-nowrap">Payment</th>
+                    <th className="py-3.5 px-4 whitespace-nowrap">Status</th>
+                    <th className="py-3.5 px-5 whitespace-nowrap text-left">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F3F0EA] text-sm">
+                  {filteredAppointments.map((appt) => {
+                    const token = getDisplayToken(appt);
+                    const session = getSessionForAppointment(appt);
+                    const isPaid = appt.paymentStatus === "paid";
+                    const stStyle = STATUS_PILL_STYLES[appt.status] || {
+                      bg: "bg-slate-100 text-slate-700 border-slate-200",
+                    };
+                    const statusLabel =
+                      appt.status === "arrived" && isPaid
+                        ? "Pending"
+                        : STATUS_LABELS[appt.status] || appt.status;
+                    const isUpdating = updatingId === appt.id;
+                    const isFutureAppt = appt.date > todayDate;
+                    const sessionActiveQueueCount =
+                      session === "evening" ? sessionQueueCounts.evening : sessionQueueCounts.morning;
+                    const canEnterQueueNow =
+                      !(session === "evening" && !eveningQueueActive) && sessionActiveQueueCount < 3;
+
+                    return (
+                      <tr
+                        key={appt.id}
+                        className="hover:bg-[#FAF9F6]/70 transition-colors"
+                      >
+                        {/* Patient ID */}
+                        <td className="py-3.5 px-5 whitespace-nowrap">
+                          <span className="inline-block bg-[#FDF2EE] text-[#D95B2F] font-mono font-semibold text-xs px-2.5 py-1 rounded-full">
+                            {appt.patientCode || "—"}
+                          </span>
+                        </td>
+
+                        {/* Token */}
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          {token ? (
+                            <span className="inline-block bg-[#FEF7E6] text-[#B45309] border border-[#FDE68A] font-mono font-semibold text-xs px-2.5 py-1 rounded-full">
+                              {token}
+                            </span>
+                          ) : (
+                            <span className="text-xs text-[#94A3B8]">—</span>
+                          )}
+                        </td>
+
+                        {/* Name */}
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          <span className="font-semibold text-[#1E293B] text-sm">
+                            {appt.patientName}
+                          </span>
+                        </td>
+
+                        {/* Session */}
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          <div>
+                            <div className="text-xs font-medium text-[#1E293B]">
+                              {session === "morning"
+                                ? "Morning session"
+                                : session === "evening"
+                                ? "Evening session"
+                                : "Consultation"}
+                            </div>
+                            <div className="text-[11px] text-[#64748B] mt-0.5">
+                              {appt.timeSlot || ""}
+                            </div>
+                          </div>
+                        </td>
+                        {/* Phone */}
+                        <td className="py-3.5 px-4 whitespace-nowrap text-xs font-mono text-[#475569]">
+                          {appt.patientPhone || "N/A"}
+                        </td>
+
+                        {/* Payment */}
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          <span
+                            className={cn(
+                              "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border",
+                              isPaid
+                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                : "bg-amber-50 text-amber-800 border-amber-200"
+                            )}
+                          >
+                            {isPaid ? "Paid" : "Unpaid"}
+                          </span>
+                        </td>
+
+                        {/* Status Badge (Read-only, no colored dot) */}
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          <span
+                            className={cn(
+                              "inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold border",
+                              stStyle.bg
+                            )}
+                          >
+                            {statusLabel}
+                          </span>
+                        </td>
+
+                        {/* Actions (Dynamic workflow buttons) */}
+                        <td className="py-3.5 px-5 whitespace-nowrap text-left">
+                          <div className="inline-flex items-center justify-start gap-2">
+                            {appt.status === "pending" && !isPaid && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={isUpdating}
+                                  onClick={() => handleMarkArrived(appt.id)}
+                                  className="inline-flex items-center gap-1.5 bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold px-3 py-1.5 rounded-full transition-colors shadow-sm cursor-pointer disabled:opacity-50"
+                                >
+                                  {isUpdating ? (
+                                    <Loader2 size={12} className="animate-spin" />
+                                  ) : (
+                                    <UserCheck size={12} />
+                                  )}
+                                  Arrived
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isUpdating}
+                                  onClick={() => setCancelTarget(appt)}
+                                  className="inline-flex items-center gap-1.5 bg-red-500 hover:bg-red-600 text-white text-xs font-bold px-3 py-1.5 rounded-full transition-colors shadow-sm cursor-pointer disabled:opacity-50"
+                                >
+                                  <XCircle size={12} />
+                                  Cancel
+                                </button>
+                              </>
+                            )}
+
+                            {appt.status === "pending" && isPaid && (
+                              <button
+                                type="button"
+                                onClick={() => setReceiptAppt(appt)}
+                                className="inline-flex items-center gap-1.5 bg-[#16382B] hover:bg-[#10291F] text-white text-xs font-semibold px-3 py-1.5 rounded-full transition-colors cursor-pointer"
+                              >
+                                <Printer size={13} />
+                                Print Receipt
+                              </button>
+                            )}
+
+                            {appt.status === "arrived" && !isPaid && (
+                              <button
+                                type="button"
+                                disabled={isUpdating}
+                                onClick={() => {
+                                  setSelectedPayMode("cash");
+                                  setPayModalAppt(appt);
+                                }}
+                                className="inline-flex items-center gap-1.5 bg-primary hover:bg-primary/90 text-white text-xs font-bold px-3 py-1.5 rounded-full transition-colors shadow-sm cursor-pointer disabled:opacity-50"
+                              >
+                                <Banknote size={12} />
+                                Mark as Paid
+                              </button>
+                            )}
+
+                            {appt.status === "arrived" && isPaid && !isFutureAppt && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => setReceiptAppt(appt)}
+                                  className="inline-flex items-center gap-1.5 bg-[#16382B] hover:bg-[#10291F] text-white text-xs font-semibold px-3 py-1.5 rounded-full transition-colors cursor-pointer"
+                                >
+                                  <Printer size={13} />
+                                  Print Receipt
+                                </button>
+                                {canEnterQueueNow && (
+                                  <button
+                                    type="button"
+                                    disabled={isUpdating}
+                                    onClick={() => handleAddToQueue(appt.id)}
+                                    className="inline-flex items-center gap-1.5 bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-semibold px-3.5 py-1.5 rounded-full transition-colors cursor-pointer disabled:opacity-50"
+                                  >
+                                    {isUpdating ? (
+                                      <Loader2 size={13} className="animate-spin" />
+                                    ) : (
+                                      <UserPlus size={13} />
+                                    )}
+                                    Add to Queue
+                                  </button>
+                                )}
+                              </>
+                            )}
+
+                            {appt.status === "arrived" && isPaid && isFutureAppt && (
+                              <span className="text-xs font-medium text-[#64748B]">
+                                Scheduled ({appt.date})
+                              </span>
+                            )}
+
+                            {appt.status === "in_queue" && isPaid && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => setReceiptAppt(appt)}
+                                  className="inline-flex items-center gap-1.5 bg-[#16382B] hover:bg-[#10291F] text-white text-xs font-semibold px-3 py-1.5 rounded-full transition-colors cursor-pointer"
+                                >
+                                  <Printer size={13} />
+                                  Print Receipt
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isUpdating}
+                                  onClick={() => handleSendToDoctor(appt.id)}
+                                  className="inline-flex items-center gap-1.5 bg-[#D95B2F] hover:bg-[#c04e26] text-white text-xs font-semibold px-3.5 py-1.5 rounded-full transition-colors cursor-pointer disabled:opacity-50"
+                                >
+                                  {isUpdating ? (
+                                    <Loader2 size={13} className="animate-spin" />
+                                  ) : (
+                                    <Send size={13} />
+                                  )}
+                                  Send to Doctor
+                                </button>
+                              </>
+                            )}
+
+                            {appt.status === "in_progress" && (
+                              <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-orange-50 text-[#D95B2F] border border-orange-200">
+                                With Doctor
+                              </span>
+                            )}
+
+                            {appt.status === "completed" && isPaid && (
+                              <button
+                                type="button"
+                                onClick={() => setReceiptAppt(appt)}
+                                className="inline-flex items-center gap-1.5 bg-[#16382B] hover:bg-[#10291F] text-white text-xs font-semibold px-3.5 py-1.5 rounded-full transition-colors cursor-pointer"
+                              >
+                                <Printer size={13} />
+                                Print Receipt
+                              </button>
+                            )}
+
+                            {appt.status === "completed" && !isPaid && (
+                              <span className="text-xs text-[#64748B] font-medium">Completed</span>
+                            )}
+
+                            {appt.status === "cancelled" && (
+                              <span className="text-xs text-[#94A3B8]">—</span>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* Table Footer */}
+          {!loading && (
+            <div className="px-5 py-3 border-t border-[#EFECE6] bg-[#FCFBFA] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[#64748B]">
+              <span>
+                Showing {filteredAppointments.length} of {appointments.length} appointments
+              </span>
+              <span>
+                Tip: press <kbd className="px-1.5 py-0.5 rounded bg-white border border-[#E5E2DC] font-mono text-[11px]">/</kbd> to search
+              </span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Record Payment Modal (Matches Admin Portal UI) */}
+      {payModalAppt && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-sm p-6">
+            <h3 className="font-sans font-bold text-lg text-[#1E293B] mb-1">Record Payment</h3>
+            <p className="text-[#64748B] text-sm mb-6">
+              {payModalAppt.patientName} &middot; {payModalAppt.date} {payModalAppt.timeSlot}
+            </p>
+            <div className="grid grid-cols-2 gap-3 mb-6">
+              {(["cash", "upi"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  disabled={updatingId === payModalAppt.id}
+                  onClick={() => setSelectedPayMode(m)}
+                  className={cn(
+                    "py-4 rounded-2xl border-2 font-semibold flex flex-col items-center gap-2 transition-all cursor-pointer",
+                    selectedPayMode === m
+                      ? "border-primary bg-primary/5 text-primary"
+                      : "border-[#E5E2DC] text-[#64748B] hover:border-primary/30"
+                  )}
+                >
+                  {m === "cash" ? <Banknote size={22} /> : <Smartphone size={22} />}
+                  <span className="text-sm">{m === "cash" ? "Cash" : "UPI"}</span>
+                </button>
+              ))}
+            </div>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => setPayModalAppt(null)}
+                disabled={updatingId === payModalAppt.id}
+                className="flex-1 py-3 border border-[#E5E2DC] rounded-xl text-sm font-semibold text-[#64748B] hover:bg-[#FAF9F6] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={updatingId === payModalAppt.id}
+                onClick={() => handleMarkPaid(payModalAppt.id, selectedPayMode)}
+                className="flex-1 py-3 bg-green-600 hover:bg-green-700 text-white rounded-xl text-sm font-bold disabled:opacity-60 cursor-pointer"
+              >
+                {updatingId === payModalAppt.id ? "..." : "Confirm Payment"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Receipt Modal */}
+      {receiptAppt && (
+        <OfflineReceiptModal
+          appt={receiptAppt}
+          onClose={() => setReceiptAppt(null)}
+          fetchAppointmentUrl={(id) => `${API}/appointments/${id}`}
+        />
+      )}
+
+      {/* Details Modal */}
+      {detailAppt && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl border border-[#EAE6DF] shadow-2xl w-full max-w-md p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#F3F0EA] pb-3">
+              <div>
+                <h3 className="text-base font-bold text-[#1E293B]">Appointment Details</h3>
+                <p className="text-xs text-[#64748B]">
+                  {detailAppt.patientCode || "—"} &bull; Token {getDisplayToken(detailAppt) || "—"}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailAppt(null)}
+                className="text-[#94A3B8] hover:text-[#334155] p-1 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="space-y-2.5 text-xs">
+              <div className="flex justify-between gap-4">
+                <span className="text-[#64748B] font-medium">Patient Name</span>
+                <span className="font-semibold text-[#1E293B] text-right">{detailAppt.patientName}</span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-[#64748B] font-medium">Phone</span>
+                <span className="font-mono text-[#1E293B]">{detailAppt.patientPhone}</span>
+              </div>
+              {detailAppt.patientEmail && (
+                <div className="flex justify-between gap-4">
+                  <span className="text-[#64748B] font-medium">Email</span>
+                  <span className="text-[#1E293B] text-right break-all">{detailAppt.patientEmail}</span>
+                </div>
+              )}
+              {detailAppt.age != null && (
+                <div className="flex justify-between gap-4">
+                  <span className="text-[#64748B] font-medium">Age / Gender</span>
+                  <span className="text-[#1E293B]">
+                    {detailAppt.age} yrs {detailAppt.gender ? `/ ${detailAppt.gender}` : ""}
+                  </span>
+                </div>
+              )}
+              {detailAppt.address && (
+                <div className="flex justify-between gap-4">
+                  <span className="text-[#64748B] font-medium">Address</span>
+                  <span className="text-[#1E293B] text-right">{detailAppt.address}</span>
+                </div>
+              )}
+              <div className="flex justify-between gap-4">
+                <span className="text-[#64748B] font-medium">Slot</span>
+                <span className="text-[#1E293B]">{detailAppt.timeSlot}</span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-[#64748B] font-medium">Payment</span>
+                <span className="font-semibold text-[#1E293B]">
+                  {detailAppt.paymentStatus === "paid"
+                    ? `Paid (${detailAppt.paymentThrough || detailAppt.paymentMode?.toUpperCase() || "UPI"})`
+                    : "Unpaid"}
+                </span>
+              </div>
+              {detailAppt.arrivedAt && (
+                <div className="flex justify-between gap-4">
+                  <span className="text-[#64748B] font-medium">Arrived At</span>
+                  <span className="text-[#1E293B]">{fmtTimeIST(detailAppt.arrivedAt)}</span>
+                </div>
+              )}
+              {detailAppt.reason && (
+                <div className="pt-2 border-t border-[#F3F0EA]">
+                  <span className="text-[#64748B] font-medium block mb-1">Reason</span>
+                  <p className="text-[#1E293B]">{detailAppt.reason}</p>
+                </div>
+              )}
+              {detailAppt.notes && (
+                <div className="pt-2 border-t border-[#F3F0EA]">
+                  <span className="text-[#64748B] font-medium block mb-1">Notes</span>
+                  <p className="text-[#1E293B]">{detailAppt.notes}</p>
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <button
+                type="button"
+                onClick={() => setDetailAppt(null)}
+                className="px-4 py-2 rounded-xl border border-[#E5E2DC] text-xs font-semibold text-[#475569] hover:bg-[#FAF9F6] cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bulk Reschedule Modal (In-House Admin only) */}
+      {bulkRescheduleOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+          <div className="relative bg-white rounded-3xl border border-[#EAE6DF] shadow-2xl w-full max-w-lg p-6 max-h-[90vh] flex flex-col">
+            <button
+              type="button"
+              onClick={() => setBulkRescheduleOpen(false)}
+              disabled={reschedulingBulk}
+              aria-label="Close reschedule dialog"
+              className="absolute top-4 right-4 p-1.5 rounded-full text-[#64748B] hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+            >
+              <X size={20} />
+            </button>
+
+            <div className="pr-8 mb-4">
+              <h3 className="font-sans font-bold text-xl text-[#1E293B]">
+                Reschedule Pending Appointments
+              </h3>
+              <p className="text-xs text-[#64748B] mt-1">
+                {pendingAppointments.length} pending{" "}
+                {pendingAppointments.length === 1 ? "patient" : "patients"} on{" "}
+                {formatLongISTDate(selectedDate)}. Rescheduled patients will appear first on the target day.
+              </p>
+            </div>
+
+            {rescheduleError && (
+              <div className="mb-3 p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
+                {rescheduleError}
+              </div>
+            )}
+
+            {/* Pending Patients Selection List */}
+            <div className="mb-4">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-xs font-bold text-[#1E293B]">
+                  Select Pending Patients ({selectedRescheduleIds.length}/{pendingAppointments.length})
+                </span>
+                {pendingAppointments.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (selectedRescheduleIds.length === pendingAppointments.length) {
+                        setSelectedRescheduleIds([]);
+                      } else {
+                        setSelectedRescheduleIds(pendingAppointments.map((a) => a.id));
+                      }
+                    }}
+                    className="text-xs font-semibold text-[#D95B2F] hover:underline cursor-pointer"
+                  >
+                    {selectedRescheduleIds.length === pendingAppointments.length ? "Deselect All" : "Select All"}
+                  </button>
+                )}
+              </div>
+
+              {pendingAppointments.length === 0 ? (
+                <div className="p-6 text-center rounded-2xl border border-[#EFECE6] bg-[#FAF9F6] text-xs text-[#64748B]">
+                  No pending appointments found for {selectedDate}.
+                </div>
+              ) : (
+                <div className="max-h-48 overflow-y-auto rounded-2xl border border-[#EFECE6] divide-y divide-[#F3F0EA]">
+                  {pendingAppointments.map((appt) => {
+                    const checked = selectedRescheduleIds.includes(appt.id);
+                    const sess = getSessionForAppointment(appt);
+                    return (
+                      <label
+                        key={appt.id}
+                        className={cn(
+                          "flex items-center gap-3 px-3.5 py-2.5 cursor-pointer transition-colors",
+                          checked ? "bg-[#FDF2EE]/60" : "hover:bg-[#FAF9F6]"
+                        )}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleRescheduleId(appt.id)}
+                          className="w-4 h-4 accent-[#D95B2F] rounded cursor-pointer shrink-0"
+                        />
+                        <span className="bg-[#FDF2EE] text-[#D95B2F] font-mono font-semibold text-[11px] px-2 py-0.5 rounded-full shrink-0">
+                          {appt.patientCode || "—"}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold text-[#1E293B] truncate">
+                            {appt.patientName}
+                          </div>
+                          <div className="text-[11px] text-[#64748B] truncate">
+                            {sess === "morning" ? "Morning" : sess === "evening" ? "Evening" : "Consultation"} &bull; {appt.patientPhone}
+                          </div>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Target Date & Session */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-5">
+              <div>
+                <label className="text-xs font-semibold text-[#475569] mb-1 block">
+                  Reschedule To Date
+                </label>
+                <input
+                  type="date"
+                  min={todayDate}
+                  value={rescheduleTargetDate}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setRescheduleTargetDate(val);
+                    if (val) loadRescheduleSlots(val);
+                  }}
+                  className="w-full h-10 px-3 rounded-xl border border-[#E5E2DC] text-xs font-semibold text-[#1E293B] outline-none focus:border-[#D95B2F]"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-[#475569] mb-1 block">
+                  Target Session {loadingRescheduleSlots && <span className="text-[10px] text-[#64748B]">(checking...)</span>}
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={rescheduleSlots ? !rescheduleSlots.morning.isAvailable : false}
+                    onClick={() => setRescheduleTargetSession("morning")}
+                    className={cn(
+                      "h-10 px-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
+                      rescheduleTargetSession === "morning"
+                        ? "border-[#D95B2F] bg-[#FDF2EE] text-[#D95B2F]"
+                        : "border-[#E5E2DC] bg-white text-[#475569] hover:bg-[#FAF9F6]"
+                    )}
+                  >
+                    <Sun size={13} />
+                    Morning
+                  </button>
+                  <button
+                    type="button"
+                    disabled={rescheduleSlots ? !rescheduleSlots.evening.isAvailable : false}
+                    onClick={() => setRescheduleTargetSession("evening")}
+                    className={cn(
+                      "h-10 px-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
+                      rescheduleTargetSession === "evening"
+                        ? "border-[#D95B2F] bg-[#FDF2EE] text-[#D95B2F]"
+                        : "border-[#E5E2DC] bg-white text-[#475569] hover:bg-[#FAF9F6]"
+                    )}
+                  >
+                    <Moon size={13} />
+                    Evening
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex gap-3 mt-auto">
+              <button
+                type="button"
+                onClick={() => setBulkRescheduleOpen(false)}
+                disabled={reschedulingBulk}
+                className="flex-1 py-2.5 border border-[#E5E2DC] rounded-xl text-xs font-semibold text-[#64748B] hover:bg-[#FAF9F6] transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleBulkRescheduleSave}
+                disabled={reschedulingBulk || selectedRescheduleIds.length === 0 || !rescheduleTargetDate}
+                className="flex-1 py-2.5 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-xs font-bold disabled:opacity-60 transition-colors shadow-sm cursor-pointer inline-flex items-center justify-center gap-1.5"
+              >
+                {reschedulingBulk && <Loader2 size={13} className="animate-spin" />}
+                Reschedule ({selectedRescheduleIds.length})
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Cancel Appointment Confirmation Modal */}
+      {cancelTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl border border-[#EAE6DF] shadow-2xl w-full max-w-sm p-6 space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+                <XCircle size={18} />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-[#1E293B]">Cancel Appointment</h3>
+                <p className="text-xs text-[#64748B]">
+                  {cancelTarget.patientName} &bull; {cancelTarget.patientCode || "—"}
+                </p>
+              </div>
+            </div>
+            <p className="text-sm text-[#475569]">
+              Are you sure you want to cancel this appointment for{" "}
+              <span className="font-semibold text-[#1E293B]">{cancelTarget.date}</span>?
+            </p>
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setCancelTarget(null)}
+                disabled={updatingId === cancelTarget.id}
+                className="px-4 py-2 rounded-xl border border-[#E5E2DC] text-xs font-semibold text-[#475569] hover:bg-[#FAF9F6] cursor-pointer"
+              >
+                Keep Appointment
+              </button>
+              <button
+                type="button"
+                onClick={handleCancelConfirm}
+                disabled={updatingId === cancelTarget.id}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+              >
+                {updatingId === cancelTarget.id && <Loader2 size={13} className="animate-spin" />}
+                Cancel Appointment
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl border border-[#EAE6DF] shadow-2xl w-full max-w-sm p-6 space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+                <Trash2 size={18} />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-[#1E293B]">Delete Appointment</h3>
+                <p className="text-xs text-[#64748B]">This action cannot be undone.</p>
+              </div>
+            </div>
+            <p className="text-sm text-[#475569]">
+              Are you sure you want to delete the appointment for{" "}
+              <span className="font-semibold text-[#1E293B]">{deleteTarget.patientName}</span>?
+            </p>
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                disabled={deleting}
+                className="px-4 py-2 rounded-xl border border-[#E5E2DC] text-xs font-semibold text-[#475569] hover:bg-[#FAF9F6] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteConfirm}
+                disabled={deleting}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+              >
+                {deleting && <Loader2 size={13} className="animate-spin" />}
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </InHouseAdminLayout>
+  );
+}

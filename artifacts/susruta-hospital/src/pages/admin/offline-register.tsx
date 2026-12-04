@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from "react";
 import { Link } from "wouter";
 import { AdminLayout } from "@/components/admin/AdminLayout";
-import { ChevronLeft, CheckCircle2, Printer, X, Search, Loader2, UserPlus, Globe, ChevronDown, Ticket } from "lucide-react";
-import { format, parseISO } from "date-fns";
+import { ChevronLeft, ChevronRight, CheckCircle2, Printer, X, Search, Loader2, UserPlus, Globe, ChevronDown, Ticket, ArrowRight, Sun, Moon, Check, Calendar } from "lucide-react";
+import { format, parseISO, startOfMonth, getDaysInMonth, getDay, addMonths, subMonths } from "date-fns";
 import QRCode from "qrcode";
 import { isOfflineSessionExceeded, getDefaultOfflineSession } from "@/lib/ist";
 import { COUNTRIES, validatePatientPhone, detectCountryFromPhone } from "@workspace/patient-contact";
@@ -44,8 +44,38 @@ interface BookingResult {
   createdAt: string;
 }
 
-export default function AdminOfflineRegister() {
+export function OfflineRegisterContent({
+  portal = "admin",
+  backHref = "/admin/availability",
+  backLabel = "Back to Slot Settings",
+}: {
+  portal?: "admin" | "inhouse";
+  backHref?: string;
+  backLabel?: string;
+}) {
   const todayStr = format(new Date(), "yyyy-MM-dd");
+
+  // Multi-step wizard state: 1 = Select date, 2 = Patient details, 3 = Token
+  const [currentStep, setCurrentStep] = useState<1 | 2>(1);
+  const [calendarMonth, setCalendarMonth] = useState<Date>(() => startOfMonth(new Date()));
+  const [isLoadingMonth, setIsLoadingMonth] = useState(false);
+  const [monthStatus, setMonthStatus] = useState<{
+    month: string;
+    today: string;
+    isMonthOpen: boolean;
+    schedulingType: "TIME_BASED" | "TOKEN_BASED";
+    morningLabel: string;
+    eveningLabel: string;
+    earliestAvailableDate: string | null;
+    days: Record<
+      string,
+      {
+        status: "available" | "unavailable" | "blocked" | "passed";
+        remainingMorning: number;
+        remainingEvening: number;
+      }
+    >;
+  } | null>(null);
 
   // Search state
   const [searchQuery, setSearchQuery] = useState("");
@@ -88,8 +118,8 @@ export default function AdminOfflineRegister() {
   ];
 
   const [amount, setAmount] = useState("200");
-  const [paymentStatus, setPaymentStatus] = useState<"paid" | "unpaid">("unpaid");
-  const [paymentThrough, setPaymentThrough] = useState<"UPI" | "Cash">("UPI");
+  const [paymentStatus, setPaymentStatus] = useState<"paid" | "unpaid" | "">("");
+  const [paymentThrough, setPaymentThrough] = useState<"UPI" | "Cash" | "">("");
   const [notes, setNotes] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
@@ -144,10 +174,16 @@ export default function AdminOfflineRegister() {
         return;
       }
 
-      res = await fetch(`${API}/appointments?date=${date}`, { credentials: "include" });
+      res = await fetch(
+        portal === "inhouse"
+          ? `${API}/inhouse-admin/appointments/today`
+          : `${API}/appointments?date=${date}`,
+        { credentials: "include" }
+      );
       if (res.ok) {
-        const list = await res.json();
-        const active = Array.isArray(list) ? list.filter((a: any) => a.status !== "cancelled") : [];
+        const raw = await res.json();
+        const list = Array.isArray(raw) ? raw : Array.isArray(raw?.appointments) ? raw.appointments : [];
+        const active = list.filter((a: any) => a.status !== "cancelled");
         const mBooked = active.filter((a: any) =>
           a.timeSlot?.includes("10 AM") ||
           a.timeSlot?.includes("Morning") ||
@@ -193,6 +229,31 @@ export default function AdminOfflineRegister() {
     }
   };
 
+  const fetchMonthStatus = async (monthStr: string) => {
+    setIsLoadingMonth(true);
+    try {
+      const res = await fetch(`${API}/appointments/offline/month-status?month=${monthStr}`, {
+        credentials: "include",
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setMonthStatus(data);
+        if (data.schedulingType) {
+          setSchedulingType(data.schedulingType);
+        }
+      }
+    } catch (err) {
+      console.error("Error fetching month status:", err);
+    } finally {
+      setIsLoadingMonth(false);
+    }
+  };
+
+  useEffect(() => {
+    const mStr = format(calendarMonth, "yyyy-MM");
+    fetchMonthStatus(mStr);
+  }, [calendarMonth]);
+
   useEffect(() => {
     if (appointmentDate) {
       fetchSlotStatus(appointmentDate);
@@ -233,7 +294,8 @@ export default function AdminOfflineRegister() {
     setErrorMsg("");
 
     try {
-      const res = await fetch(`${API}/admin/patients/search?query=${encodeURIComponent(query)}`, {
+      const searchPath = portal === "inhouse" ? "/inhouse-admin/patients/search" : "/admin/patients/search";
+      const res = await fetch(`${API}${searchPath}?query=${encodeURIComponent(query)}`, {
         credentials: "include",
       });
 
@@ -320,20 +382,28 @@ export default function AdminOfflineRegister() {
     setGender("");
     setAddress("");
 
-    setAppointmentDate(todayStr);
     setSelectedSessionId("morning");
     setAmount("200");
-    setPaymentStatus("unpaid");
-    setPaymentThrough("UPI");
+    setPaymentStatus("");
+    setPaymentThrough("");
     setNotes("");
     setErrorMsg("");
 
-    fetchSlotStatus(todayStr);
+    fetchSlotStatus(appointmentDate || todayStr);
+  };
+
+  const handleSelectCalendarDate = (dateStr: string) => {
+    setAppointmentDate(dateStr);
+    setErrorMsg("");
+    setCurrentStep(2);
   };
 
   const handleNewRegistration = () => {
     setBookingResult(null);
     handleClear();
+    setAppointmentDate(todayStr);
+    setCurrentStep(1);
+    fetchMonthStatus(format(calendarMonth, "yyyy-MM"));
   };
 
   // Generate Token Form submit
@@ -372,10 +442,6 @@ export default function AdminOfflineRegister() {
       setErrorMsg("Please enter a valid email address, or leave it blank.");
       return;
     }
-    if (paymentStatus !== "paid") {
-      setErrorMsg("Payment status must be marked as Paid to generate a token.");
-      return;
-    }
 
     setIsSubmitting(true);
     const currentBooked = selectedSessionId === "morning" ? slotStatus.morning.booked : slotStatus.evening.booked;
@@ -384,7 +450,8 @@ export default function AdminOfflineRegister() {
     try {
       const phoneWithCountry = phoneValidation.e164;
       const emailPayload = trimmedEmail || undefined;
-      const res = await fetch(`${API}/appointments/offline`, {
+      const offlinePath = portal === "inhouse" ? "/inhouse-admin/appointments/offline" : "/appointments/offline";
+      const res = await fetch(`${API}${offlinePath}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -402,8 +469,8 @@ export default function AdminOfflineRegister() {
           sessionName: selectedSessionId,
           amount: Number(amount) || 200,
           notes: notes.trim(),
-          paymentStatus: "paid",
-          paymentThrough: paymentThrough,
+          paymentStatus: paymentStatus || "unpaid",
+          paymentThrough: paymentThrough || undefined,
         }),
       });
 
@@ -423,7 +490,7 @@ export default function AdminOfflineRegister() {
 
       setBookingResult({
         id: data.id || Date.now(),
-        token: formatToken(data.token) || tokenComputed,
+        token: data.paymentStatus === "paid" && data.token ? formatToken(data.token) : "",
         patientId: data.patientId || selectedPatient?.id,
         patientCode: data.patientCode || selectedPatient?.patientCode || "",
         patientName: patientName.trim(),
@@ -435,8 +502,8 @@ export default function AdminOfflineRegister() {
         date: appointmentDate,
         timeSlot: slotDisplayLabel,
         amount: Number(amount) || 200,
-        paymentStatus: "paid",
-        paymentThrough: data.paymentThrough || paymentThrough,
+        paymentStatus: data.paymentStatus || paymentStatus || "unpaid",
+        paymentThrough: data.paymentThrough || paymentThrough || "",
         notes: notes.trim(),
         uploadToken: data.uploadToken,
         uploadUrl: data.uploadUrl,
@@ -494,419 +561,710 @@ export default function AdminOfflineRegister() {
     return `${visible}***@${domain}`;
   };
 
+  const activeStep: 1 | 2 | 3 = bookingResult ? 3 : currentStep;
+
+  const calendarDaysInMonth = getDaysInMonth(calendarMonth);
+  const calendarFirstDaySunday0 = getDay(startOfMonth(calendarMonth));
+  const calendarLeadingEmpty = (calendarFirstDaySunday0 + 6) % 7;
+  const calendarMonthStr = format(calendarMonth, "yyyy-MM");
+  const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
   return (
-    <AdminLayout>
-      <div className="w-full flex flex-col items-center justify-center py-2">
-        <div className="w-full max-w-2xl">
-          {/* Top Header */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-            <div>
-              <Link
-                href="/admin/availability"
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#D95B2F] hover:text-[#c04e26] mb-2 transition-colors"
+    <div className="w-full py-2">
+        <div className="w-full">
+          {/* Top Back Link */}
+          <div className="mb-4">
+            {activeStep === 2 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setCurrentStep(1);
+                  setErrorMsg("");
+                }}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#64748B] hover:text-[#D95B2F] transition-colors cursor-pointer"
               >
                 <ChevronLeft size={15} />
-                Back to Slot Settings
+                Change date
+              </button>
+            ) : (
+              <Link
+                href={backHref}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#64748B] hover:text-[#D95B2F] transition-colors"
+              >
+                <ChevronLeft size={15} />
+                {backLabel}
               </Link>
-              <h1 className="text-2xl font-bold text-[#1E293B]">Register Offline Patient</h1>
-              <p className="text-xs text-[#64748B] mt-1">
-                Enter patient details to create an offline appointment and generate a token.
-              </p>
+            )}
+          </div>
+
+          {/* 3-Step Progress Stepper */}
+          <div className="flex items-center gap-2 sm:gap-3 mb-6 flex-wrap">
+            {/* Step 1 */}
+            <button
+              type="button"
+              onClick={() => {
+                if (!bookingResult) {
+                  setCurrentStep(1);
+                  setErrorMsg("");
+                }
+              }}
+              disabled={Boolean(bookingResult)}
+              className={`inline-flex items-center gap-2 text-xs transition-colors ${
+                bookingResult ? "cursor-default" : "cursor-pointer"
+              }`}
+            >
+              <span
+                className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold transition-colors ${
+                  activeStep > 1
+                    ? "bg-[#16A34A] text-white"
+                    : activeStep === 1
+                    ? "bg-[#D95B2F] text-white"
+                    : "bg-[#F1F5F9] text-[#94A3B8] border border-[#E2E8F0]"
+                }`}
+              >
+                {activeStep > 1 ? <Check size={12} strokeWidth={3} /> : "1"}
+              </span>
+              <span
+                className={
+                  activeStep > 1
+                    ? "text-[#15803D] font-semibold"
+                    : activeStep === 1
+                    ? "text-[#1E293B] font-bold"
+                    : "text-[#94A3B8] font-medium"
+                }
+              >
+                Select date
+              </span>
+            </button>
+
+            <div className={`h-[1px] w-8 sm:w-12 ${activeStep > 1 ? "bg-[#16A34A]/40" : "bg-[#E2E8F0]"}`} />
+
+            {/* Step 2 */}
+            <div className="inline-flex items-center gap-2 text-xs">
+              <span
+                className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold transition-colors ${
+                  activeStep > 2
+                    ? "bg-[#16A34A] text-white"
+                    : activeStep === 2
+                    ? "bg-[#D95B2F] text-white"
+                    : "bg-[#F1F5F9] text-[#94A3B8] border border-[#E2E8F0]"
+                }`}
+              >
+                {activeStep > 2 ? <Check size={12} strokeWidth={3} /> : "2"}
+              </span>
+              <span
+                className={
+                  activeStep > 2
+                    ? "text-[#15803D] font-semibold"
+                    : activeStep === 2
+                    ? "text-[#1E293B] font-bold"
+                    : "text-[#94A3B8] font-medium"
+                }
+              >
+                Patient details
+              </span>
+            </div>
+
+            <div className={`h-[1px] w-8 sm:w-12 ${activeStep > 2 ? "bg-[#16A34A]/40" : "bg-[#E2E8F0]"}`} />
+
+            {/* Step 3 */}
+            <div className="inline-flex items-center gap-2 text-xs">
+              <span
+                className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold transition-colors ${
+                  activeStep === 3
+                    ? "bg-[#D95B2F] text-white"
+                    : "bg-[#F1F5F9] text-[#94A3B8] border border-[#E2E8F0]"
+                }`}
+              >
+                3
+              </span>
+              <span className={activeStep === 3 ? "text-[#1E293B] font-bold" : "text-[#94A3B8] font-medium"}>
+                Token
+              </span>
             </div>
           </div>
 
-          {!bookingResult ? (
-            /* =================== FORM STATE =================== */
-            <div className="bg-white rounded-2xl border border-[#EDEFEB] p-6 sm:p-8 w-full shadow-sm">
-              {/* FIND EXISTING PATIENT SECTION */}
-              <div className="bg-[#F8FAFC] border border-[#CBD5E1]/70 rounded-2xl p-5 mb-6">
-                <h2 className="text-md font-extrabold text-[#1E293B] tracking-wider mb-1">
-                  Find Existing Patient
-                </h2>
-                <p className="text-xs text-[#64748B] mb-3">
-                  Search Patient ID, Full Name or Phone Number
-                </p>
-
-                <form onSubmit={handleSearchPatient} className="flex flex-col sm:flex-row gap-2.5">
-                  <div className="relative flex-1">
-                    <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#94A3B8]" size={16} />
-                    <input
-                      type="text"
-                      placeholder="Search Patient ID (e.g. P0234), Full Name, or Phone Number"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-[#CBD5E1] text-sm text-[#1E293B] placeholder-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#D95B2F]/20 focus:border-[#D95B2F] bg-white transition-all"
-                    />
-                  </div>
+          {!bookingResult && currentStep === 1 ? (
+            /* =================== STEP 1: SELECT DATE CALENDAR =================== */
+            <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-6 items-start">
+              {/* Calendar Card */}
+              <div className="bg-white rounded-2xl border border-[#EDEFEB] p-5 sm:p-7 shadow-sm">
+                {/* Month Navigation */}
+                <div className="flex items-center justify-between mb-6">
                   <button
-                    type="submit"
-                    disabled={isSearching || !searchQuery.trim()}
-                    className="px-6 py-2.5 rounded-xl bg-[#1E293B] hover:bg-[#0F172A] text-white text-xs font-bold tracking-wide transition-all disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2 shrink-0"
+                    type="button"
+                    onClick={() => setCalendarMonth((prev) => subMonths(prev, 1))}
+                    className="w-9 h-9 rounded-full border border-[#EDEFEB] bg-white hover:bg-slate-50 flex items-center justify-center text-[#64748B] hover:text-[#1E293B] transition-colors cursor-pointer"
+                    aria-label="Previous month"
                   >
-                    {isSearching ? (
-                      <>
-                        <Loader2 size={14} className="animate-spin" />
-                        Searching...
-                      </>
-                    ) : (
-                      "Search"
-                    )}
+                    <ChevronLeft size={16} />
                   </button>
-                </form>
 
-                {/* Search Results & Statuses */}
-                {searchState === "found" && selectedPatient && (
-                  <div className="mt-4 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
-                      <span>Existing Patient Found ✓ ({selectedPatient.patientCode || `ID #${selectedPatient.id}`}) — {selectedPatient.name}</span>
+                  <h2 className="text-base sm:text-lg font-bold text-[#1E293B]">
+                    {format(calendarMonth, "MMMM yyyy")}
+                  </h2>
+
+                  <button
+                    type="button"
+                    onClick={() => setCalendarMonth((prev) => addMonths(prev, 1))}
+                    className="w-9 h-9 rounded-full border border-[#EDEFEB] bg-white hover:bg-slate-50 flex items-center justify-center text-[#64748B] hover:text-[#1E293B] transition-colors cursor-pointer"
+                    aria-label="Next month"
+                  >
+                    <ChevronRight size={16} />
+                  </button>
+                </div>
+
+                {/* Weekday Headers */}
+                <div className="grid grid-cols-7 gap-2 mb-2">
+                  {WEEKDAYS.map((day) => (
+                    <div key={day} className="text-center text-[11px] font-semibold text-[#64748B] py-1">
+                      {day}
                     </div>
-                    <button
-                      type="button"
-                      onClick={handlePrepareNewPatient}
-                      className="text-emerald-700 hover:text-emerald-900 underline text-[11px] font-semibold cursor-pointer"
-                    >
-                      Change Patient / Register New
-                    </button>
+                  ))}
+                </div>
+
+                {/* Calendar Grid */}
+                {isLoadingMonth && !monthStatus ? (
+                  <div className="h-72 flex items-center justify-center text-xs text-[#64748B] gap-2">
+                    <Loader2 size={16} className="animate-spin text-[#D95B2F]" />
+                    Loading calendar availability...
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-7 gap-2">
+                    {Array.from({ length: calendarLeadingEmpty }).map((_, idx) => (
+                      <div key={`empty-${idx}`} className="h-12 sm:h-14" />
+                    ))}
+
+                    {Array.from({ length: calendarDaysInMonth }, (_, i) => i + 1).map((dayNum) => {
+                      const dateStr = `${calendarMonthStr}-${String(dayNum).padStart(2, "0")}`;
+                      const dayInfo = monthStatus?.days?.[dateStr];
+                      const fallbackPassed = dateStr < todayStr;
+                      const status = dayInfo?.status || (fallbackPassed ? "passed" : "available");
+                      const isToday = dateStr === todayStr;
+                      const isAvailable = status === "available";
+                      const isUnavailableOrBlocked = status === "unavailable" || status === "blocked";
+
+                      return (
+                        <button
+                          key={dateStr}
+                          type="button"
+                          disabled={!isAvailable}
+                          onClick={() => {
+                            if (isAvailable) handleSelectCalendarDate(dateStr);
+                          }}
+                          title={
+                            isAvailable
+                              ? `${dateStr} — Available (M: ${dayInfo?.remainingMorning ?? "—"}, E: ${dayInfo?.remainingEvening ?? "—"})`
+                              : status === "blocked"
+                              ? `${dateStr} — Blocked`
+                              : status === "unavailable"
+                              ? `${dateStr} — Unavailable / Full`
+                              : `${dateStr} — Passed`
+                          }
+                          className={`h-14 sm:h-16 rounded-xl flex flex-col items-center justify-center gap-1 transition-all relative ${
+                            isAvailable
+                              ? "bg-[#D8F3E2] hover:bg-[#C6EBD4] text-[#15803D] font-bold cursor-pointer shadow-2xs"
+                              : isUnavailableOrBlocked
+                              ? "bg-[#FEE2E2] text-[#DC2626] font-semibold cursor-not-allowed"
+                              : "bg-[#F8FAFC] text-[#CBD5E1] font-medium cursor-not-allowed"
+                          } ${
+                            isToday
+                              ? isAvailable
+                                ? "ring-2 ring-[#16A34A] ring-offset-1"
+                                : isUnavailableOrBlocked
+                                ? "ring-2 ring-[#EF4444]/60 ring-offset-1"
+                                : "ring-2 ring-[#94A3B8]/50 ring-offset-1"
+                              : ""
+                          }`}
+                        >
+                          <span className="text-xs sm:text-sm leading-none">{dayNum}</span>
+                          {isAvailable && <span className="w-1.5 h-1.5 rounded-full bg-[#16A34A]" />}
+                          {isUnavailableOrBlocked && <span className="w-1.5 h-1.5 rounded-full bg-[#EF4444]" />}
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
 
-                {searchState === "multiple" && searchResults.length > 1 && (
-                  <div className="mt-4 space-y-2.5">
-                    <p className="text-xs font-bold text-[#D95B2F]">
-                      Multiple patients found. Please select the correct patient:
-                    </p>
-                    <div className="grid grid-cols-1 gap-2 max-h-56 overflow-y-auto pr-1">
-                      {searchResults.map((p) => (
-                        <div
-                          key={p.id}
-                          onClick={() => handleSelectPatient(p)}
-                          className="p-3 bg-white rounded-xl border border-[#CBD5E1] hover:border-[#D95B2F] flex items-center justify-between text-xs transition-all cursor-pointer shadow-2xs"
+                {/* Legend */}
+                <div className="border-t border-[#EDEFEB] mt-6 pt-4 flex flex-wrap items-center gap-4 sm:gap-6 text-[11px] text-[#64748B] font-medium">
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-3 h-3 rounded-full bg-[#D8F3E2] border border-[#16A34A]" />
+                    <span>Available</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-3 h-3 rounded-full bg-[#FEE2E2] border border-[#EF4444]" />
+                    <span>Unavailable / Blocked</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-3 h-3 rounded-full bg-[#F8FAFC] border border-[#CBD5E1]" />
+                    <span>Passed</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-3 h-3 rounded-full bg-white border-2 border-[#16A34A]" />
+                    <span>Today</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Right Sidebar: Next Available Date */}
+              <div className="bg-white rounded-2xl border border-[#EDEFEB] p-5 shadow-sm">
+                <h3 className="text-sm font-bold text-[#1E293B]">Next available date</h3>
+                <p className="text-xs text-[#64748B] mt-0.5 mb-4">
+                  Jump straight to the earliest open day.
+                </p>
+
+                {isLoadingMonth && !monthStatus ? (
+                  <div className="w-full rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-[#64748B] flex items-center gap-2 mb-5">
+                    <Loader2 size={14} className="animate-spin text-[#D95B2F]" />
+                    Checking earliest open date...
+                  </div>
+                ) : monthStatus?.earliestAvailableDate ? (
+                  <button
+                    type="button"
+                    onClick={() => handleSelectCalendarDate(monthStatus.earliestAvailableDate!)}
+                    className="w-full rounded-xl bg-[#D8F3E2] hover:bg-[#C6EBD4] p-3.5 flex items-center justify-between text-left transition-colors cursor-pointer mb-5"
+                  >
+                    <div>
+                      <div className="text-[10px] font-extrabold tracking-wider text-[#15803D] uppercase">
+                        Earliest
+                      </div>
+                      <div className="text-sm font-bold text-[#14532D] mt-0.5">
+                        {format(parseISO(monthStatus.earliestAvailableDate), "EEE d MMM yyyy")}
+                      </div>
+                    </div>
+                    <ArrowRight size={16} className="text-[#15803D] shrink-0" />
+                  </button>
+                ) : (
+                  <div className="w-full rounded-xl bg-[#FEE2E2]/70 border border-red-200 p-3.5 text-xs font-medium text-[#DC2626] mb-5">
+                    No open dates remaining in {format(calendarMonth, "MMMM yyyy")}.
+                  </div>
+                )}
+
+                <div className="space-y-3 pt-1 border-t border-[#EDEFEB]">
+                  <div className="flex items-start gap-2.5 pt-2">
+                    <Sun size={15} className="text-[#D95B2F] mt-0.5 shrink-0" />
+                    <div>
+                      <div className="text-xs font-bold text-[#1E293B]">Morning session</div>
+                      <div className="text-[11px] text-[#64748B]">
+                        {monthStatus?.morningLabel || defaultMorning.label}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-start gap-2.5">
+                    <Moon size={15} className="text-[#D95B2F] mt-0.5 shrink-0" />
+                    <div>
+                      <div className="text-xs font-bold text-[#1E293B]">Evening session</div>
+                      <div className="text-[11px] text-[#64748B]">
+                        {monthStatus?.eveningLabel || defaultEvening.label}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : !bookingResult && currentStep === 2 ? (
+            /* =================== STEP 2: PATIENT DETAILS & APPOINTMENT =================== */
+            <div className="bg-white rounded-2xl border border-[#EDEFEB] p-6 sm:p-8 w-full shadow-sm">
+              <form onSubmit={handleGenerateToken}>
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                  {/* LEFT COLUMN: FIND EXISTING PATIENT + PATIENT INFORMATION */}
+                  <div>
+                    {/* FIND EXISTING PATIENT SECTION */}
+                    <div
+                      className="bg-[#FAF7F2] border border-[#EDEFEB] rounded-2xl p-4 sm:p-5 mb-6"
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleSearchPatient();
+                        }
+                      }}
+                    >
+                      <h2 className="text-sm font-extrabold text-[#1E293B] tracking-wide mb-0.5">
+                        Find Existing Patient
+                      </h2>
+                      <p className="text-[11px] text-[#64748B] mb-3">
+                        Search Patient ID, Full Name or Phone Number
+                      </p>
+
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <div className="relative flex-1">
+                          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#94A3B8]" size={15} />
+                          <input
+                            type="text"
+                            placeholder="Search Patient ID (e.g. P0234), Full Name, or Phone Number"
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                            className="w-full pl-9 pr-3 py-2 rounded-xl border border-[#CBD5E1] text-xs sm:text-sm text-[#1E293B] placeholder-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#D95B2F]/20 focus:border-[#D95B2F] bg-white transition-all"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleSearchPatient()}
+                          disabled={isSearching || !searchQuery.trim()}
+                          className="px-5 py-2 rounded-xl bg-[#64748B] hover:bg-[#475569] text-white text-xs font-bold tracking-wide transition-all disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2 shrink-0"
                         >
-                          <div>
-                            <div className="font-bold text-[#1E293B] flex items-center gap-2">
-                              <span>{p.name}</span>
-                              <span className="font-mono text-[11px] bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md">
-                                {p.patientCode || `ID #${p.id}`}
-                              </span>
-                            </div>
-                            <div className="text-[11px] text-[#64748B] mt-0.5 flex flex-wrap items-center gap-3">
-                              <span>Phone: {p.phone || "—"}</span>
-                              <span>Age: {p.age !== null && p.age !== undefined ? `${p.age} yrs` : "—"}</span>
-                              <span>Gender: {p.gender || "—"}</span>
-                            </div>
+                          {isSearching ? (
+                            <>
+                              <Loader2 size={14} className="animate-spin" />
+                              Searching...
+                            </>
+                          ) : (
+                            "Search"
+                          )}
+                        </button>
+                      </div>
+
+                      {/* Search Results & Statuses */}
+                      {searchState === "found" && selectedPatient && (
+                        <div className="mt-3 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />
+                            <span>Existing Patient Found ✓ ({selectedPatient.patientCode || `ID #${selectedPatient.id}`}) — {selectedPatient.name}</span>
                           </div>
                           <button
                             type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleSelectPatient(p);
-                            }}
-                            className="px-3.5 py-1.5 rounded-lg bg-[#D95B2F] hover:bg-[#c04e26] text-white font-bold text-[11px] cursor-pointer"
+                            onClick={handlePrepareNewPatient}
+                            className="text-emerald-700 hover:text-emerald-900 underline text-[11px] font-semibold cursor-pointer"
                           >
-                            Select
+                            Change Patient / Register New
                           </button>
                         </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                      )}
 
-                {searchState === "not_found" && (
-                  <div className="mt-4 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
-                    <div>
-                      <span className="font-bold">Patient not found.</span> Please verify the Patient ID or register a new patient.
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handlePrepareNewPatient}
-                      className="px-3.5 py-1.5 rounded-lg bg-[#D95B2F] hover:bg-[#c04e26] text-white font-bold text-xs shrink-0 cursor-pointer flex items-center gap-1.5"
-                    >
-                      <UserPlus size={14} />
-                      Register New Patient
-                    </button>
-                  </div>
-                )}
+                      {searchState === "multiple" && searchResults.length > 1 && (
+                        <div className="mt-3 space-y-2">
+                          <p className="text-xs font-bold text-[#D95B2F]">
+                            Multiple patients found. Please select the correct patient:
+                          </p>
+                          <div className="grid grid-cols-1 gap-2 max-h-48 overflow-y-auto pr-1">
+                            {searchResults.map((p) => (
+                              <div
+                                key={p.id}
+                                onClick={() => handleSelectPatient(p)}
+                                className="p-2.5 bg-white rounded-xl border border-[#CBD5E1] hover:border-[#D95B2F] flex items-center justify-between text-xs transition-all cursor-pointer shadow-2xs"
+                              >
+                                <div>
+                                  <div className="font-bold text-[#1E293B] flex items-center gap-2">
+                                    <span>{p.name}</span>
+                                    <span className="font-mono text-[11px] bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md">
+                                      {p.patientCode || `ID #${p.id}`}
+                                    </span>
+                                  </div>
+                                  <div className="text-[11px] text-[#64748B] mt-0.5 flex flex-wrap items-center gap-3">
+                                    <span>Phone: {p.phone || "—"}</span>
+                                    <span>Age: {p.age !== null && p.age !== undefined ? `${p.age} yrs` : "—"}</span>
+                                    <span>Gender: {p.gender || "—"}</span>
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleSelectPatient(p);
+                                  }}
+                                  className="px-3 py-1.5 rounded-lg bg-[#D95B2F] hover:bg-[#c04e26] text-white font-bold text-[11px] cursor-pointer"
+                                >
+                                  Select
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
 
-                {searchState === "error" && (
-                  <div className="mt-4 p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-600 font-medium">
-                    Unable to search patients. Please try again.
-                  </div>
-                )}
-              </div>
-
-              {/* PATIENT INFORMATION SECTION */}
-              <div className="border-t border-[#EDEFEB] pt-6 mb-6">
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-md font-bold text-[#1E293B] tracking-wider">
-                    Patient Information
-                  </h2>
-                  {selectedPatient ? (
-                    <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-md">
-                      Existing Patient ({selectedPatient.patientCode || `ID #${selectedPatient.id}`})
-                    </span>
-                  ) : (
-                    <span className="text-[11px] font-bold text-slate-600 bg-slate-100 border border-slate-200 px-2.5 py-0.5 rounded-md">
-                      New Patient
-                    </span>
-                  )}
-                </div>
-
-                {errorMsg && (!errorMsg.toLowerCase().includes("phone") || errorMsg.includes("query") || errorMsg.includes("insert")) && (!errorMsg.toLowerCase().includes("email") || errorMsg.includes("query") || errorMsg.includes("insert")) && (
-                  <div className="mb-5 p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs font-medium text-red-600">
-                    {errorMsg}
-                  </div>
-                )}
-
-                <form onSubmit={handleGenerateToken} className="space-y-5">
-                  {/* Row 1: Patient ID & Patient Name */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-bold text-[#475569] tracking-wider mb-2">
-                        Patient ID
-                      </label>
-                      <input
-                        type="text"
-                        readOnly
-                        disabled
-                        value={selectedPatient?.patientCode || (selectedPatient ? `ID #${selectedPatient.id}` : "Auto-generated on registration")}
-                        className="w-full px-4 py-2.5 rounded-xl border border-[#CBD5E1] text-sm font-bold font-mono text-[#475569] bg-slate-100 cursor-not-allowed select-none"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-[#475569] tracking-wider mb-2">
-                        Patient Name <span className="text-red-500">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        readOnly={Boolean(selectedPatient)}
-                        disabled={Boolean(selectedPatient)}
-                        placeholder="Enter full name"
-                        value={patientName}
-                        onChange={(e) => setPatientName(e.target.value)}
-                        className={`w-full px-4 py-2.5 rounded-xl border border-[#CBD5E1] text-sm text-[#1E293B] placeholder-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#D95B2F]/20 focus:border-[#D95B2F] transition-all ${
-                          selectedPatient ? "bg-slate-100 font-semibold cursor-not-allowed text-[#475569]" : ""
-                        }`}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Row 2: Country & Phone Number */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-bold text-[#475569] tracking-wider mb-2">
-                        Country <span className="text-red-500">*</span>
-                      </label>
-                      <div className="relative">
-                        <Globe className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#94A3B8] pointer-events-none z-10" size={16} />
-                        <select
-                          value={patientCountryCode}
-                          disabled={Boolean(selectedPatient)}
-                          onChange={(e) => {
-                            setPatientCountryCode(e.target.value);
-                            setPatientPhone("");
-                            if (errorMsg) setErrorMsg("");
-                          }}
-                          className={`w-full pl-10 pr-9 py-2.5 rounded-xl border border-[#CBD5E1] text-sm font-semibold text-[#1E293B] bg-white appearance-none focus:outline-none focus:ring-2 focus:ring-[#D95B2F]/20 focus:border-[#D95B2F] transition-all cursor-pointer ${
-                            selectedPatient ? "bg-slate-100 cursor-not-allowed text-[#475569]" : ""
-                          }`}
-                        >
-                          {COUNTRIES.map((c) => (
-                            <option key={c.code} value={c.code}>
-                              {c.flag} {c.name} ({c.dial})
-                            </option>
-                          ))}
-                        </select>
-                        <ChevronDown className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#94A3B8] pointer-events-none z-10" size={16} />
-                      </div>
-                    </div>
-
-                    <div>
-                      <div className="flex items-center justify-between mb-2">
-                        <label className="block text-xs font-bold text-[#475569] tracking-wider">
-                          Phone Number <span className="text-red-500">*</span>
-                        </label>
-                        {patientPhone.length > 0 && (
-                          <span
-                            className={`text-[11px] font-semibold ${
-                              validatePatientPhone(patientPhone, patientCountryCode).valid
-                                ? "text-emerald-600"
-                                : "text-[#94A3B8]"
-                            }`}
+                      {searchState === "not_found" && (
+                        <div className="mt-3 p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+                          <div>
+                            <span className="font-bold">Patient not found.</span> Please verify or register a new patient.
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handlePrepareNewPatient}
+                            className="px-3 py-1.5 rounded-lg bg-[#D95B2F] hover:bg-[#c04e26] text-white font-bold text-xs shrink-0 cursor-pointer flex items-center gap-1.5"
                           >
-                            {validatePatientPhone(patientPhone, patientCountryCode).valid
-                              ? `✓ Valid ${selectedCountry.name} number`
-                              : `${patientPhone.length}/${selectedCountry.maxLength} digits`}
+                            <UserPlus size={14} />
+                            Register New Patient
+                          </button>
+                        </div>
+                      )}
+
+                      {searchState === "error" && (
+                        <div className="mt-3 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-600 font-medium">
+                          Unable to search patients. Please try again.
+                        </div>
+                      )}
+                    </div>
+
+                    {/* PATIENT INFORMATION SECTION */}
+                    <div>
+                      <div className="flex items-center justify-between mb-4">
+                        <h2 className="text-base font-bold text-[#1E293B]">
+                          Patient Information
+                        </h2>
+                        {selectedPatient ? (
+                          <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
+                            Existing Patient ({selectedPatient.patientCode || `ID #${selectedPatient.id}`})
+                          </span>
+                        ) : (
+                          <span className="text-[11px] font-bold text-[#475569] bg-[#E2E8F0]/60 border border-[#CBD5E1]/70 px-2.5 py-0.5 rounded-full">
+                            New Patient
                           </span>
                         )}
                       </div>
-                      <div className="flex rounded-xl border border-[#CBD5E1] overflow-hidden focus-within:ring-2 focus-within:ring-[#D95B2F]/20 focus-within:border-[#D95B2F] transition-all bg-white">
-                        <div className="flex items-center gap-1.5 px-3 bg-slate-100 border-r border-[#CBD5E1] shrink-0 text-xs font-bold text-[#475569] select-none">
-                          <span>{selectedCountry.flag}</span>
-                          <span>{selectedCountry.dial}</span>
+
+                      {errorMsg && (!errorMsg.toLowerCase().includes("phone") || errorMsg.includes("query") || errorMsg.includes("insert")) && (!errorMsg.toLowerCase().includes("email") || errorMsg.includes("query") || errorMsg.includes("insert")) && (
+                        <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-medium text-red-600">
+                          {errorMsg}
                         </div>
-                        <input
-                          type="tel"
-                          inputMode="numeric"
-                          maxLength={selectedCountry.maxLength}
-                          required
-                          readOnly={Boolean(selectedPatient)}
-                          disabled={Boolean(selectedPatient)}
-                          placeholder={selectedCountry.placeholder}
-                          value={patientPhone}
-                          onChange={(e) => {
-                            const val = e.target.value.replace(/\D/g, "").slice(0, selectedCountry.maxLength);
-                            setPatientPhone(val);
-                            if (errorMsg) setErrorMsg("");
-                          }}
-                          className={`flex-1 px-3.5 py-2.5 text-sm text-[#1E293B] placeholder-[#94A3B8] focus:outline-none bg-transparent ${
-                            selectedPatient ? "bg-slate-100 font-semibold cursor-not-allowed text-[#475569]" : ""
-                          }`}
-                        />
+                      )}
+
+                      <div className="space-y-4">
+                        {/* Row 1: Patient ID & Patient Name */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                          <div>
+                            <label className="block text-xs font-bold text-[#475569] mb-1.5">
+                              Patient ID
+                            </label>
+                            <input
+                              type="text"
+                              readOnly
+                              disabled
+                              value={selectedPatient?.patientCode || (selectedPatient ? `ID #${selectedPatient.id}` : "Auto-generated on registration")}
+                              className="w-full px-3.5 py-2 rounded-xl border border-[#CBD5E1] text-xs font-bold text-[#475569] bg-[#E2E8F0]/50 cursor-not-allowed select-none"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-bold text-[#475569] mb-1.5">
+                              Patient Name <span className="text-red-500">*</span>
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              readOnly={Boolean(selectedPatient)}
+                              disabled={Boolean(selectedPatient)}
+                              placeholder="Enter full name"
+                              value={patientName}
+                              onChange={(e) => setPatientName(e.target.value)}
+                              className={`w-full px-3.5 py-2 rounded-xl border border-[#CBD5E1] text-sm text-[#1E293B] placeholder-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#D95B2F]/20 focus:border-[#D95B2F] transition-all ${
+                                selectedPatient ? "bg-slate-100 font-semibold cursor-not-allowed text-[#475569]" : ""
+                              }`}
+                            />
+                          </div>
+                        </div>
+
+                        {/* Row 2: Country & Phone Number */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                          <div>
+                            <label className="block text-xs font-bold text-[#475569] mb-1.5">
+                              Country <span className="text-red-500">*</span>
+                            </label>
+                            <div className="relative">
+                              <Globe className="absolute left-3 top-1/2 -translate-y-1/2 text-[#94A3B8] pointer-events-none z-10" size={15} />
+                              <select
+                                value={patientCountryCode}
+                                disabled={Boolean(selectedPatient)}
+                                onChange={(e) => {
+                                  setPatientCountryCode(e.target.value);
+                                  setPatientPhone("");
+                                  if (errorMsg) setErrorMsg("");
+                                }}
+                                className={`w-full pl-9 pr-8 py-2 rounded-xl border border-[#CBD5E1] text-sm font-semibold text-[#1E293B] bg-white appearance-none focus:outline-none focus:ring-2 focus:ring-[#D95B2F]/20 focus:border-[#D95B2F] transition-all cursor-pointer ${
+                                  selectedPatient ? "bg-slate-100 cursor-not-allowed text-[#475569]" : ""
+                                }`}
+                              >
+                                {COUNTRIES.map((c) => (
+                                  <option key={c.code} value={c.code}>
+                                    {c.flag} {c.name} ({c.dial})
+                                  </option>
+                                ))}
+                              </select>
+                              <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 text-[#94A3B8] pointer-events-none z-10" size={15} />
+                            </div>
+                          </div>
+
+                          <div>
+                            <div className="flex items-center justify-between mb-1.5">
+                              <label className="block text-xs font-bold text-[#475569]">
+                                Phone Number <span className="text-red-500">*</span>
+                              </label>
+                              {patientPhone.length > 0 && (
+                                <span
+                                  className={`text-[10px] font-semibold ${
+                                    validatePatientPhone(patientPhone, patientCountryCode).valid
+                                      ? "text-emerald-600"
+                                      : "text-[#94A3B8]"
+                                  }`}
+                                >
+                                  {validatePatientPhone(patientPhone, patientCountryCode).valid
+                                    ? "✓ Valid"
+                                    : `${patientPhone.length}/${selectedCountry.maxLength}`}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex rounded-xl border border-[#CBD5E1] overflow-hidden focus-within:ring-2 focus-within:ring-[#D95B2F]/20 focus-within:border-[#D95B2F] transition-all bg-white">
+                              <div className="flex items-center gap-1 px-2.5 bg-slate-100 border-r border-[#CBD5E1] shrink-0 text-xs font-bold text-[#475569] select-none">
+                                <span>{selectedCountry.code}</span>
+                                <span>{selectedCountry.dial}</span>
+                              </div>
+                              <input
+                                type="tel"
+                                inputMode="numeric"
+                                maxLength={selectedCountry.maxLength}
+                                required
+                                readOnly={Boolean(selectedPatient)}
+                                disabled={Boolean(selectedPatient)}
+                                placeholder={selectedCountry.placeholder}
+                                value={patientPhone}
+                                onChange={(e) => {
+                                  const val = e.target.value.replace(/\D/g, "").slice(0, selectedCountry.maxLength);
+                                  setPatientPhone(val);
+                                  if (errorMsg) setErrorMsg("");
+                                }}
+                                className={`flex-1 px-3 py-2 text-sm text-[#1E293B] placeholder-[#94A3B8] focus:outline-none bg-transparent min-w-0 ${
+                                  selectedPatient ? "bg-slate-100 font-semibold cursor-not-allowed text-[#475569]" : ""
+                                }`}
+                              />
+                            </div>
+                            {patientPhone.length > 0 && !validatePatientPhone(patientPhone, patientCountryCode).valid && !selectedPatient && (
+                              <p className="text-[11px] text-red-500 font-medium mt-1">
+                                {selectedCountry.code === "IN"
+                                  ? "Must start with 6, 7, 8, or 9 (10 digits)"
+                                  : `${selectedCountry.localFormat} after ${selectedCountry.dial}`}
+                              </p>
+                            )}
+                            {errorMsg && errorMsg.toLowerCase().includes("phone") && !errorMsg.includes("query") && !errorMsg.includes("insert") && (
+                              <p className="text-[11px] text-red-600 font-semibold mt-1">
+                                {errorMsg}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Row 3: Email & Age */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                          <div>
+                            <label className="block text-xs font-bold text-[#475569] mb-1.5">
+                              Email <span className="text-[11px] font-normal text-[#94A3B8]">(Optional)</span>
+                            </label>
+                            <input
+                              type="email"
+                              readOnly={Boolean(selectedPatient)}
+                              disabled={Boolean(selectedPatient)}
+                              placeholder="Enter email address"
+                              value={patientEmail}
+                              onChange={(e) => {
+                                setPatientEmail(e.target.value);
+                                if (errorMsg) setErrorMsg("");
+                              }}
+                              className={`w-full px-3.5 py-2 rounded-xl border text-sm text-[#1E293B] placeholder-[#94A3B8] focus:outline-none focus:ring-2 transition-all ${
+                                selectedPatient
+                                  ? "bg-slate-100 font-semibold cursor-not-allowed border-[#CBD5E1] text-[#475569]"
+                                  : errorMsg && errorMsg.toLowerCase().includes("email")
+                                  ? "border-red-400 focus:ring-red-500/20 focus:border-red-500"
+                                  : "border-[#CBD5E1] focus:ring-[#D95B2F]/20 focus:border-[#D95B2F]"
+                              }`}
+                            />
+                            {errorMsg && errorMsg.toLowerCase().includes("email") && !errorMsg.includes("query") && !errorMsg.includes("insert") && (
+                              <p className="text-[11px] text-red-600 font-semibold mt-1">
+                                {errorMsg}
+                              </p>
+                            )}
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-bold text-[#475569] mb-1.5">
+                              Age <span className="text-red-500">*</span>
+                            </label>
+                            <input
+                              type="number"
+                              min={1}
+                              max={150}
+                              required
+                              readOnly={Boolean(selectedPatient)}
+                              disabled={Boolean(selectedPatient)}
+                              placeholder="Enter age"
+                              value={age}
+                              onChange={(e) => {
+                                const val = e.target.value.replace(/\D/g, "").slice(0, 3);
+                                setAge(val);
+                              }}
+                              onWheel={(e) => e.currentTarget.blur()}
+                              className={`w-full px-3.5 py-2 rounded-xl border border-[#CBD5E1] text-sm font-semibold text-[#1E293B] placeholder-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#D95B2F]/20 focus:border-[#D95B2F] transition-all [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${
+                                selectedPatient ? "bg-slate-100 cursor-not-allowed text-[#475569]" : ""
+                              }`}
+                            />
+                          </div>
+                        </div>
+
+                        {/* Row 4: Gender & Address */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                          <div>
+                            <label className="block text-xs font-bold text-[#475569] mb-1.5">
+                              Gender <span className="text-red-500">*</span>
+                            </label>
+                            <select
+                              required
+                              disabled={Boolean(selectedPatient)}
+                              value={gender}
+                              onChange={(e) => setGender(e.target.value)}
+                              className={`w-full px-3.5 py-2 rounded-xl border border-[#CBD5E1] text-sm font-semibold text-[#1E293B] bg-white focus:outline-none focus:ring-2 focus:ring-[#D95B2F]/20 focus:border-[#D95B2F] transition-all ${
+                                selectedPatient ? "bg-slate-100 cursor-not-allowed text-[#475569]" : "cursor-pointer"
+                              }`}
+                            >
+                              <option value="" disabled>Select gender</option>
+                              <option value="Male">Male</option>
+                              <option value="Female">Female</option>
+                              <option value="Other">Other</option>
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-bold text-[#475569] mb-1.5">
+                              Address <span className="text-red-500">*</span>
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              readOnly={Boolean(selectedPatient)}
+                              disabled={Boolean(selectedPatient)}
+                              placeholder="Enter address"
+                              value={address}
+                              onChange={(e) => setAddress(e.target.value)}
+                              className={`w-full px-3.5 py-2 rounded-xl border border-[#CBD5E1] text-sm text-[#1E293B] placeholder-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#D95B2F]/20 focus:border-[#D95B2F] transition-all ${
+                                selectedPatient ? "bg-slate-100 cursor-not-allowed text-[#475569]" : ""
+                              }`}
+                            />
+                          </div>
+                        </div>
                       </div>
-                      {patientPhone.length > 0 && !validatePatientPhone(patientPhone, patientCountryCode).valid && !selectedPatient && (
-                        <p className="text-[11px] text-red-500 font-medium mt-1">
-                          {selectedCountry.code === "IN"
-                            ? "Indian mobile numbers must start with 6, 7, 8, or 9 (10 digits)"
-                            : `${selectedCountry.localFormat} after ${selectedCountry.dial}`}
-                        </p>
-                      )}
-                      {errorMsg && errorMsg.toLowerCase().includes("phone") && !errorMsg.includes("query") && !errorMsg.includes("insert") && (
-                        <p className="text-[11px] text-red-600 font-semibold mt-1">
-                          {errorMsg}
-                        </p>
-                      )}
                     </div>
                   </div>
 
-                  {/* Row 3: Email & Age */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-bold text-[#475569] tracking-wider mb-2">
-                        Email <span className="text-red-500">*</span>
-                      </label>
-                      <input
-                        type="email"
-                        required
-                        readOnly={Boolean(selectedPatient)}
-                        disabled={Boolean(selectedPatient)}
-                        placeholder="Enter email address"
-                        value={patientEmail}
-                        onChange={(e) => {
-                          setPatientEmail(e.target.value);
-                          if (errorMsg) setErrorMsg("");
-                        }}
-                        className={`w-full px-4 py-2.5 rounded-xl border text-sm text-[#1E293B] placeholder-[#94A3B8] focus:outline-none focus:ring-2 transition-all ${
-                          selectedPatient
-                            ? "bg-slate-100 font-semibold cursor-not-allowed border-[#CBD5E1] text-[#475569]"
-                            : errorMsg && errorMsg.toLowerCase().includes("email")
-                            ? "border-red-400 focus:ring-red-500/20 focus:border-red-500"
-                            : "border-[#CBD5E1] focus:ring-[#D95B2F]/20 focus:border-[#D95B2F]"
-                        }`}
-                      />
-                      {errorMsg && errorMsg.toLowerCase().includes("email") && !errorMsg.includes("query") && !errorMsg.includes("insert") && (
-                        <p className="text-[11px] text-red-600 font-semibold mt-1">
-                          {errorMsg}
-                        </p>
-                      )}
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-[#475569] tracking-wider mb-2">
-                        Age <span className="text-red-500">*</span>
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={150}
-                        required
-                        readOnly={Boolean(selectedPatient)}
-                        disabled={Boolean(selectedPatient)}
-                        placeholder="Enter age"
-                        value={age}
-                        onChange={(e) => {
-                          const val = e.target.value.replace(/\D/g, "").slice(0, 3);
-                          setAge(val);
-                        }}
-                        onWheel={(e) => e.currentTarget.blur()}
-                        className={`w-full px-4 py-2.5 rounded-xl border border-[#CBD5E1] text-sm font-semibold text-[#1E293B] placeholder-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#D95B2F]/20 focus:border-[#D95B2F] transition-all [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${
-                          selectedPatient ? "bg-slate-100 cursor-not-allowed text-[#475569]" : ""
-                        }`}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Row 4: Gender */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-bold text-[#475569] tracking-wider mb-2">
-                        Gender <span className="text-red-500">*</span>
-                      </label>
-                      <select
-                        required
-                        disabled={Boolean(selectedPatient)}
-                        value={gender}
-                        onChange={(e) => setGender(e.target.value)}
-                        className={`w-full px-4 py-2.5 rounded-xl border border-[#CBD5E1] text-sm font-semibold text-[#1E293B] bg-white focus:outline-none focus:ring-2 focus:ring-[#D95B2F]/20 focus:border-[#D95B2F] transition-all ${
-                          selectedPatient ? "bg-slate-100 cursor-not-allowed text-[#475569]" : "cursor-pointer"
-                        }`}
-                      >
-                        <option value="" disabled>Select gender</option>
-                        <option value="Male">Male</option>
-                        <option value="Female">Female</option>
-                        <option value="Other">Other</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  {/* Row 4: Address */}
-                  <div>
-                    <label className="block text-xs font-bold text-[#475569] tracking-wider mb-2">
-                      Address <span className="text-red-500">*</span>
-                    </label>
-                    <textarea
-                      rows={2}
-                      required
-                      readOnly={Boolean(selectedPatient)}
-                      disabled={Boolean(selectedPatient)}
-                      placeholder="Enter address"
-                      value={address}
-                      onChange={(e) => setAddress(e.target.value)}
-                      className={`w-full px-4 py-2.5 rounded-xl border border-[#CBD5E1] text-sm text-[#1E293B] placeholder-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#D95B2F]/20 focus:border-[#D95B2F] transition-all ${
-                        selectedPatient ? "bg-slate-100 cursor-not-allowed text-[#475569]" : ""
-                      }`}
-                    />
-                  </div>
-
-                  {/* APPOINTMENT DETAILS SECTION */}
-                  <div className="border-t border-[#EDEFEB] pt-6 space-y-5">
-                    <h2 className="text-md font-bold text-[#1E293B] tracking-wider mb-4">
+                  {/* RIGHT COLUMN: APPOINTMENT DETAILS */}
+                  <div className="lg:border-l lg:border-[#EDEFEB] lg:pl-8 space-y-5">
+                    <h2 className="text-base font-bold text-[#1E293B]">
                       Appointment Details
                     </h2>
 
-                    {/* Appointment Date */}
+                    {/* Appointment Date (Read-only, selected from Step 1) */}
                     <div>
-                      <label className="block text-xs font-bold text-[#475569] tracking-wider mb-2">
-                        Appointment Date <span className="text-red-500">*</span>
+                      <label className="block text-xs font-bold text-[#475569] mb-1.5">
+                        Appointment Date
                       </label>
-                      <input
-                        type="date"
-                        required
-                        min={todayStr}
-                        value={appointmentDate}
-                        onChange={(e) => setAppointmentDate(e.target.value)}
-                        className="w-full sm:w-1/2 px-4 py-2.5 rounded-xl border border-[#CBD5E1] text-sm text-[#1E293B] focus:outline-none focus:ring-2 focus:ring-[#D95B2F]/20 focus:border-[#D95B2F] transition-all"
-                      />
+                      <div className="w-full sm:w-64 px-3.5 py-2 rounded-xl border border-[#CBD5E1] bg-slate-50 text-sm font-semibold text-[#1E293B] flex items-center gap-2 select-none">
+                        <Calendar size={15} className="text-[#D95B2F] shrink-0" />
+                        <span>{appointmentDate ? format(parseISO(appointmentDate), "EEE, dd MMM yyyy") : "—"}</span>
+                      </div>
                     </div>
 
                     {/* Session / Time Slots */}
                     <div>
                       {schedulingType === "TOKEN_BASED" ? (
                         <>
-                          <div className="flex items-center justify-between mb-2">
-                            <label className="block text-xs font-bold text-[#475569] tracking-wider flex items-center gap-1.5">
+                          <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
+                            <label className="block text-xs font-bold text-[#475569] flex items-center gap-1.5">
                               <Ticket size={14} className="text-[#D95B2F]" />
                               Session & Token Availability <span className="text-red-500">*</span>
                             </label>
@@ -915,17 +1273,15 @@ export default function AdminOfflineRegister() {
                             </span>
                           </div>
 
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-2">
                             {SESSIONS.map((s) => {
                               const isSelected = selectedSessionId === s.id;
                               const status = s.id === "morning" ? slotStatus.morning : slotStatus.evening;
                               const dynamicLabel = status.label || s.label;
-                              const isClosed = dynamicLabel === "Closed" || dynamicLabel === "Closed on Sunday";
+                              const isClosed = dynamicLabel === "Closed" || dynamicLabel === "Closed on Sunday" || dynamicLabel === "Blocked";
                               const isExceeded = isOfflineSessionExceeded(appointmentDate, s.id as "morning" | "evening");
                               const remaining = isClosed || isExceeded ? 0 : status.remaining;
                               const isAvailable = !isClosed && !isExceeded && (status.isAvailable ?? true) && remaining > 0;
-                              const maxCap = status.total || (s.id === "morning" ? 30 : 40);
-                              const booked = status.booked || 0;
 
                               return (
                                 <button
@@ -937,7 +1293,7 @@ export default function AdminOfflineRegister() {
                                   }}
                                   className={`p-3.5 rounded-2xl text-left border transition-all cursor-pointer ${
                                     !isAvailable
-                                      ? "bg-slate-50 text-slate-400 border-slate-200 cursor-not-allowed opacity-60"
+                                      ? "bg-red-50/70 text-red-400 border-red-200 cursor-not-allowed opacity-75"
                                       : isSelected
                                       ? "bg-[#D95B2F] text-white shadow-md border-[#D95B2F] ring-2 ring-[#D95B2F]/20"
                                       : "bg-white text-[#475569] border-[#CBD5E1] hover:border-[#D95B2F]/50 hover:bg-orange-50/20"
@@ -948,51 +1304,34 @@ export default function AdminOfflineRegister() {
                                       {s.id === "morning" ? "Morning Session" : "Evening Session"}
                                     </span>
                                     <span
-                                      className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                                      className={`text-[10px] px-2 py-0.5 rounded-full font-bold whitespace-nowrap ${
                                         !isAvailable
                                           ? "bg-red-100 text-red-600"
                                           : isSelected
                                           ? "bg-white/20 text-white"
-                                          : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                          : "bg-[#D8F3E2] text-[#15803D]"
                                       }`}
                                     >
                                       {isClosed
-                                        ? "Closed"
+                                        ? dynamicLabel === "Blocked" ? "Blocked" : "Closed"
                                         : isAvailable
                                         ? `${remaining} Tokens Left`
                                         : "Capacity Full"}
                                     </span>
                                   </div>
 
-                                  <div className={`text-xs ${isSelected ? "text-white/90" : "text-gray-600"}`}>
+                                  <div className={`text-xs ${isSelected ? "text-white/90" : "text-[#64748B]"}`}>
                                     Timing: <span className="font-semibold">{dynamicLabel}</span>
                                   </div>
                                 </button>
                               );
                             })}
                           </div>
-
-                          {/* Selected Session Details Summary Box */}
-                          <div className="p-3.5 rounded-xl bg-orange-50/60 border border-orange-200 text-xs text-[#334155] space-y-1.5">
-                            <div className="flex items-center justify-between font-bold">
-                              <span>Selected Session: {selectedSessionId === "morning" ? "Morning Session" : "Evening Session"}</span>
-                              <span className="font-mono text-sm px-2.5 py-0.5 rounded-md bg-[#D95B2F] text-white">
-                                Next Token: #{String((selectedSessionId === "morning" ? slotStatus.morning.nextAvailableToken : slotStatus.evening.nextAvailableToken) || ((selectedSessionId === "morning" ? slotStatus.morning.booked : slotStatus.evening.booked) + 1)).padStart(3, "0")}
-                              </span>
-                            </div>
-                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-[11px] text-gray-600">
-                              <div>Date: <strong>{appointmentDate}</strong></div>
-                              <div>Timing: <strong>{currentSessionLabel}</strong></div>
-                              <div>Max Capacity: <strong>{selectedSessionId === "morning" ? slotStatus.morning.total : slotStatus.evening.total}</strong></div>
-                              <div>Available Tokens: <strong className="text-emerald-700">{selectedSessionId === "morning" ? slotStatus.morning.remaining : slotStatus.evening.remaining}</strong></div>
-                            </div>
-                          </div>
                         </>
                       ) : (
-                        /* TIME-BASED SLOTS (Existing) */
                         <>
                           <div className="flex items-center justify-between mb-2">
-                            <label className="block text-xs font-bold text-[#475569] tracking-wider">
+                            <label className="block text-xs font-bold text-[#475569]">
                               Time Slots <span className="text-red-500">*</span>
                             </label>
                             <span className="text-[11px] text-[#64748B] font-medium">
@@ -1005,7 +1344,7 @@ export default function AdminOfflineRegister() {
                               const isSelected = selectedSessionId === s.id;
                               const status = s.id === "morning" ? slotStatus.morning : slotStatus.evening;
                               const dynamicLabel = status.label || s.label;
-                              const isClosed = dynamicLabel === "Closed" || dynamicLabel === "Closed on Sunday";
+                              const isClosed = dynamicLabel === "Closed" || dynamicLabel === "Closed on Sunday" || dynamicLabel === "Blocked";
                               const isExceeded = isOfflineSessionExceeded(appointmentDate, s.id as "morning" | "evening");
                               const remaining = isClosed || isExceeded ? 0 : status.remaining;
                               const isAvailable = !isClosed && !isExceeded && (status.isAvailable ?? true) && remaining > 0;
@@ -1018,9 +1357,9 @@ export default function AdminOfflineRegister() {
                                   onClick={() => {
                                     if (isAvailable) setSelectedSessionId(s.id as "morning" | "evening");
                                   }}
-                                  className={`px-4 py-3 rounded-xl text-xs font-bold tracking-wide transition-all text-left flex items-center justify-between ${
+                                  className={`px-3.5 py-3 rounded-xl text-xs font-bold tracking-wide transition-all text-left flex items-center justify-between gap-2 ${
                                     !isAvailable
-                                      ? "bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed opacity-60"
+                                      ? "bg-red-50/70 text-red-400 border border-red-200 cursor-not-allowed opacity-75"
                                       : isSelected
                                       ? "bg-[#D95B2F] text-white shadow-xs border border-[#D95B2F] cursor-pointer"
                                       : "bg-slate-50 text-[#475569] border border-[#CBD5E1] hover:border-[#94A3B8] hover:bg-slate-100 cursor-pointer"
@@ -1028,19 +1367,19 @@ export default function AdminOfflineRegister() {
                                 >
                                   <span>{dynamicLabel}</span>
                                   <span
-                                    className={`text-[10px] px-2 py-0.5 rounded-md font-extrabold ${
+                                    className={`text-[10px] px-2 py-0.5 rounded-md font-extrabold whitespace-nowrap ${
                                       !isAvailable
                                         ? "bg-red-100 text-red-600"
                                         : isSelected
                                         ? "bg-white/20 text-white"
-                                        : "bg-[#CBD5E1]/40 text-[#475569]"
+                                        : "bg-[#D8F3E2] text-[#15803D]"
                                     }`}
                                   >
                                     {isClosed
-                                      ? "Closed"
+                                      ? dynamicLabel === "Blocked" ? "Blocked" : "Closed"
                                       : isAvailable
-                                      ? `${remaining} Slots Available`
-                                      : "No slots available"}
+                                      ? `${remaining} Slots Left`
+                                      : "No slots"}
                                   </span>
                                 </button>
                               );
@@ -1059,14 +1398,14 @@ export default function AdminOfflineRegister() {
                       )}
                     </div>
 
-                    {/* Consultation Amount, Payment Status & Payment Through */}
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    {/* Consultation Amount, Payment Through & Payment Status */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div>
-                        <label className="block text-xs font-bold text-[#475569] tracking-wider mb-2">
+                        <label className="block text-xs font-bold text-[#475569] mb-1.5">
                           Consultation Amount <span className="text-red-500">*</span>
                         </label>
                         <div className="relative">
-                          <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#64748B] font-semibold text-sm">
+                          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[#64748B] font-semibold text-sm">
                             ₹
                           </span>
                           <input
@@ -1074,26 +1413,25 @@ export default function AdminOfflineRegister() {
                             inputMode="numeric"
                             pattern="[0-9]*"
                             required
-                            placeholder="Enter amount"
+                            placeholder="200"
                             value={amount}
                             onChange={(e) => {
                               const val = e.target.value.replace(/\D/g, "");
                               setAmount(val);
                             }}
-                            className="w-full pl-8 pr-4 py-2.5 rounded-xl border border-[#CBD5E1] text-sm font-semibold text-[#1E293B] focus:outline-none focus:ring-2 focus:ring-[#D95B2F]/20 focus:border-[#D95B2F] transition-all"
+                            className="w-full pl-7 pr-3 py-2 rounded-xl border border-[#CBD5E1] text-sm font-semibold text-[#1E293B] focus:outline-none focus:ring-2 focus:ring-[#D95B2F]/20 focus:border-[#D95B2F] transition-all"
                           />
                         </div>
                       </div>
 
                       <div>
-                        <label className="block text-xs font-bold text-[#475569] tracking-wider mb-2">
-                          Payment through <span className="text-red-500">*</span>
+                        <label className="block text-xs font-bold text-[#475569] mb-1.5">
+                          Payment through <span className="text-[11px] font-normal text-[#94A3B8]">(Optional)</span>
                         </label>
-
-                        <div className="h-[42px] rounded-xl border border-[#CBD5E1] flex items-center bg-white overflow-hidden">
+                        <div className="h-[38px] rounded-xl border border-[#CBD5E1] flex items-center bg-white overflow-hidden">
                           <button
                             type="button"
-                            onClick={() => setPaymentThrough("UPI")}
+                            onClick={() => setPaymentThrough((prev) => (prev === "UPI" ? "" : "UPI"))}
                             className={`flex-1 h-full flex items-center justify-center text-xs font-bold transition-colors cursor-pointer ${
                               paymentThrough === "UPI"
                                 ? "bg-[#D95B2F] text-white font-extrabold"
@@ -1102,12 +1440,10 @@ export default function AdminOfflineRegister() {
                           >
                             UPI
                           </button>
-
-                          <div className="w-[1px] h-6 bg-[#CBD5E1]" />
-
+                          <div className="w-[1px] h-5 bg-[#CBD5E1]" />
                           <button
                             type="button"
-                            onClick={() => setPaymentThrough("Cash")}
+                            onClick={() => setPaymentThrough((prev) => (prev === "Cash" ? "" : "Cash"))}
                             className={`flex-1 h-full flex items-center justify-center text-xs font-bold transition-colors cursor-pointer ${
                               paymentThrough === "Cash"
                                 ? "bg-[#D95B2F] text-white font-extrabold"
@@ -1120,31 +1456,28 @@ export default function AdminOfflineRegister() {
                       </div>
 
                       <div>
-                        <label className="block text-xs font-bold text-[#475569] tracking-wider mb-2">
-                          Payment Status <span className="text-red-500">*</span>
+                        <label className="block text-xs font-bold text-[#475569] mb-1.5">
+                          Payment Status <span className="text-[11px] font-normal text-[#94A3B8]">(Optional)</span>
                         </label>
-
-                        <div className="h-[42px] rounded-xl border border-[#CBD5E1] flex items-center bg-white overflow-hidden">
+                        <div className="h-[38px] rounded-xl border border-[#CBD5E1] flex items-center bg-white overflow-hidden">
                           <button
                             type="button"
-                            onClick={() => setPaymentStatus("unpaid")}
+                            onClick={() => setPaymentStatus((prev) => (prev === "unpaid" ? "" : "unpaid"))}
                             className={`flex-1 h-full flex items-center justify-center text-xs font-bold transition-colors cursor-pointer ${
                               paymentStatus === "unpaid"
-                                ? "bg-slate-300 text-[#334155] font-extrabold"
+                                ? "bg-slate-200 text-[#334155] font-extrabold"
                                 : "text-[#94A3B8] hover:text-[#475569] hover:bg-slate-50"
                             }`}
                           >
                             Unpaid
                           </button>
-
-                          <div className="w-[1px] h-6 bg-[#CBD5E1]" />
-
+                          <div className="w-[1px] h-5 bg-[#CBD5E1]" />
                           <button
                             type="button"
-                            onClick={() => setPaymentStatus("paid")}
+                            onClick={() => setPaymentStatus((prev) => (prev === "paid" ? "" : "paid"))}
                             className={`flex-1 h-full flex items-center justify-center text-xs font-bold transition-colors cursor-pointer ${
                               paymentStatus === "paid"
-                                ? "bg-green-900 text-white font-extrabold"
+                                ? "bg-[#16A34A] text-white font-extrabold"
                                 : "text-[#94A3B8] hover:text-[#475569] hover:bg-slate-50"
                             }`}
                           >
@@ -1152,89 +1485,85 @@ export default function AdminOfflineRegister() {
                           </button>
                         </div>
                       </div>
-
                     </div>
 
                     {/* Notes */}
                     <div>
-                      <label className="block text-xs font-bold text-[#475569] tracking-wider mb-2">
+                      <label className="block text-xs font-bold text-[#475569] mb-1.5">
                         Notes <span className="text-xs font-normal text-[#94A3B8]">(Optional)</span>
                       </label>
                       <textarea
-                        rows={3}
-                        placeholder="Add any additional information..."
+                        rows={2}
+                        placeholder="Add any additional information.."
                         value={notes}
                         onChange={(e) => setNotes(e.target.value)}
-                        className="w-full px-4 py-2.5 rounded-xl border border-[#CBD5E1] text-sm text-[#1E293B] placeholder-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#D95B2F]/20 focus:border-[#D95B2F] transition-all"
+                        className="w-full px-3.5 py-2 rounded-xl border border-[#CBD5E1] text-sm text-[#1E293B] placeholder-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#D95B2F]/20 focus:border-[#D95B2F] transition-all"
                       />
                     </div>
                   </div>
+                </div>
 
-                  {/* Buttons */}
-                  <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-[#EDEFEB]">
-                    <div className="text-[11px] order-2 sm:order-1">
-                      {!isCurrentSessionAvailable ? (
-                        <span className="text-red-500 font-semibold">
-                          * All slots booked for this session
-                        </span>
-                      ) : paymentStatus !== "paid" ? (
-                        <span className="text-[#94A3B8] italic">
-                          * Select PAID to enable token generation
-                        </span>
-                      ) : patientPhone.length > 0 && !validatePatientPhone(patientPhone, patientCountryCode).valid ? (
-                        <span className="text-red-500 font-semibold">
-                          * Enter valid phone number for {selectedCountry.name}
-                        </span>
-                      ) : null}
-                    </div>
-
-                    <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto justify-end order-1 sm:order-2">
-                      <button
-                        type="button"
-                        onClick={handleClear}
-                        className="w-full sm:w-auto px-6 py-3 rounded-xl border border-[#CBD5E1] hover:bg-slate-50 text-[#475569] text-xs font-bold tracking-wide transition-all cursor-pointer"
-                      >
-                        Clear
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={
-                          !isCurrentSessionAvailable ||
-                          paymentStatus !== "paid" ||
-                          !patientName.trim() ||
-                          !validatePatientPhone(patientPhone, patientCountryCode).valid ||
-                          !age.trim() ||
-                          !gender.trim() ||
-                          isSubmitting ||
-                          Boolean(errorMsg)
-                        }
-                        className="w-full sm:w-auto px-8 py-3 rounded-xl bg-[#D95B2F] hover:bg-[#c04e26] text-white text-xs font-bold tracking-wide shadow-xs transition-all disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-[#D95B2F] cursor-pointer"
-                      >
-                        {isSubmitting ? "Generating..." : "Generate Token"}
-                      </button>
-                    </div>
+                {/* Footer Buttons */}
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-5 mt-6 border-t border-[#EDEFEB]">
+                  <div className="text-[11px] order-2 sm:order-1">
+                    {!isCurrentSessionAvailable ? (
+                      <span className="text-red-500 font-semibold">
+                        * All slots booked for this session
+                      </span>
+                    ) : patientPhone.length > 0 && !validatePatientPhone(patientPhone, patientCountryCode).valid ? (
+                      <span className="text-red-500 font-semibold">
+                        * Enter valid phone number for {selectedCountry.name}
+                      </span>
+                    ) : null}
                   </div>
-                </form>
-              </div>
+
+                  <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto justify-end order-1 sm:order-2">
+                    <button
+                      type="button"
+                      onClick={handleClear}
+                      className="w-full sm:w-auto px-6 py-2.5 rounded-xl border border-[#CBD5E1] hover:bg-slate-50 text-[#475569] text-xs font-bold tracking-wide transition-all cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={
+                        !isCurrentSessionAvailable ||
+                        !patientName.trim() ||
+                        !validatePatientPhone(patientPhone, patientCountryCode).valid ||
+                        !age.trim() ||
+                        !gender.trim() ||
+                        isSubmitting ||
+                        Boolean(errorMsg)
+                      }
+                      className="w-full sm:w-auto px-7 py-2.5 rounded-xl bg-[#D95B2F] hover:bg-[#c04e26] text-white text-xs font-bold tracking-wide shadow-xs transition-all disabled:opacity-45 disabled:cursor-not-allowed disabled:hover:bg-[#D95B2F] cursor-pointer"
+                    >
+                      {isSubmitting ? "Generating..." : "Generate Token"}
+                    </button>
+                  </div>
+                </div>
+              </form>
             </div>
-          ) : (
+          ) : bookingResult ? (
             /* ================= TOKEN CONFIRMATION ================= */
-            <div className="bg-white rounded-2xl border border-[#EDEFEB] p-6 sm:p-8 w-full shadow-sm animate-in fade-in zoom-in-95 duration-200">
-              <div className="flex items-center gap-2 text-emerald-700 font-bold text-xs tracking-wider mb-6">
-                <CheckCircle2 size={18} className="text-emerald-600" />
+            <div className="bg-white rounded-2xl border border-[#EDEFEB] p-4 sm:p-5 w-full shadow-sm animate-in fade-in zoom-in-95 duration-200">
+              <div className="flex items-center gap-2 text-emerald-700 font-bold text-xs tracking-wider mb-3">
+                <CheckCircle2 size={17} className="text-emerald-600" />
                 Offline Booking Created
               </div>
 
-              <div className="border border-[#EDEFEB] rounded-2xl p-6 sm:p-8 bg-[#F8FAFC]/50 text-center mb-8">
-                <p className="text-[13px] font-bold tracking-widest text-[#94A3B8] mb-1">
+              <div className="border border-[#EDEFEB] rounded-2xl p-4 sm:p-5 bg-[#F8FAFC]/50 text-center mb-4">
+                <p className="text-xs font-bold tracking-widest text-[#94A3B8] mb-0.5">
                   Token
                 </p>
-                <h2 className="text-6xl sm:text-7xl font-extrabold text-[#D95B2F] tracking-tight mb-8">
-                  {formatToken(bookingResult.token)}
+                <h2 className="text-4xl sm:text-5xl font-extrabold text-[#D95B2F] tracking-tight mb-4">
+                  {bookingResult.paymentStatus === "paid" && bookingResult.token
+                    ? formatToken(bookingResult.token)
+                    : "—"}
                 </h2>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 text-left">
-                  <div className="bg-white border border-[#EDEFEB] rounded-xl p-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 text-left">
+                  <div className="bg-white border border-[#EDEFEB] rounded-xl px-3.5 py-2.5">
                     <p className="text-[10px] font-bold text-[#94A3B8] tracking-wider mb-0.5">
                       Patient ID
                     </p>
@@ -1243,7 +1572,7 @@ export default function AdminOfflineRegister() {
                     </p>
                   </div>
 
-                  <div className="bg-white border border-[#EDEFEB] rounded-xl p-3.5">
+                  <div className="bg-white border border-[#EDEFEB] rounded-xl px-3.5 py-2.5">
                     <p className="text-[10px] font-bold text-[#94A3B8] tracking-wider mb-0.5">
                       Patient Name
                     </p>
@@ -1252,7 +1581,7 @@ export default function AdminOfflineRegister() {
                     </p>
                   </div>
 
-                  <div className="bg-white border border-[#EDEFEB] rounded-xl p-3.5">
+                  <div className="bg-white border border-[#EDEFEB] rounded-xl px-3.5 py-2.5">
                     <p className="text-[10px] font-bold text-[#94A3B8] tracking-wider mb-0.5">
                       Phone Number
                     </p>
@@ -1261,7 +1590,7 @@ export default function AdminOfflineRegister() {
                     </p>
                   </div>
 
-                  <div className="bg-white border border-[#EDEFEB] rounded-xl p-3.5">
+                  <div className="bg-white border border-[#EDEFEB] rounded-xl px-3.5 py-2.5">
                     <p className="text-[10px] font-bold text-[#94A3B8] tracking-wider mb-0.5">
                       Age / Gender
                     </p>
@@ -1270,7 +1599,7 @@ export default function AdminOfflineRegister() {
                     </p>
                   </div>
 
-                  <div className="bg-white border border-[#EDEFEB] rounded-xl p-3.5">
+                  <div className="bg-white border border-[#EDEFEB] rounded-xl px-3.5 py-2.5">
                     <p className="text-[10px] font-bold text-[#94A3B8] tracking-wider mb-0.5">
                       Date
                     </p>
@@ -1279,7 +1608,7 @@ export default function AdminOfflineRegister() {
                     </p>
                   </div>
 
-                  <div className="bg-white border border-[#EDEFEB] rounded-xl p-3.5">
+                  <div className="bg-white border border-[#EDEFEB] rounded-xl px-3.5 py-2.5">
                     <p className="text-[10px] font-bold text-[#94A3B8] tracking-wider mb-0.5">
                       Slot
                     </p>
@@ -1288,7 +1617,7 @@ export default function AdminOfflineRegister() {
                     </p>
                   </div>
 
-                  <div className="bg-white border border-[#EDEFEB] rounded-xl p-3.5">
+                  <div className="bg-white border border-[#EDEFEB] rounded-xl px-3.5 py-2.5">
                     <p className="text-[10px] font-bold text-[#94A3B8] tracking-wider mb-0.5">
                       Amount
                     </p>
@@ -1297,26 +1626,32 @@ export default function AdminOfflineRegister() {
                     </p>
                   </div>
 
-                  <div className="bg-white border border-[#EDEFEB] rounded-xl p-3.5">
-                    <p className="text-[10px] font-bold text-[#94A3B8] tracking-wider mb-1">
+                  <div className="bg-white border border-[#EDEFEB] rounded-xl px-3.5 py-2.5">
+                    <p className="text-[10px] font-bold text-[#94A3B8] tracking-wider mb-0.5">
                       Payment
                     </p>
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-bold bg-emerald-50 text-emerald-700">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />✓ Paid
-                    </span>
+                    {bookingResult.paymentStatus === "paid" ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-bold bg-emerald-50 text-emerald-700">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />✓ Paid
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-bold bg-slate-100 text-slate-600">
+                        <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />Unpaid
+                      </span>
+                    )}
                   </div>
 
-                  <div className="bg-white border border-[#EDEFEB] rounded-xl p-3.5">
-                    <p className="text-[10px] font-bold text-[#94A3B8] tracking-wider mb-1">
+                  <div className="bg-white border border-[#EDEFEB] rounded-xl px-3.5 py-2.5">
+                    <p className="text-[10px] font-bold text-[#94A3B8] tracking-wider mb-0.5">
                       Payment Through
                     </p>
                     <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-bold bg-orange-50 text-[#D95B2F]">
-                      {bookingResult.paymentThrough || "UPI"}
+                      {bookingResult.paymentThrough || "—"}
                     </span>
                   </div>
 
                   {bookingResult.address && (
-                    <div className="bg-white border border-[#EDEFEB] rounded-xl p-3.5 sm:col-span-2 md:col-span-3">
+                    <div className="bg-white border border-[#EDEFEB] rounded-xl px-3.5 py-2.5 sm:col-span-2 md:col-span-3">
                       <p className="text-[10px] font-bold text-[#94A3B8] tracking-wider mb-0.5">
                         Address
                       </p>
@@ -1329,25 +1664,27 @@ export default function AdminOfflineRegister() {
               </div>
 
               <div className="flex flex-col sm:flex-row items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setIsPrintModalOpen(true)}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#D95B2F] hover:bg-[#c04e26] text-white text-xs font-bold tracking-wide shadow-xs transition-all cursor-pointer"
-                >
-                  <Printer size={16} />
-                  Print Receipt
-                </button>
+                {bookingResult.paymentStatus === "paid" && bookingResult.token && (
+                  <button
+                    type="button"
+                    onClick={() => setIsPrintModalOpen(true)}
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#D95B2F] hover:bg-[#c04e26] text-white text-xs font-bold tracking-wide shadow-xs transition-all cursor-pointer"
+                  >
+                    <Printer size={15} />
+                    Print Receipt
+                  </button>
+                )}
 
                 <button
                   type="button"
                   onClick={handleNewRegistration}
-                  className="w-full sm:w-auto px-6 py-3 rounded-xl border border-[#CBD5E1] hover:bg-slate-50 text-[#334155] text-xs font-bold tracking-wide transition-all cursor-pointer"
+                  className="w-full sm:w-auto px-5 py-2.5 rounded-xl border border-[#CBD5E1] hover:bg-slate-50 text-[#334155] text-xs font-bold tracking-wide transition-all cursor-pointer"
                 >
                   New Registration
                 </button>
               </div>
             </div>
-          )}
+          ) : null}
 
           {/* PRINT RECEIPT MODAL */}
           {isPrintModalOpen && bookingResult && (
@@ -1599,6 +1936,13 @@ export default function AdminOfflineRegister() {
           `}</style>
         </div>
       </div>
+  );
+}
+
+export default function AdminOfflineRegister() {
+  return (
+    <AdminLayout>
+      <OfflineRegisterContent />
     </AdminLayout>
   );
 }

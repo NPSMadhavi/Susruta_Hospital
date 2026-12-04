@@ -14,6 +14,8 @@ import {
 import { VideoCall } from "@/components/VideoCall";
 import { useActiveCall } from "@/context/ActiveCallContext";
 import { CleanPdfViewer } from "@/components/CleanPdfViewer";
+import { DocumentViewer } from "@/components/document-viewer/DocumentViewer";
+import type { ViewerDocument } from "@/components/document-viewer/types";
 import logoImg from "@assets/logo_1773840200056.png";
 import { cn } from "@/lib/utils";
 import { todayIST, fmtDateFromTs, fmtTimeIST, fmtDonationDateTime } from "@/lib/ist";
@@ -77,6 +79,13 @@ type OfflineAppt = {
   id: number;
   type: "offline";
   status: string;
+  paymentStatus?: string;
+  paymentThrough?: string | null;
+  token?: string | null;
+  tokenNumber?: number | null;
+  sessionName?: string | null;
+  schedulingType?: string | null;
+  queuePosition?: number | null;
   reason: string | null;
   documents: DocFile[];
   patientDocs: DocFile[];
@@ -368,23 +377,47 @@ const STATUS_LABEL: Record<string, string> = {
   cancelled: "Cancelled",
 };
 
-// ── Drag-resize hook (desktop only) ──────────────────────────────
-function useDragResize(initial: number, min: number, max: number) {
+// ── Drag-resize hook (desktop/tablet) ─────────────────────────────
+function useDragResize(
+  initial: number,
+  min: number,
+  max: number,
+  reverse = false,
+  getDynamicMax?: () => number
+) {
   const [width, setWidth] = useState(initial);
   const startX = useRef(0);
   const startW = useRef(0);
   const widthRef = useRef(initial);
+  const dynMaxRef = useRef(getDynamicMax);
   useEffect(() => { widthRef.current = width; }, [width]);
+  useEffect(() => { dynMaxRef.current = getDynamicMax; }, [getDynamicMax]);
+
+  // Keep width within dynamic bounds on window resize
+  useEffect(() => {
+    if (!getDynamicMax) return;
+    const onResize = () => {
+      const dynMax = Math.max(min, Math.min(max, getDynamicMax()));
+      setWidth((w) => Math.max(min, Math.min(dynMax, w)));
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [min, max, getDynamicMax]);
+
   const handlers = useRef({
     onPointerDown(e: React.PointerEvent<HTMLDivElement>) {
       startX.current = e.clientX; startW.current = widthRef.current;
+      document.body.style.userSelect = "none";
       (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId); e.preventDefault();
     },
     onPointerMove(e: React.PointerEvent<HTMLDivElement>) {
       if (!(e.currentTarget as HTMLDivElement).hasPointerCapture(e.pointerId)) return;
-      setWidth(Math.max(min, Math.min(max, startW.current + e.clientX - startX.current)));
+      const delta = reverse ? startX.current - e.clientX : e.clientX - startX.current;
+      const effectiveMax = dynMaxRef.current ? Math.max(min, Math.min(max, dynMaxRef.current())) : max;
+      setWidth(Math.max(min, Math.min(effectiveMax, startW.current + delta)));
     },
     onPointerUp(e: React.PointerEvent<HTMLDivElement>) {
+      document.body.style.userSelect = "";
       (e.currentTarget as HTMLDivElement).releasePointerCapture(e.pointerId);
     },
   });
@@ -397,6 +430,30 @@ function DragHandle({ handlers }: { handlers: { onPointerDown: (e: React.Pointer
       <div className="absolute w-1 h-8 rounded-full bg-[#cbd5e1] group-hover:bg-[#D95B2F]/50 transition-colors" />
     </div>
   );
+}
+
+function resolveStorageUrl(rawPath: string): string {
+  if (!rawPath) return "";
+  if (rawPath.startsWith("http")) return rawPath;
+  if (rawPath.startsWith("/api/storage")) return `${BASE}${rawPath}`;
+  return `${BASE}/api/storage${rawPath.startsWith("/") ? "" : "/"}${rawPath}`;
+}
+
+function docFileToViewerDoc(doc: DocFile, id: string, category?: string): ViewerDocument {
+  const url = resolveStorageUrl(doc.objectPath || "");
+  const sep = url.includes("?") ? "&" : "?";
+  const downloadUrl = url.startsWith("http")
+    ? url
+    : `${url}${sep}download=1&filename=${encodeURIComponent(doc.name || "document")}`;
+  return {
+    id,
+    name: doc.name || "Document",
+    url,
+    downloadUrl,
+    contentType: doc.contentType,
+    size: doc.size,
+    category,
+  };
 }
 
 // ── Document / Prescription Preview Lightbox Modal ───────────────────
@@ -2835,7 +2892,13 @@ export default function DoctorPortal() {
   const [selectedApptId, setSelectedApptId] = useState<number | null>(null);
   const [selectedPatientId, setSelectedPatientId] = useState<number | null>(null);
 
-  const [previewDoc, setPreviewDoc] = useState<DocFile | null>(null);
+  const [viewerState, setViewerState] = useState<{
+    documents: ViewerDocument[];
+    initialDocId: string;
+  } | null>(null);
+  const [viewerExpanded, setViewerExpanded] = useState(false);
+  const [selectedPatientDocs, setSelectedPatientDocs] = useState<DocFile[] | null>(null);
+  const [selectedPatientDocsLoading, setSelectedPatientDocsLoading] = useState(false);
   const [showUploadDocModal, setShowUploadDocModal] = useState(false);
   const [showAddRxModal, setShowAddRxModal] = useState(false);
   const [rxTargetAppt, setRxTargetAppt] = useState<AnyAppt | null>(null);
@@ -2870,7 +2933,14 @@ export default function DoctorPortal() {
   const [doctorVideoCallApptId, setDoctorVideoCallApptId] = useState<number | null>(null);
   const [doctorDirectCallId, setDoctorDirectCallId] = useState<number | null>(null);
 
-  const listPanel = useDragResize(300, 240, 500);
+  const listPanel = useDragResize(290, 230, 460);
+  const getViewerMaxWidth = useCallback(() => {
+    if (typeof window === "undefined") return 800;
+    const sidebarW = 210;
+    const minDetailW = 360;
+    return Math.max(320, window.innerWidth - sidebarW - listPanel.width - minDetailW);
+  }, [listPanel.width]);
+  const viewerPanel = useDragResize(440, 320, 860, true, getViewerMaxWidth);
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -2984,6 +3054,9 @@ export default function DoctorPortal() {
           a.id === payload.id ? { ...a, joinEnabled: payload.joinEnabled, status: payload.status } : a
         );
       });
+      if (payload.status === "in_progress" || payload.status === "completed" || payload.status === "cancelled") {
+        load(true);
+      }
     });
     es.addEventListener("direct_call_updated", (e) => {
       try {
@@ -3170,7 +3243,8 @@ export default function DoctorPortal() {
       minimizeCall();
     }
     setSection(s);
-    setPreviewDoc(null);
+    setViewerState(null);
+    setViewerExpanded(false);
     const path = s === "online" ? "/doctor/appointments" : `/doctor/${s === "rxneeded" ? "rx-needed" : s}`;
     try {
       window.history.pushState(null, "", path);
@@ -3206,6 +3280,73 @@ export default function DoctorPortal() {
     loadDonations();
   }
 }
+
+  // Clear document viewer whenever switching appointments
+  useEffect(() => {
+    setViewerState(null);
+    setViewerExpanded(false);
+  }, [selectedApptId]);
+
+  // Fetch documents for the newly selected patient in Registered Patients (with AbortController)
+  useEffect(() => {
+    if (section !== "patients" || !selectedPatientId) {
+      setSelectedPatientDocs(null);
+      setSelectedPatientDocsLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setSelectedPatientDocs([]);
+    setSelectedPatientDocsLoading(true);
+    setViewerState(null);
+    setViewerExpanded(false);
+
+    fetch(`${BASE}/api/doctor/patients/${selectedPatientId}/documents`, {
+      credentials: "include",
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`Failed to load patient documents (${res.status})`);
+        return res.json();
+      })
+      .then((docs: DocFile[]) => {
+        if (controller.signal.aborted) return;
+        const safeDocs = Array.isArray(docs) ? docs : [];
+        const sortedDocs = [...safeDocs].sort((a: any, b: any) => {
+          const tA = new Date(a.createdAt || a.date || 0).getTime();
+          const tB = new Date(b.createdAt || b.date || 0).getTime();
+          return tB - tA;
+        });
+        setSelectedPatientDocs(sortedDocs);
+
+        if (sortedDocs.length > 0) {
+          const medDocs: ViewerDocument[] = sortedDocs.map((d: any, i: number) =>
+            docFileToViewerDoc(d, `med-${d.id ?? i}`, "Medical Document")
+          );
+          setViewerState({
+            documents: medDocs,
+            initialDocId: medDocs[0].id,
+          });
+        } else {
+          setViewerState(null);
+        }
+      })
+      .catch((err: any) => {
+        if (err?.name === "AbortError" || controller.signal.aborted) return;
+        console.error("Error loading patient documents:", err);
+        setSelectedPatientDocs([]);
+        setViewerState(null);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setSelectedPatientDocsLoading(false);
+        }
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [section, selectedPatientId]);
 
   // Find currently selected appointment STRICTLY bound to the current active section
   const selectedAppt: AnyAppt | null = useMemo(() => {
@@ -3413,12 +3554,12 @@ export default function DoctorPortal() {
           <div className="p-4 border-t border-[#EDEFEB] shrink-0 space-y-1 bg-white">
             <button
               onClick={logout}
-              className="w-full flex items-center gap-2.5 px-2 py-2 text-xs font-bold text-[#D95B2F] hover:bg-[#D95B2F]/10 rounded-lg transition-colors text-left cursor-pointer"
+              className="w-full flex items-center gap-2.5 px-2 py-2.5 text-xs font-bold text-[#D95B2F] hover:bg-[#D95B2F]/10 rounded-lg transition-colors cursor-pointer"
             >
               <LogOut size={16} className="text-[#D95B2F]" />
-              <span>Logout</span>
+              LOGOUT
             </button>
-            <a href="/" className="flex items-center gap-1.5 px-2 py-2 text-xs text-[#8E938B] hover:text-[#42493E] font-medium transition-colors">
+            <a href="/" className="flex items-center gap-1.5 px-2 py-2 text-xs text-[#8E938B] hover:text-[#42493E]">
               <ChevronLeft size={14} /> Back to Website
             </a>
           </div>
@@ -3439,7 +3580,7 @@ export default function DoctorPortal() {
                   </h2>
                   <p className="text-xs text-[#9CA3AF] font-medium mt-0.5">
                     {section === "online" ? `${upcomingOnline.length} upcoming`
-                      : section === "offline" ? `${upcomingOffline.length} upcoming`
+                      : section === "offline" ? `${upcomingOffline.length} pending`
                       : section === "rxneeded" ? `${rxNeeded.length} awaiting`
                       : patientSearch.trim() ? `${filteredPatients.length} of ${registeredPatients.length} registered`
                       : `${registeredPatients.length} registered`}
@@ -3532,11 +3673,11 @@ export default function DoctorPortal() {
                   )
                 ) : section === "offline" ? (
                   upcomingOffline.length === 0 ? (
-                    <div className="text-center py-12 text-gray-400 text-xs font-medium">No upcoming offline visits</div>
+                    <div className="text-center py-12 text-gray-400 text-xs font-medium">No patients in consultation</div>
                   ) : (
                     upcomingOffline.map(appt => {
                       const isSelected = selectedApptId === appt.id;
-                      const isPending = appt.status === "pending";
+                      const isInProgress = appt.status === "in_progress";
                       const pCode = appt.patient?.patientCode || (appt.patient?.id ? `P${String(appt.patient.id).padStart(3, "0")}` : `P${String(appt.id).padStart(3, "0")}`);
                       return (
                         <div
@@ -3544,9 +3685,9 @@ export default function DoctorPortal() {
                           onClick={() => setSelectedApptId(appt.id)}
                           className={cn(
                             "rounded-xl p-3.5 transition-all cursor-pointer select-none relative border border-transparent shadow-2xs",
-                            isPending
-                              ? "bg-[#FFFBF5]"
-                              : "bg-[#F0F5FF]",
+                            isInProgress
+                              ? "bg-[#FFF8F5]"
+                              : "bg-[#FFFBF5]",
                             isSelected && "ring-2 ring-[#D95B2F]/40 shadow-sm"
                           )}
                         >
@@ -3554,16 +3695,23 @@ export default function DoctorPortal() {
                             <h3 className="font-bold text-[#1E293B] text-[15px] truncate mr-2">{appt.patient.name}</h3>
                             <span className={cn(
                               "text-[10px] px-2.5 py-0.5 rounded-md font-semibold shrink-0",
-                              isPending
-                                ? "bg-[#FEF3C7] text-[#D97706]"
-                                : "bg-[#DBEAFE] text-[#1D4ED8] border border-[#BFDBFE]"
+                              isInProgress
+                                ? "bg-orange-100 text-[#D95B2F]"
+                                : "bg-[#FEF3C7] text-[#D97706]"
                             )}>
-                              {isPending ? "Pending" : "Upcoming"}
+                              {isInProgress ? "In Progress" : "Pending"}
                             </span>
                           </div>
-                          <p className="text-sm font-extrabold text-[#1E293B] font-mono tracking-wide mb-1">
-                            {pCode}
-                          </p>
+                          <div className="flex items-center gap-2 mb-1">
+                            <p className="text-sm font-extrabold text-[#1E293B] font-mono tracking-wide">
+                              {pCode}
+                            </p>
+                            {appt.token && (
+                              <span className="text-[10px] font-bold font-mono px-2 py-0.5 rounded bg-[#FEF7E6] text-[#B45309] border border-[#FDE68A]">
+                                Token {appt.token}
+                              </span>
+                            )}
+                          </div>
                           <p className="text-xs text-gray-500 font-medium">
                             {fmtDateShort(appt.date)} · {appt.timeLabel}
                           </p>
@@ -3653,7 +3801,10 @@ export default function DoctorPortal() {
         )}
 
         {/* ── 3. MAIN WORKSPACE / RIGHT DETAIL AREA ──────────────────── */}
-        <div className="flex-1 bg-white overflow-y-auto flex flex-col min-w-0">
+        <div className={cn(
+          "flex-1 bg-white overflow-y-auto overflow-x-hidden flex flex-col min-w-0",
+          viewerState && "hidden"
+        )}>
           {section === "donations" ? (
             <div className="p-6 sm:p-8 w-full space-y-6">
               {/* Header */}
@@ -3913,19 +4064,24 @@ export default function DoctorPortal() {
                   <div className="flex items-center gap-2">
                     <FileText size={16} className="text-[#64748b]" />
                     <h2 className="text-md font-bold text-[#64748b]">
-                      Medical Documents ({selectedPatient.documents.length})
+                      Medical Documents ({selectedPatientDocsLoading ? "..." : (selectedPatientDocs ?? []).length})
                     </h2>
                   </div>
                 </div>
 
-                {selectedPatient.documents.length === 0 ? (
+                {selectedPatientDocsLoading ? (
+                  <div className="p-6 text-center text-xs text-gray-400 bg-slate-50 rounded-2xl border border-gray-100 flex items-center justify-center gap-2">
+                    <Loader2 size={16} className="animate-spin text-[#D95B2F]" />
+                    <span>Loading documents...</span>
+                  </div>
+                ) : (selectedPatientDocs ?? []).length === 0 ? (
                   <div className="p-6 text-center text-xs text-gray-400 bg-slate-50 rounded-2xl border border-gray-100 flex flex-col items-center justify-center gap-1.5">
                     <FileText size={20} className="text-gray-300" />
                     <span>No medical documents uploaded yet</span>
                   </div>
                 ) : (
                   (() => {
-                    const sortedDocs = [...selectedPatient.documents].sort((a: any, b: any) => {
+                    const sortedDocs = [...(selectedPatientDocs ?? [])].sort((a: any, b: any) => {
                       const tA = new Date(a.createdAt || a.date || 0).getTime();
                       const tB = new Date(b.createdAt || b.date || 0).getTime();
                       return tB - tA;
@@ -3939,10 +4095,21 @@ export default function DoctorPortal() {
                           const category = doc.type || (doc.name.toLowerCase().includes("receipt") ? "Payment Receipt" : doc.name.toLowerCase().includes("payslip") ? "Income Verification" : img ? "Clinical Image / Investigation Photo" : "Medical Document");
                           const dateStr = (doc.date && doc.date !== "Invalid Date") ? doc.date : (doc.createdAt && !isNaN(new Date(doc.createdAt).getTime())) ? fmtDateShort(doc.createdAt) : fmtDateShort(selectedPatient.createdAt);
 
+                          const openMedDoc = () => {
+                            const medDocs: ViewerDocument[] = sortedDocs.map((d: any, i: number) =>
+                              docFileToViewerDoc(d, `med-${d.id ?? i}`, "Medical Document")
+                            );
+                            setViewerState({
+                              documents: medDocs,
+                              initialDocId: `med-${doc.id ?? idx}`,
+                            });
+                          };
+
                           return (
                             <div
                               key={idx}
-                              className="bg-white border border-gray-200/90 rounded-2xl p-4 flex items-center justify-between hover:border-gray-300 transition-all shadow-2xs"
+                              onClick={openMedDoc}
+                              className="bg-white border border-gray-200/90 rounded-2xl p-4 flex items-center justify-between hover:border-gray-300 hover:bg-slate-50/60 transition-all shadow-2xs cursor-pointer group"
                             >
                               <div className="flex items-center gap-3.5 min-w-0">
                                 <div className={cn(
@@ -3952,7 +4119,7 @@ export default function DoctorPortal() {
                                   {img ? <ImageIcon size={20} /> : <FileText size={20} />}
                                 </div>
                                 <div className="min-w-0">
-                                  <h4 className="text-sm font-bold text-gray-900 truncate">{doc.name}</h4>
+                                  <h4 className="text-sm font-bold text-gray-900 truncate group-hover:text-[#D95B2F] transition-colors">{doc.name}</h4>
                                   <p className="text-xs text-gray-400 font-medium mt-0.5">
                                     Uploaded {dateStr} • {sizeStr} • {category}
                                   </p>
@@ -3960,8 +4127,12 @@ export default function DoctorPortal() {
                               </div>
                               <div className="flex items-center gap-2 shrink-0 ml-3">
                                 <button
-                                  onClick={() => setPreviewDoc(doc)}
-                                  className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-50 rounded-xl transition-colors cursor-pointer"
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openMedDoc();
+                                  }}
+                                  className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-xl transition-colors cursor-pointer"
                                   title="View Document"
                                 >
                                   <Eye size={18} />
@@ -4110,11 +4281,17 @@ export default function DoctorPortal() {
                       consultationType: consultType,
                       isImg,
                       handleView: () => {
-                        setPreviewDoc({
-                          name: fileName,
-                          objectPath: photoPath,
-                          contentType: photoPath.endsWith(".pdf") ? "application/pdf" : "image/jpeg",
-                          size: 0,
+                        const rxViewerList: ViewerDocument[] = rxDocs.map((r) => ({
+                          id: String(r.id),
+                          name: r.name,
+                          url: r.objectPath ? resolveStorageUrl(r.objectPath) : (r.downloadUrl || ""),
+                          downloadUrl: r.downloadUrl || (r.objectPath ? resolveStorageUrl(r.objectPath) : ""),
+                          contentType: r.contentType || "application/pdf",
+                          category: "Prescription",
+                        }));
+                        setViewerState({
+                          documents: rxViewerList,
+                          initialDocId: `photo-${a.id || idx}`,
                         });
                       },
                       handleDownload: async () => {
@@ -4162,7 +4339,18 @@ export default function DoctorPortal() {
                       consultationType: consultType,
                       isImg: false,
                       handleView: () => {
-                        setActivePrintData(printData);
+                        const rxViewerList: ViewerDocument[] = rxDocs.map((r) => ({
+                          id: String(r.id),
+                          name: r.name,
+                          url: r.objectPath ? resolveStorageUrl(r.objectPath) : (r.downloadUrl || ""),
+                          downloadUrl: r.downloadUrl || (r.objectPath ? resolveStorageUrl(r.objectPath) : ""),
+                          contentType: r.contentType || "application/pdf",
+                          category: "Prescription",
+                        }));
+                        setViewerState({
+                          documents: rxViewerList,
+                          initialDocId: `digital-${a.id || idx}`,
+                        });
                       },
                       handleDownload: () => {
                         downloadPrescriptionPdf(printData, fileName);
@@ -4194,7 +4382,8 @@ export default function DoctorPortal() {
                         {rxDocs.map((doc) => (
                           <div
                             key={doc.id}
-                            className="bg-white border border-gray-200/90 rounded-2xl p-4 space-y-3 hover:border-gray-300 transition-all shadow-2xs"
+                            onClick={doc.handleView}
+                            className="bg-white border border-gray-200/90 rounded-2xl p-4 space-y-3 hover:border-gray-300 hover:bg-slate-50/60 transition-all shadow-2xs cursor-pointer group"
                           >
                             <div className="flex items-center justify-between">
                               <div className="flex items-center gap-3.5 min-w-0">
@@ -4205,7 +4394,7 @@ export default function DoctorPortal() {
                                   {doc.isImg ? <ImageIcon size={20} /> : <FileText size={20} />}
                                 </div>
                                 <div className="min-w-0">
-                                  <h4 className="text-sm font-bold text-gray-900 truncate">{doc.name}</h4>
+                                  <h4 className="text-sm font-bold text-gray-900 truncate group-hover:text-[#D95B2F] transition-colors">{doc.name}</h4>
                                   <p className="text-xs text-gray-400 font-medium mt-0.5">
                                     Uploaded {doc.uploadedDate} • {doc.sizeStr} • Prescription
                                   </p>
@@ -4214,8 +4403,11 @@ export default function DoctorPortal() {
                               <div className="flex items-center gap-2 shrink-0 ml-3">
                                 <button
                                   type="button"
-                                  onClick={doc.handleView}
-                                  className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-50 rounded-xl transition-colors cursor-pointer"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    doc.handleView();
+                                  }}
+                                  className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-xl transition-colors cursor-pointer"
                                   title="View Document"
                                 >
                                   <Eye size={18} />
@@ -4224,7 +4416,10 @@ export default function DoctorPortal() {
                                 {doc.handleEdit && (
                                   <button
                                     type="button"
-                                    onClick={doc.handleEdit}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      doc.handleEdit!();
+                                    }}
                                     className="p-2 text-gray-400 hover:text-[#D95B2F] hover:bg-orange-50 rounded-xl transition-colors cursor-pointer"
                                     title="Edit Prescription"
                                   >
@@ -4362,9 +4557,9 @@ export default function DoctorPortal() {
                 </div>
 
                 {section === "rxneeded" ? (
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
                     {selectedAppt.type === "offline" && selectedAppt.status === "completed" && (
-                      <span className="text-xs font-bold text-emerald-600 flex items-center gap-1 mr-1">
+                      <span className="text-xs font-bold text-emerald-600 flex items-center gap-1 mr-1 whitespace-nowrap shrink-0">
                         <CheckCircle2 size={16} /> Visit Completed
                       </span>
                     )}
@@ -4374,7 +4569,7 @@ export default function DoctorPortal() {
                         setRxModalMode("select");
                         setShowAddRxModal(true);
                       }}
-                      className="bg-[#D95B2F] hover:bg-[#C84F27] text-white px-6 py-3 rounded-xl font-bold text-sm shadow-md transition-all flex items-center gap-2 active:scale-95 cursor-pointer"
+                      className="bg-[#D95B2F] hover:bg-[#C84F27] text-white px-5 py-2.5 rounded-xl font-bold text-sm shadow-md transition-all flex items-center gap-2 active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
                     >
                       <Plus size={15} />
                       <span>Add Prescription</span>
@@ -4383,18 +4578,18 @@ export default function DoctorPortal() {
                 ) : selectedAppt.type === "online" ? (
                   null
                 ) : selectedAppt.status === "completed" ? (
-                  <span className="text-xs font-bold text-emerald-600 flex items-center gap-1 mr-1">
+                  <span className="text-xs font-bold text-emerald-600 flex items-center gap-1 mr-1 whitespace-nowrap shrink-0">
                     <CheckCircle2 size={16} /> Visit Completed
                   </span>
-                ) : (
+                ) : selectedAppt.status === "in_progress" ? (
                   <button
                     onClick={() => markOfflineCompleted(selectedAppt.id)}
-                    className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-4 py-2.5 rounded-xl shadow-sm flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer"
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-4 py-2.5 rounded-xl shadow-sm flex items-center gap-1.5 transition-colors shrink-0 whitespace-nowrap cursor-pointer"
                   >
                     <CheckCircle2 size={15} />
-                    <span>Mark Visit Completed</span>
+                    <span>Visit Completed</span>
                   </button>
-                )}
+                ) : null}
               </div>
 
               {/* SECTION 1: SLOT & BOOKING DETAILS */}
@@ -4432,15 +4627,25 @@ export default function DoctorPortal() {
                   <div className="bg-[#f8fafc] border border-gray-100 rounded-xl p-4">
                     <p className="text-[10px] font-bold text-gray-400">Booking Status</p>
                     <p className="text-sm font-bold text-[#d97706] mt-1 flex items-center gap-1.5">
-                      
-                      {selectedAppt.status === "pending"
-                        ? "Patient waiting for consultation"
-                        : selectedAppt.status === "arrived"
-                        ? "Patient arrived at clinic"
+                      {selectedAppt.status === "in_progress"
+                        ? "In Progress (With Doctor)"
+                        : selectedAppt.status === "in_queue"
+                        ? "In Queue"
+                        : selectedAppt.status === "pending"
+                        ? "Pending"
                         : selectedAppt.status === "completed"
-                        ? "Consultation completed"
-                        : "Appointment confirmed"}
+                        ? "Completed"
+                        : "Confirmed"}
                     </p>
+                    {selectedAppt.type === "offline" && (
+                      <p className="text-xs text-[#64748B] font-medium mt-1">
+                        Payment:{" "}
+                        <span className={selectedAppt.paymentStatus === "paid" ? "text-emerald-700 font-bold" : "text-amber-700 font-bold"}>
+                          {selectedAppt.paymentStatus === "paid" ? "Paid" : "Pending"}
+                        </span>
+                        {selectedAppt.token ? ` • Token: ${selectedAppt.token}` : ""}
+                      </p>
+                    )}
                   </div>
                 </div>
               </section>
@@ -4534,7 +4739,15 @@ export default function DoctorPortal() {
                         sortedSlotDocs.map((doc, idx) => (
                           <div
                             key={idx}
-                            onClick={() => setPreviewDoc(doc)}
+                            onClick={() => {
+                              const slotViewerDocs: ViewerDocument[] = sortedSlotDocs.map((d: any, i: number) =>
+                                docFileToViewerDoc(d, `slot-doc-${d.id ?? i}`, "Medical Document")
+                              );
+                              setViewerState({
+                                documents: slotViewerDocs,
+                                initialDocId: `slot-doc-${doc.id ?? idx}`,
+                              });
+                            }}
                             className="bg-[#f8fafc] border border-gray-200/80 rounded-xl px-4 py-3.5 flex items-center justify-between hover:bg-slate-100/70 transition-all cursor-pointer group"
                           >
                             <div className="flex items-center gap-3 min-w-0">
@@ -4562,7 +4775,7 @@ export default function DoctorPortal() {
                 {section === "offline" ? <MapPin size={28} /> : section === "online" ? <Video size={28} /> : <Calendar size={28} />}
               </div>
               <p className="text-sm font-bold text-gray-600">
-                {section === "offline" ? "No upcoming offline visits" : section === "online" ? "No upcoming online consultations" : "No appointment selected"}
+                {section === "offline" ? "No pending offline visits" : section === "online" ? "No upcoming online consultations" : "No appointment selected"}
               </p>
               <p className="text-xs text-gray-400 mt-1 max-w-xs leading-relaxed">
                 {section === "offline"
@@ -4574,6 +4787,34 @@ export default function DoctorPortal() {
             </div>
           )}
         </div>
+
+        {/* ── 4. DOCUMENT VIEWER PANEL (Occupies full remaining width right of list) ── */}
+        {viewerState && (
+          <div className="md:flex-1 md:min-w-0 md:h-full md:overflow-hidden">
+            <DocumentViewer
+              key={`${section}-${selectedPatientId ?? selectedApptId ?? "none"}`}
+              documents={viewerState.documents}
+              initialDocId={viewerState.initialDocId}
+              isExpanded={viewerExpanded}
+              onToggleExpand={() => setViewerExpanded((v) => !v)}
+              onClose={() => {
+                setViewerState(null);
+                setViewerExpanded(false);
+              }}
+              onDownload={async (doc) => {
+                try {
+                  await downloadFileDirectly(doc.downloadUrl || doc.url, doc.name);
+                } catch (err: any) {
+                  toast({
+                    title: "Download Failed",
+                    description: err?.message || "Failed to download document. Please try again.",
+                    variant: "destructive",
+                  });
+                }
+              }}
+            />
+          </div>
+        )}
 
       </div>
 
@@ -4627,15 +4868,20 @@ export default function DoctorPortal() {
             setRxTargetAppt(null);
             setRxModalMode("select");
           }}
-          onDocClick={d => setPreviewDoc(d)}
-        />
-      )}
-
-      {/* Document Preview Lightbox Modal */}
-      {previewDoc && (
-        <DocumentPreviewModal
-          doc={previewDoc}
-          onClose={() => setPreviewDoc(null)}
+          onDocClick={d => {
+            const modalAppt = rxTargetAppt || activeApptForPatient || selectedAppt;
+            const docsList = (modalAppt?.patientDocs || []).map((item: any, i: number) =>
+              docFileToViewerDoc(item, `modal-doc-${item.id ?? i}`, "Medical Document")
+            );
+            const clickedDoc = docFileToViewerDoc(d, `modal-doc-${d.id ?? "active"}`, "Document");
+            const hasClicked = docsList.some(x => x.url === clickedDoc.url);
+            const finalDocs = hasClicked ? docsList : [clickedDoc, ...docsList];
+            const target = docsList.find(x => x.url === clickedDoc.url) || clickedDoc;
+            setViewerState({
+              documents: finalDocs,
+              initialDocId: target.id,
+            });
+          }}
         />
       )}
 

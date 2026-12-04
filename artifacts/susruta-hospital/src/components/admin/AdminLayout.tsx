@@ -267,7 +267,7 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
           )}
           <button
             onClick={handleLogout}
-            className="w-full flex items-center gap-2.5 px-2 py-2.5 text-xs font-bold text-[#D95B2F] hover:bg-[#D95B2F]/10 rounded-lg transition-colors"
+            className="w-full flex items-center gap-2.5 px-2 py-2.5 text-xs font-bold text-[#D95B2F] hover:bg-[#D95B2F]/10 rounded-lg transition-colors cursor-pointer"
           >
             <LogOut size={16} className="text-[#D95B2F]" />
             LOGOUT

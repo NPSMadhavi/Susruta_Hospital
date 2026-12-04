@@ -18,10 +18,11 @@ import { requireDoctor, verifyDoctorSession } from "../lib/doctor-auth";
 import { notifyPatientSessionEnded } from "./patient";
 import { roomService, makeRoomName } from "./livekit";
 import { notifyGuestsSessionEnded } from "../lib/guestSse";
-import { notifyAdminCallEnded } from "./appointments";
-import { broadcastAppointmentUpdated } from "../lib/appointmentSse";
+import { notifyAdminCallEnded, notifyAdminAppointmentUpdated, promoteNextInSessionQueue } from "./appointments";
+import { notifyPatientAppointmentUpdated } from "./patient";
+import { broadcastAppointmentUpdated, broadcastInHouseQueueUpdated, addAppointmentSseClient } from "../lib/appointmentSse";
+import { formatToken } from "../lib/token-utils";
 import { addDonationSseClient, broadcastDonationUpdate } from "../lib/donationSse";
-import { addAppointmentSseClient } from "../lib/appointmentSse";
 import { streamPrescriptionDownload } from "../lib/prescription-service";
 import { verifyRecaptcha } from "../lib/recaptcha";
 import { resolvePrescriptionMedicines } from "../lib/prescription-medicine-resolver";
@@ -304,7 +305,7 @@ router.get("/all-appointments", requireDoctor, async (_req, res) => {
       ))
       .where(and(
         eq(appointmentsTable.deleteColumn, 0),
-        inArray(appointmentsTable.status, ["confirmed", "arrived", "reschedule_accepted", "completed"])
+        inArray(appointmentsTable.status, ["in_progress", "completed"])
       ))
       .orderBy(desc(appointmentsTable.date), desc(appointmentsTable.createdAt)),
     db.select().from(patientDocumentsTable).where(eq(patientDocumentsTable.deleteColumn, 0)),
@@ -350,7 +351,9 @@ router.get("/all-appointments", requireDoctor, async (_req, res) => {
     };
   });
 
-  const offline = offlineRows.map((r) => {
+  const offline = offlineRows
+    .filter((r) => r.appt.status === "in_progress" || r.appt.status === "completed")
+    .map((r) => {
     const pCode = r.patient?.patientCode || (r.appt.patientId ? `P${String(r.appt.patientId).padStart(3, "0")}` : `P${String(r.appt.id).padStart(3, "0")}`);
     const patId = r.patient?.id;
     const photoPath = r.prescription?.photoObjectPath ?? null;
@@ -358,11 +361,29 @@ router.get("/all-appointments", requireDoctor, async (_req, res) => {
     const clinicalNotes = extractClinicalNotes(rxNotes ?? r.appt.notes);
     const rxComplete = isPrescriptionComplete(photoPath, rxNotes);
     const rxType = photoPath ? "uploaded" : (rxComplete ? "digital" : null);
+    let parsedToken: string | null = null;
+    if (r.appt.notes && typeof r.appt.notes === "string" && r.appt.notes.startsWith("{")) {
+      try {
+        const parsed = JSON.parse(r.appt.notes);
+        if (parsed.token) parsedToken = formatToken(parsed.token);
+      } catch {}
+    }
+    const displayToken = r.appt.tokenNumber ? formatToken(r.appt.tokenNumber) : parsedToken;
 
     return {
       id: r.appt.id,
       type: "offline" as const,
       status: r.appt.status,
+      paymentStatus: r.appt.paymentStatus,
+      paymentThrough: r.appt.paymentThrough ?? null,
+      token: displayToken,
+      tokenNumber: r.appt.tokenNumber ?? null,
+      sessionName: r.appt.sessionName ?? null,
+      schedulingType: r.appt.schedulingType ?? "TIME_BASED",
+      queuePosition: r.appt.queuePosition ?? null,
+      queueEnteredAt: r.appt.queueEnteredAt?.toISOString() ?? null,
+      sentToDoctorAt: r.appt.sentToDoctorAt?.toISOString() ?? null,
+      completedAt: r.appt.completedAt?.toISOString() ?? null,
       reason: r.appt.reason ?? null,
       documents: [] as any[],
       patientDocs: patId ? allPatientDocs.filter(d => d.patientId === patId).map(d => ({ id: d.id, name: d.name, objectPath: d.objectPath, contentType: d.contentType, size: d.size })) : [],
@@ -517,18 +538,77 @@ router.delete("/online-appointments/:id/prescription", requireDoctor, async (req
 
 // ── PATCH /api/doctor/offline-appointments/:id/done ───────────
 router.patch("/offline-appointments/:id/done", requireDoctor, async (req, res) => {
-  const id = parseInt(req.params.id);
+  const id = parseInt(req.params.id, 10);
+  if (isNaN(id)) {
+    res.status(400).json({ error: "invalid_id", message: "Invalid appointment ID." });
+    return;
+  }
 
-  const [appt] = await db.select().from(appointmentsTable).where(and(eq(appointmentsTable.id, id), eq(appointmentsTable.deleteColumn, 0)));
-  if (!appt) { res.status(404).json({ error: "not_found" }); return; }
+  const result = await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT id FROM public.appointments WHERE id = ${id} AND delete_column = 0 FOR UPDATE`);
+    const [appt] = await tx
+      .select()
+      .from(appointmentsTable)
+      .where(and(eq(appointmentsTable.id, id), eq(appointmentsTable.deleteColumn, 0)));
 
-  const [updated] = await db
-    .update(appointmentsTable)
-    .set({ status: "completed" })
-    .where(eq(appointmentsTable.id, id))
-    .returning();
+    if (!appt) {
+      return { errorStatus: 404 as const, error: "not_found", message: "Appointment not found." };
+    }
+    if (appt.status === "completed") {
+      return { alreadyCompleted: true, updated: appt };
+    }
+    if (appt.status !== "in_progress") {
+      return {
+        errorStatus: 400 as const,
+        error: "invalid_status",
+        message: "Only an In Progress appointment can be marked as Visit Completed.",
+      };
+    }
 
-  res.json({ ...updated, createdAt: updated.createdAt?.toISOString() });
+    const [updated] = await tx
+      .update(appointmentsTable)
+      .set({
+        status: "completed",
+        tokenStatus: "completed",
+        completedAt: new Date(),
+      })
+      .where(eq(appointmentsTable.id, id))
+      .returning();
+
+    const promotedMorning = await promoteNextInSessionQueue(tx, appt.date, "morning");
+    const promotedEvening = await promoteNextInSessionQueue(tx, appt.date, "evening");
+    const promoted = [...promotedMorning, ...promotedEvening];
+
+    return { alreadyCompleted: false, updated, promoted };
+  });
+
+  if ("errorStatus" in result && result.errorStatus) {
+    res.status(result.errorStatus).json({ error: result.error, message: result.message });
+    return;
+  }
+
+  const updatedAppt = result.updated;
+  if (!updatedAppt) {
+    res.status(404).json({ error: "not_found" });
+    return;
+  }
+
+  if (!result.alreadyCompleted) {
+    broadcastAppointmentUpdated({ id: updatedAppt.id, status: "completed", tokenStatus: "completed" });
+    broadcastInHouseQueueUpdated({ id: updatedAppt.id, status: "completed" });
+    notifyAdminAppointmentUpdated({ id: updatedAppt.id, status: "completed" });
+    for (const p of result.promoted || []) {
+      if (p.patientId) notifyPatientAppointmentUpdated(p.patientId);
+      broadcastInHouseQueueUpdated({ id: p.id, status: p.status });
+      notifyAdminAppointmentUpdated({ id: p.id, status: p.status });
+    }
+  }
+
+  res.json({
+    ...updatedAppt,
+    createdAt: updatedAppt.createdAt?.toISOString(),
+    completedAt: updatedAppt.completedAt?.toISOString() ?? null,
+  });
 });
 
 // ── PUT /api/doctor/offline-appointments/:id/prescription ────
@@ -739,6 +819,33 @@ router.get("/patients", requireDoctor, async (_req, res) => {
       appointments: allAppts,
     };
   }));
+});
+
+// ── GET /doctor/patients/:id/documents — documents for a specific patient ──
+router.get("/patients/:id/documents", requireDoctor, async (req, res) => {
+  const patientId = Number(req.params.id);
+  if (!Number.isInteger(patientId) || patientId <= 0) {
+    res.status(400).json({ error: "invalid_patient_id", message: "Invalid patient ID" });
+    return;
+  }
+
+  const docs = await db
+    .select()
+    .from(patientDocumentsTable)
+    .where(and(eq(patientDocumentsTable.patientId, patientId), eq(patientDocumentsTable.deleteColumn, 0)))
+    .orderBy(desc(patientDocumentsTable.createdAt), desc(patientDocumentsTable.id));
+
+  res.json(
+    docs.map((d) => ({
+      id: d.id,
+      patientId: d.patientId,
+      name: d.name,
+      objectPath: d.objectPath,
+      contentType: d.contentType,
+      size: d.size,
+      createdAt: d.createdAt ? d.createdAt.toISOString() : null,
+    }))
+  );
 });
 
 // ── GET /doctor/online-appointments/sse — live appointment updates ─

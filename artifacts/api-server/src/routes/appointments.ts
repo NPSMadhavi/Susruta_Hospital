@@ -1,6 +1,6 @@
 import { Router, Response } from "express";
 import { randomBytes } from "crypto";
-import { db, appointmentsTable, onlineAppointmentsTable, patientsTable, onlineSlotsTable, customDayTimingsTable, onlineSlotSessionsTable, offlineQrTokensTable, patientDocumentsTable, prescriptionsTable, siteSettingsTable } from "@workspace/db";
+import { db, appointmentsTable, onlineAppointmentsTable, patientsTable, onlineSlotsTable, customDayTimingsTable, onlineSlotSessionsTable, offlineQrTokensTable, patientDocumentsTable, prescriptionsTable, siteSettingsTable, blockedDatesTable, openMonthsTable } from "@workspace/db";
 import { eq, and, desc, ne, sql, inArray } from "drizzle-orm";
 import { parseTimeString, generateTimeSlots } from "./availability";
 import { CreateAppointmentBody, UpdateAppointmentBody } from "@workspace/api-zod";
@@ -10,7 +10,7 @@ import { verifyPatientSession } from "../lib/patient-auth";
 import { sendAppointmentAckEmail, sendAppointmentRescheduleEmail } from "../lib/email";
 import { findOrRegisterPatient, findExistingPatientByPhoneOrEmail, registerNewPatientWithNextId } from "../lib/patient-id";
 import { notifyPatientAppointmentUpdated, getFrontendUrl } from "./patient";
-import { broadcastAppointmentUpdated } from "../lib/appointmentSse";
+import { broadcastAppointmentUpdated, broadcastInHouseQueueUpdated } from "../lib/appointmentSse";
 import { verifyRecaptcha } from "../lib/recaptcha";
 import { formatToken, computeNextDailyToken } from "../lib/token-utils";
 
@@ -34,6 +34,249 @@ async function ensureOfflineQrTokensTable() {
   }
 }
 ensureOfflineQrTokensTable();
+
+async function ensureAppointmentQueueColumns() {
+  try {
+    await db.execute(sql`
+      ALTER TABLE public.appointments
+        ADD COLUMN IF NOT EXISTS payment_amount INTEGER,
+        ADD COLUMN IF NOT EXISTS paid_at TIMESTAMP WITH TIME ZONE,
+        ADD COLUMN IF NOT EXISTS queue_entered_at TIMESTAMP WITH TIME ZONE,
+        ADD COLUMN IF NOT EXISTS queue_position INTEGER,
+        ADD COLUMN IF NOT EXISTS sent_to_doctor_at TIMESTAMP WITH TIME ZONE,
+        ADD COLUMN IF NOT EXISTS completed_at TIMESTAMP WITH TIME ZONE,
+        ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMP WITH TIME ZONE;
+    `);
+  } catch (err: any) {
+    console.error("⚠️ Failed to ensure appointment queue columns:", err.message);
+  }
+}
+ensureAppointmentQueueColumns();
+
+export const MAX_ACTIVE_QUEUE_PER_SESSION = 3;
+
+export function resolveSessionKey(appt: { sessionName?: string | null; timeSlot?: string | null }): "morning" | "evening" {
+  if (appt.sessionName === "morning" || appt.sessionName === "evening") {
+    return appt.sessionName;
+  }
+  const ts = (appt.timeSlot || "").toLowerCase();
+  if (ts.includes("evening") || ts.includes("6 pm") || ts.includes("4 pm") || ts.includes("5 pm") || ts.includes("18:") || ts.includes("19:") || ts.includes("20:") || ts.includes("21:")) {
+    return "evening";
+  }
+  return "morning";
+}
+
+export async function allocateQueuePosition(
+  tx: any,
+  date: string,
+  sessionName: string
+): Promise<number> {
+  const lockKey = `queue_pos_${date}_${sessionName}`;
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`);
+  const existing = await tx
+    .select({ queuePosition: appointmentsTable.queuePosition })
+    .from(appointmentsTable)
+    .where(
+      and(
+        eq(appointmentsTable.date, date),
+        eq(appointmentsTable.sessionName, sessionName),
+        eq(appointmentsTable.deleteColumn, 0)
+      )
+    );
+  const maxPos = existing.reduce(
+    (max: number, r: { queuePosition: number | null }) =>
+      r.queuePosition && r.queuePosition > max ? r.queuePosition : max,
+    0
+  );
+  return maxPos + 1;
+}
+
+export function nowISTMinutesServer(): number {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(new Date());
+  const hour = parseInt(parts.find((p) => p.type === "hour")?.value || "0", 10);
+  const minute = parseInt(parts.find((p) => p.type === "minute")?.value || "0", 10);
+  return hour * 60 + minute;
+}
+
+export function parseTimeToMinutes(timeStr: string | null | undefined, fallbackMinutes: number): number {
+  if (!timeStr || typeof timeStr !== "string") return fallbackMinutes;
+  const trimmed = timeStr.trim();
+  const match12 = trimmed.match(/^(\d{1,2}):(\d{2})\s*([AaPp][Mm])$/);
+  if (match12) {
+    let hh = parseInt(match12[1], 10);
+    const mm = parseInt(match12[2], 10);
+    const ampm = match12[3].toLowerCase();
+    if (ampm === "pm" && hh !== 12) hh += 12;
+    if (ampm === "am" && hh === 12) hh = 0;
+    return hh * 60 + mm;
+  }
+  const match24 = trimmed.match(/^(\d{1,2}):(\d{2})$/);
+  if (match24) {
+    return parseInt(match24[1], 10) * 60 + parseInt(match24[2], 10);
+  }
+  return fallbackMinutes;
+}
+
+/**
+ * Determines whether the Morning session end time has passed for `date` in IST (Asia/Kolkata).
+ * Uses custom_day_timings.morning_end, falling back to site_settings.token_morning_end,
+ * or default 13:30 (13:00 on Sunday).
+ */
+export async function isMorningSessionEnded(tx: any, date: string): Promise<boolean> {
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  if (date < today) return true;
+  if (date > today) return false;
+
+  const isSunday = new Date(`${date}T12:00:00+05:30`).getDay() === 0;
+  const defaultEndMinutes = isSunday ? 13 * 60 : 13 * 60 + 30;
+
+  const [customTiming] = await tx
+    .select({ morningEnd: customDayTimingsTable.morningEnd })
+    .from(customDayTimingsTable)
+    .where(and(eq(customDayTimingsTable.date, date), eq(customDayTimingsTable.deleteColumn, 0)));
+
+  const [settings] = await tx
+    .select({ tokenMorningEnd: siteSettingsTable.tokenMorningEnd })
+    .from(siteSettingsTable);
+
+  const configuredEndStr = customTiming?.morningEnd || settings?.tokenMorningEnd || null;
+  const morningEndMinutes = parseTimeToMinutes(configuredEndStr, defaultEndMinutes);
+
+  return nowISTMinutesServer() >= morningEndMinutes;
+}
+
+/**
+ * Promotes eligible paid+arrived waiting patients into `in_queue` for a given (date, sessionName)
+ * up to MAX_ACTIVE_QUEUE_PER_SESSION (3).
+ * Enforces session-time-based Evening activation: Evening patients never enter `in_queue`
+ * before the configured Morning session end time has passed in IST.
+ */
+export async function promoteNextInSessionQueue(
+  tx: any,
+  date: string,
+  sessionName: "morning" | "evening"
+): Promise<Array<typeof appointmentsTable.$inferSelect>> {
+  const lockKey = `queue_date_${date}`;
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`);
+
+  if (sessionName === "morning") {
+    const morningEnded = await isMorningSessionEnded(tx, date);
+    if (morningEnded) {
+      // Once Morning session end time has passed, move remaining in_queue/arrived Morning appointments to pending so Admin can reschedule them
+      const allOnDate = await tx
+        .select()
+        .from(appointmentsTable)
+        .where(and(eq(appointmentsTable.date, date), eq(appointmentsTable.deleteColumn, 0)));
+      const expiredMorning = allOnDate.filter(
+        (a: any) =>
+          resolveSessionKey(a) === "morning" &&
+          (a.status === "in_queue" || a.status === "arrived")
+      );
+      for (const m of expiredMorning) {
+        await tx
+          .update(appointmentsTable)
+          .set({
+            status: "pending",
+            queueEnteredAt: null,
+            queuePosition: null,
+          })
+          .where(eq(appointmentsTable.id, m.id));
+      }
+      return [];
+    }
+  }
+
+  if (sessionName === "evening") {
+    const morningEnded = await isMorningSessionEnded(tx, date);
+    if (!morningEnded) {
+      // Ensure no Evening appointment sits in_queue before Morning session end time
+      const allOnDate = await tx
+        .select()
+        .from(appointmentsTable)
+        .where(and(eq(appointmentsTable.date, date), eq(appointmentsTable.deleteColumn, 0)));
+      const prematureEveningInQueue = allOnDate.filter(
+        (a: any) => resolveSessionKey(a) === "evening" && a.status === "in_queue"
+      );
+      for (const ev of prematureEveningInQueue) {
+        await tx
+          .update(appointmentsTable)
+          .set({
+            status: "pending",
+            queueEnteredAt: null,
+            queuePosition: null,
+          })
+          .where(eq(appointmentsTable.id, ev.id));
+      }
+      return [];
+    }
+  }
+
+  const allOnDate = await tx
+    .select()
+    .from(appointmentsTable)
+    .where(and(eq(appointmentsTable.date, date), eq(appointmentsTable.deleteColumn, 0)));
+
+  const sessionRows = allOnDate.filter((a: any) => resolveSessionKey(a) === sessionName);
+  let inQueueCount = sessionRows.filter((a: any) => a.status === "in_queue").length;
+  let maxQueuePos = sessionRows.reduce(
+    (max: number, a: any) => (a.queuePosition && a.queuePosition > max ? a.queuePosition : max),
+    0
+  );
+
+  if (inQueueCount >= MAX_ACTIVE_QUEUE_PER_SESSION) {
+    return [];
+  }
+
+  const waitingCandidates = sessionRows
+    .filter((a: any) => {
+      if (a.paymentStatus !== "paid") return false;
+      if (sessionName === "evening") {
+        return a.status === "arrived" || a.status === "pending";
+      }
+      return a.status === "arrived";
+    })
+    .sort((a: any, b: any) => {
+      const tokA = a.tokenNumber ?? 999999;
+      const tokB = b.tokenNumber ?? 999999;
+      if (tokA !== tokB) return tokA - tokB;
+      const paidA = a.paidAt ? new Date(a.paidAt).getTime() : 0;
+      const paidB = b.paidAt ? new Date(b.paidAt).getTime() : 0;
+      if (paidA !== paidB) return paidA - paidB;
+      return a.id - b.id;
+    });
+
+  const promoted: Array<typeof appointmentsTable.$inferSelect> = [];
+  const nowTs = new Date();
+
+  for (const candidate of waitingCandidates) {
+    if (inQueueCount >= MAX_ACTIVE_QUEUE_PER_SESSION) break;
+    maxQueuePos += 1;
+    const [updated] = await tx
+      .update(appointmentsTable)
+      .set({
+        status: "in_queue",
+        tokenStatus: "waiting",
+        sessionName,
+        arrivedAt: candidate.arrivedAt ?? nowTs,
+        queueEnteredAt: candidate.queueEnteredAt ?? nowTs,
+        queuePosition: candidate.queuePosition ?? maxQueuePos,
+      })
+      .where(and(eq(appointmentsTable.id, candidate.id), inArray(appointmentsTable.status, ["arrived", "pending"])))
+      .returning();
+
+    if (updated) {
+      promoted.push(updated);
+      inQueueCount += 1;
+    }
+  }
+
+  return promoted;
+}
 
 // ── SSE Notification Clients ──────────────────────────────────
 const sseClients = new Set<Response>();
@@ -82,6 +325,13 @@ export function notifyAdminNewAccountDeletionRequest(deletionRequest: any) {
 
 export function notifyAdminAccountDeletionRequestCancelled(deletionRequest: any) {
   const msg = JSON.stringify({ type: "deletion_request_cancelled", request: deletionRequest });
+  for (const client of sseClients) {
+    try { client.write(`data: ${msg}\n\n`); } catch { sseClients.delete(client); }
+  }
+}
+
+export function notifyAdminAppointmentUpdated(payload: { id: number; status?: string; paymentStatus?: string }) {
+  const msg = JSON.stringify({ type: "appointment_updated", ...payload });
   for (const client of sseClients) {
     try { client.write(`data: ${msg}\n\n`); } catch { sseClients.delete(client); }
   }
@@ -141,7 +391,7 @@ export function formatSessionTimingLabel(startStr: string, endStr: string): stri
   return `${clean(startStr)} - ${clean(endStr)}`;
 }
 
-function serializeAppt(a: any, uploadToken?: string | null, uploadUrl?: string | null) {
+export function serializeAppt(a: any, uploadToken?: string | null, uploadUrl?: string | null) {
   let extra: any = {};
   let userNotes: string | null = extractClinicalNotes(a.notes);
   if (a.notes && typeof a.notes === "string" && a.notes.startsWith("{")) {
@@ -181,19 +431,26 @@ function serializeAppt(a: any, uploadToken?: string | null, uploadUrl?: string |
     paymentStatus: a.paymentStatus,
     paymentMode: a.paymentMode ?? null,
     paymentThrough: extra.paymentThrough,
-    token: (a.schedulingType ?? extra.schedulingType) === "TIME_BASED"
-      ? null
-      : (extra.token ? formatToken(extra.token) : (a.tokenNumber ? formatToken(a.tokenNumber) : null)),
+    token: a.paymentStatus === "paid"
+      ? (a.tokenNumber ? formatToken(a.tokenNumber) : (extra.token ? formatToken(extra.token) : null))
+      : null,
     schedulingType: a.schedulingType ?? extra.schedulingType ?? "TIME_BASED",
     sessionName: a.sessionName ?? extra.sessionName ?? null,
-    tokenNumber: (a.schedulingType ?? extra.schedulingType) === "TIME_BASED"
-      ? null
-      : (a.tokenNumber ?? extra.tokenNumber ?? null),
-    tokenStatus: (a.schedulingType ?? extra.schedulingType) === "TIME_BASED"
+    tokenNumber: a.paymentStatus === "paid"
+      ? (a.tokenNumber ?? extra.tokenNumber ?? null)
+      : null,
+    tokenStatus: (a.schedulingType ?? extra.schedulingType) === "TIME_BASED" && a.paymentStatus !== "paid"
       ? null
       : (a.tokenStatus ?? extra.tokenStatus ?? "waiting"),
     patientCode: extra.patientCode,
-    amount: extra.amount,
+    amount: a.paymentAmount ?? extra.amount,
+    paymentAmount: a.paymentAmount ?? extra.amount ?? null,
+    paidAt: a.paidAt?.toISOString() ?? null,
+    queueEnteredAt: a.queueEnteredAt?.toISOString() ?? null,
+    queuePosition: a.queuePosition ?? null,
+    sentToDoctorAt: a.sentToDoctorAt?.toISOString() ?? null,
+    completedAt: a.completedAt?.toISOString() ?? null,
+    cancelledAt: a.cancelledAt?.toISOString() ?? null,
     followUpDate: a.followUpDate ?? null,
     followUpConfirmed: !!a.followUpConfirmed,
     rescheduleDates: a.rescheduleDates ?? null,
@@ -471,14 +728,29 @@ router.get("/offline/slots-status", async (req, res) => {
     }
   }
 
-  const morningExceeded = !morningEnabled || isPastDate || (isToday && currentMinutes >= morningCutoffMins);
-  const eveningExceeded = !eveningEnabled || isPastDate || (isToday && currentMinutes >= eveningCutoffMins);
+  const [blockedRecord] = await db
+    .select()
+    .from(blockedDatesTable)
+    .where(and(eq(blockedDatesTable.date, date), eq(blockedDatesTable.deleteColumn, 0)));
+  const [openMonthRecord] = await db
+    .select()
+    .from(openMonthsTable)
+    .where(and(eq(openMonthsTable.month, date.slice(0, 7)), eq(openMonthsTable.deleteColumn, 0)));
+  const isDateBlocked = Boolean(blockedRecord) || (openMonthRecord ? !openMonthRecord.isOpen : false);
+
+  const morningExceeded = isDateBlocked || !morningEnabled || isPastDate || (isToday && currentMinutes >= morningCutoffMins);
+  const eveningExceeded = isDateBlocked || !eveningEnabled || isPastDate || (isToday && currentMinutes >= eveningCutoffMins);
 
   const morningRemaining = morningExceeded ? 0 : Math.max(0, morningTotal - morningBooked);
   const morningAvailable = !morningExceeded && morningBooked < morningTotal && morningEnabled;
 
   const eveningRemaining = eveningExceeded ? 0 : Math.max(0, eveningTotal - eveningBooked);
   const eveningAvailable = !eveningExceeded && eveningBooked < eveningTotal && eveningEnabled;
+
+  if (isDateBlocked) {
+    morningLabel = "Blocked";
+    eveningLabel = "Blocked";
+  }
 
   // Next available sequential token preview for token-based scheduling
   const allMorningAppts = await db
@@ -535,6 +807,257 @@ router.get("/offline/slots-status", async (req, res) => {
       endTime: eveningEnd,
       nextAvailableToken: nextAvailableEveningToken,
     },
+  });
+});
+
+// ── Get offline calendar availability for an entire month ──
+router.get("/offline/month-status", async (req, res) => {
+  const { month } = req.query as { month?: string };
+  if (!month || !/^\d{4}-\d{2}$/.test(month)) {
+    res.status(400).json({ error: "invalid_month", message: "Month must be in YYYY-MM format" });
+    return;
+  }
+
+  const [year, monthNum] = month.split("-").map(Number);
+  const daysInMonth = new Date(year, monthNum, 0).getDate();
+  const monthPrefix = `${month}-`;
+
+  const now = new Date();
+  const todayStr = now.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(now);
+  const hour = parseInt(parts.find((p) => p.type === "hour")?.value || "0", 10);
+  const minute = parseInt(parts.find((p) => p.type === "minute")?.value || "0", 10);
+  const currentMinutes = hour * 60 + minute;
+
+  const [settings] = await db.select().from(siteSettingsTable);
+  const schedulingType = settings?.offlineSchedulingType || "TIME_BASED";
+
+  const [openMonthRecord] = await db
+    .select()
+    .from(openMonthsTable)
+    .where(and(eq(openMonthsTable.month, month), eq(openMonthsTable.deleteColumn, 0)));
+  const isMonthOpen = openMonthRecord ? openMonthRecord.isOpen : true;
+
+  const blockedRecords = await db
+    .select()
+    .from(blockedDatesTable)
+    .where(eq(blockedDatesTable.deleteColumn, 0));
+  const blockedSet = new Set(blockedRecords.map((b) => b.date));
+
+  const customTimings = await db
+    .select()
+    .from(customDayTimingsTable)
+    .where(sql`${customDayTimingsTable.date} LIKE ${monthPrefix + "%"}`);
+  const customTimingMap = new Map(customTimings.map((c) => [c.date, c]));
+
+  const onlineSessions = await db
+    .select()
+    .from(onlineSlotSessionsTable)
+    .where(sql`${onlineSlotSessionsTable.date}::text LIKE ${monthPrefix + "%"}`);
+  const onlineSessionsByDate = new Map<string, typeof onlineSessions>();
+  for (const s of onlineSessions) {
+    const arr = onlineSessionsByDate.get(s.date) || [];
+    arr.push(s);
+    onlineSessionsByDate.set(s.date, arr);
+  }
+
+  const existingOffline = await db
+    .select({ date: appointmentsTable.date, timeSlot: appointmentsTable.timeSlot })
+    .from(appointmentsTable)
+    .where(
+      and(
+        sql`${appointmentsTable.date} LIKE ${monthPrefix + "%"}`,
+        ne(appointmentsTable.status, "cancelled"),
+        eq(appointmentsTable.deleteColumn, 0)
+      )
+    );
+
+  const existingOnlineSlots = await db
+    .select({ date: onlineSlotsTable.date, startTime: onlineSlotsTable.startTime })
+    .from(onlineSlotsTable)
+    .where(
+      and(
+        sql`${onlineSlotsTable.date}::text LIKE ${monthPrefix + "%"}`,
+        eq(onlineSlotsTable.isBooked, true),
+        eq(onlineSlotsTable.deleteColumn, 0)
+      )
+    );
+
+  const morningBookedMap = new Map<string, number>();
+  const eveningBookedMap = new Map<string, number>();
+
+  for (const a of existingOffline) {
+    const isM =
+      a.timeSlot.includes("10 AM") ||
+      a.timeSlot.includes("1:30 PM") ||
+      a.timeSlot.includes("1 PM") ||
+      a.timeSlot.includes("9 AM") ||
+      a.timeSlot.includes("Morning") ||
+      a.timeSlot.startsWith("08:") ||
+      a.timeSlot.startsWith("09:") ||
+      a.timeSlot.startsWith("10:") ||
+      a.timeSlot.startsWith("11:") ||
+      a.timeSlot.startsWith("12:") ||
+      a.timeSlot.startsWith("13:") ||
+      a.timeSlot.startsWith("01:") ||
+      a.timeSlot.startsWith("1:");
+    const isE =
+      a.timeSlot.includes("6 PM") ||
+      a.timeSlot.includes("4 PM") ||
+      a.timeSlot.includes("5 PM") ||
+      a.timeSlot.includes("Evening") ||
+      a.timeSlot.startsWith("16:") ||
+      a.timeSlot.startsWith("17:") ||
+      a.timeSlot.startsWith("18:") ||
+      a.timeSlot.startsWith("19:") ||
+      a.timeSlot.startsWith("20:") ||
+      a.timeSlot.startsWith("21:") ||
+      a.timeSlot.startsWith("04:") ||
+      a.timeSlot.startsWith("05:") ||
+      a.timeSlot.startsWith("06:") ||
+      a.timeSlot.startsWith("07:") ||
+      a.timeSlot.startsWith("08:") ||
+      a.timeSlot.startsWith("09:");
+    if (isM) morningBookedMap.set(a.date, (morningBookedMap.get(a.date) || 0) + 1);
+    if (isE) eveningBookedMap.set(a.date, (eveningBookedMap.get(a.date) || 0) + 1);
+  }
+
+  for (const s of existingOnlineSlots) {
+    const [h] = s.startTime.split(":").map(Number);
+    if (h < 12) morningBookedMap.set(s.date, (morningBookedMap.get(s.date) || 0) + 1);
+    else eveningBookedMap.set(s.date, (eveningBookedMap.get(s.date) || 0) + 1);
+  }
+
+  const formatHHMMTo12Hour = (hhmm: string): string => {
+    if (!hhmm) return "";
+    const [hStr, mStr] = hhmm.split(":");
+    let h = parseInt(hStr, 10);
+    const m = parseInt(mStr || "0", 10);
+    const period = h >= 12 ? "PM" : "AM";
+    if (h > 12) h -= 12;
+    if (h === 0) h = 12;
+    return `${h}:${String(m).padStart(2, "0")} ${period}`;
+  };
+
+  const defaultMorningStart = schedulingType === "TOKEN_BASED" ? (settings?.tokenMorningStart || "10:00 AM") : (settings?.timeMorningStart || "10:00 AM");
+  const defaultMorningEnd = schedulingType === "TOKEN_BASED" ? (settings?.tokenMorningEnd || "01:30 PM") : (settings?.timeMorningEnd || "01:30 PM");
+  const defaultEveningStart = schedulingType === "TOKEN_BASED" ? (settings?.tokenEveningStart || "06:00 PM") : (settings?.timeEveningStart || "06:00 PM");
+  const defaultEveningEnd = schedulingType === "TOKEN_BASED" ? (settings?.tokenEveningEnd || "10:00 PM") : (settings?.timeEveningEnd || "10:00 PM");
+  const interval = settings?.timeSlotIntervalMinutes || 15;
+
+  const days: Record<string, { status: "available" | "unavailable" | "blocked" | "passed"; remainingMorning: number; remainingEvening: number }> = {};
+  let earliestAvailableDate: string | null = null;
+
+  for (let d = 1; d <= daysInMonth; d++) {
+    const dateStr = `${month}-${String(d).padStart(2, "0")}`;
+    if (dateStr < todayStr) {
+      days[dateStr] = { status: "passed", remainingMorning: 0, remainingEvening: 0 };
+      continue;
+    }
+
+    if (!isMonthOpen || blockedSet.has(dateStr)) {
+      days[dateStr] = { status: "blocked", remainingMorning: 0, remainingEvening: 0 };
+      continue;
+    }
+
+    const isToday = dateStr === todayStr;
+    const isSunday = new Date(dateStr + "T12:00:00+05:30").getDay() === 0;
+    const customTiming = customTimingMap.get(dateStr);
+    const dayOnlineSessions = onlineSessionsByDate.get(dateStr) || [];
+
+    let morningEnabled = true;
+    let morningTotal = 0;
+    let morningCutoffMins = parseTimeString(defaultMorningEnd);
+
+    let eveningEnabled = true;
+    let eveningTotal = 0;
+    let eveningCutoffMins = parseTimeString(defaultEveningEnd);
+
+    if (schedulingType === "TOKEN_BASED") {
+      morningEnabled = customTiming ? customTiming.morningEnabled : (isSunday ? false : (settings?.tokenMorningEnabled ?? true));
+      const mEnd = customTiming ? customTiming.morningEnd : defaultMorningEnd;
+      const mMax = customTiming ? customTiming.morningMaxTokens : (settings?.tokenMorningMaxTokens || 30);
+      morningTotal = morningEnabled ? mMax : 0;
+      morningCutoffMins = parseTimeString(mEnd);
+
+      eveningEnabled = customTiming ? customTiming.eveningEnabled : (isSunday ? false : (settings?.tokenEveningEnabled ?? true));
+      const eEnd = customTiming ? customTiming.eveningEnd : defaultEveningEnd;
+      const eMax = customTiming ? customTiming.eveningMaxTokens : (settings?.tokenEveningMaxTokens || 40);
+      eveningTotal = eveningEnabled ? eMax : 0;
+      eveningCutoffMins = parseTimeString(eEnd);
+    } else if (customTiming) {
+      morningEnabled = customTiming.morningEnabled;
+      morningTotal = morningEnabled ? generateTimeSlots(customTiming.morningStart, customTiming.morningEnd, customTiming.slotIntervalMinutes).length : 0;
+      morningCutoffMins = parseTimeString(customTiming.morningEnd);
+
+      eveningEnabled = customTiming.eveningEnabled;
+      eveningTotal = eveningEnabled ? generateTimeSlots(customTiming.eveningStart, customTiming.eveningEnd, customTiming.slotIntervalMinutes).length : 0;
+      eveningCutoffMins = parseTimeString(customTiming.eveningEnd);
+    } else {
+      const mOnline = dayOnlineSessions.find((s) => Number(s.startTime.split(":")[0]) < 12);
+      const eOnline = dayOnlineSessions.find((s) => Number(s.startTime.split(":")[0]) >= 12);
+      if (isSunday) {
+        if (dayOnlineSessions.length > 0) {
+          morningEnabled = Boolean(mOnline);
+          morningTotal = mOnline ? (mOnline.maxBookings || 12) : 0;
+          morningCutoffMins = mOnline ? parseTimeString(formatHHMMTo12Hour(mOnline.endTime)) : 0;
+
+          eveningEnabled = Boolean(eOnline);
+          eveningTotal = eOnline ? (eOnline.maxBookings || 16) : 0;
+          eveningCutoffMins = eOnline ? parseTimeString(formatHHMMTo12Hour(eOnline.endTime)) : 0;
+        } else {
+          morningEnabled = true;
+          morningTotal = generateTimeSlots(defaultMorningStart, "01:00 PM", interval).length;
+          morningCutoffMins = parseTimeString("01:00 PM");
+
+          eveningEnabled = false;
+          eveningTotal = 0;
+          eveningCutoffMins = 0;
+        }
+      } else {
+        morningEnabled = mOnline ? true : (settings?.timeMorningEnabled ?? true);
+        morningTotal = mOnline ? (mOnline.maxBookings || 14) : (morningEnabled ? generateTimeSlots(defaultMorningStart, defaultMorningEnd, interval).length : 0);
+        morningCutoffMins = mOnline ? parseTimeString(formatHHMMTo12Hour(mOnline.endTime)) : parseTimeString(defaultMorningEnd);
+
+        eveningEnabled = eOnline ? true : (settings?.timeEveningEnabled ?? true);
+        eveningTotal = eOnline ? (eOnline.maxBookings || 16) : (eveningEnabled ? generateTimeSlots(defaultEveningStart, defaultEveningEnd, interval).length : 0);
+        eveningCutoffMins = eOnline ? parseTimeString(formatHHMMTo12Hour(eOnline.endTime)) : parseTimeString(defaultEveningEnd);
+      }
+    }
+
+    const mBooked = morningBookedMap.get(dateStr) || 0;
+    const eBooked = eveningBookedMap.get(dateStr) || 0;
+    const mExceeded = !morningEnabled || (isToday && currentMinutes >= morningCutoffMins);
+    const eExceeded = !eveningEnabled || (isToday && currentMinutes >= eveningCutoffMins);
+
+    const remainingMorning = mExceeded ? 0 : Math.max(0, morningTotal - mBooked);
+    const remainingEvening = eExceeded ? 0 : Math.max(0, eveningTotal - eBooked);
+
+    const isAvailable = remainingMorning > 0 || remainingEvening > 0;
+    days[dateStr] = {
+      status: isAvailable ? "available" : "unavailable",
+      remainingMorning,
+      remainingEvening,
+    };
+    if (isAvailable && !earliestAvailableDate) {
+      earliestAvailableDate = dateStr;
+    }
+  }
+
+  res.json({
+    month,
+    today: todayStr,
+    isMonthOpen,
+    schedulingType,
+    morningLabel: formatSessionTimingLabel(defaultMorningStart, defaultMorningEnd),
+    eveningLabel: formatSessionTimingLabel(defaultEveningStart, defaultEveningEnd),
+    earliestAvailableDate,
+    days,
   });
 });
 
@@ -604,7 +1127,7 @@ export async function allocateSessionToken(
   return { tokenNumber: nextNum, tokenStr };
 }
 
-async function getNextDailyToken(date: string): Promise<string> {
+export async function getNextDailyToken(date: string): Promise<string> {
   const existingForDate = await db
     .select()
     .from(appointmentsTable)
@@ -620,7 +1143,7 @@ async function getNextDailyToken(date: string): Promise<string> {
 }
 
 // ── Admin: Offline Register Patient & Generate Token ─────────
-router.post("/offline", requireAdmin, async (req, res) => {
+export async function handleOfflineRegister(req: any, res: Response) {
   const {
     patientName,
     patientPhone,
@@ -686,18 +1209,23 @@ router.post("/offline", requireAdmin, async (req, res) => {
     return;
   }
 
-  const resolvedPaymentThrough = paymentThrough === "Cash" || paymentThrough === "cash" ? "Cash" : "UPI";
+  const resolvedPaymentThrough =
+    paymentThrough === "Cash" || paymentThrough === "cash"
+      ? "Cash"
+      : paymentThrough === "UPI" || paymentThrough === "upi"
+      ? "UPI"
+      : null;
 
-  // Mandatory email validation
+  // Optional email validation (validate format only if provided)
   const rawEmail = patientEmail ? String(patientEmail).trim() : "";
-  if (!rawEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
+  if (rawEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
     res.status(400).json({
       error: "invalid_email",
-      message: "A valid email address is required for offline patient registration."
+      message: "Please enter a valid email address, or leave it blank."
     });
     return;
   }
-  const cleanEmail = rawEmail.toLowerCase();
+  const cleanEmail = rawEmail ? rawEmail.toLowerCase() : null;
   const cleanAddress = address ? String(address).trim() : null;
 
   let patient: typeof patientsTable.$inferSelect | null = null;
@@ -762,10 +1290,12 @@ router.post("/offline", requireAdmin, async (req, res) => {
       const updates: Record<string, any> = {
         name: patientName.trim(),
         phone: formattedPhone,
-        email: cleanEmail,
         age: parsedAge,
         gender: rawGender,
       };
+      if (cleanEmail) {
+        updates.email = cleanEmail;
+      }
       if (cleanAddress) {
         updates.address = cleanAddress;
       }
@@ -844,8 +1374,12 @@ router.post("/offline", requireAdmin, async (req, res) => {
     timeSlot.includes("9 AM");
   const effectiveSessionName: "morning" | "evening" = isMorning ? "morning" : "evening";
 
-  // 2. Token allocation for appointment queue
-  let token: string;
+  const todayISTStr = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  const isTodayBooking = date === todayISTStr;
+  const isPaid = paymentStatus === "paid";
+
+  // 2. Token allocation: ONLY allocate a token after successful payment!
+  let token: string | null = null;
   let allocatedTokenNumber: number | null = null;
   let effectiveTimeSlot = timeSlot;
 
@@ -880,22 +1414,26 @@ router.post("/offline", requireAdmin, async (req, res) => {
 
     effectiveTimeSlot = formatSessionTimingLabel(sessionStart, sessionEnd);
 
-    try {
-      const allocated = await db.transaction(async (tx) => {
-        return await allocateSessionToken(tx, date, effectiveSessionName, maxCap);
-      });
-      allocatedTokenNumber = allocated.tokenNumber;
-      token = allocated.tokenStr;
-    } catch (err: any) {
-      res.status(409).json({
-        error: "capacity_reached",
-        message: err.message || `Maximum token capacity (${maxCap}) reached for ${effectiveSessionName} session on ${date}.`,
-      });
-      return;
+    if (isPaid) {
+      try {
+        const allocated = await db.transaction(async (tx) => {
+          return await allocateSessionToken(tx, date, effectiveSessionName, maxCap);
+        });
+        allocatedTokenNumber = allocated.tokenNumber;
+        token = allocated.tokenStr;
+      } catch (err: any) {
+        res.status(409).json({
+          error: "capacity_reached",
+          message: err.message || `Maximum token capacity (${maxCap}) reached for ${effectiveSessionName} session on ${date}.`,
+        });
+        return;
+      }
     }
-  } else {
+  } else if (isPaid) {
     try {
       token = await getNextDailyToken(date);
+      const parsedNum = parseInt(token, 10);
+      if (!isNaN(parsedNum)) allocatedTokenNumber = parsedNum;
     } catch (err: any) {
       res.status(400).json({
         error: "tokens_exhausted",
@@ -909,8 +1447,8 @@ router.post("/offline", requireAdmin, async (req, res) => {
   const uploadToken = randomBytes(32).toString("hex");
 
   const notesObj = {
-    token,
-    tokenNumber: allocatedTokenNumber,
+    ...(token ? { token } : {}),
+    ...(allocatedTokenNumber !== null ? { tokenNumber: allocatedTokenNumber } : {}),
     sessionName: effectiveSessionName,
     schedulingType,
     amount: amount ? Number(amount) : 200,
@@ -921,35 +1459,59 @@ router.post("/offline", requireAdmin, async (req, res) => {
     uploadToken,
   };
 
-  const [appointment] = await db
-    .insert(appointmentsTable)
-    .values({
-      patientId: patient.id,
-      patientName: patientName.trim(),
-      patientPhone: formattedPhone,
-      patientEmail: cleanEmail,
-      date,
-      timeSlot: effectiveTimeSlot,
-      schedulingType,
-      sessionName: effectiveSessionName,
-      tokenNumber: allocatedTokenNumber,
-      tokenStatus: "waiting",
-      reason: "Offline Walk-in Registration",
-      notes: JSON.stringify(notesObj),
-      status: "completed",
-      paymentStatus: paymentStatus || "paid",
-      paymentMode: resolvedPaymentThrough.toLowerCase(),
-      paymentThrough: resolvedPaymentThrough,
-      arrivedAt: new Date(),
-    })
-    .returning();
+  const resolvedAmount = amount ? Number(amount) : 200;
+  const nowTs = new Date();
 
-  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 hours
-  await db.insert(offlineQrTokensTable).values({
-    token: uploadToken,
-    patientId: patient.id,
-    appointmentId: appointment.id,
-    expiresAt,
+  const initialPaymentStatus = isPaid ? "paid" : "unpaid";
+
+  const appointment = await db.transaction(async (tx) => {
+    const canQueueToday =
+      isPaid &&
+      isTodayBooking &&
+      (effectiveSessionName === "morning" || (await isMorningSessionEnded(tx, date)));
+
+    const [created] = await tx
+      .insert(appointmentsTable)
+      .values({
+        patientId: patient!.id,
+        patientName: patientName.trim(),
+        patientPhone: formattedPhone,
+        patientEmail: cleanEmail,
+        date,
+        timeSlot: effectiveTimeSlot,
+        schedulingType,
+        sessionName: effectiveSessionName,
+        tokenNumber: allocatedTokenNumber,
+        tokenStatus: "waiting",
+        reason: "Offline Walk-in Registration",
+        notes: JSON.stringify(notesObj),
+        status: canQueueToday ? "arrived" : "pending",
+        paymentStatus: initialPaymentStatus,
+        paymentMode: resolvedPaymentThrough ? resolvedPaymentThrough.toLowerCase() : null,
+        paymentThrough: resolvedPaymentThrough,
+        paymentAmount: resolvedAmount,
+        paidAt: isPaid ? nowTs : null,
+        queueEnteredAt: null,
+        queuePosition: null,
+        arrivedAt: canQueueToday ? nowTs : null,
+      })
+      .returning();
+
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 hours
+    await tx.insert(offlineQrTokensTable).values({
+      token: uploadToken,
+      patientId: patient!.id,
+      appointmentId: created.id,
+      expiresAt,
+    });
+
+    if (canQueueToday) {
+      const promoted = await promoteNextInSessionQueue(tx, date, effectiveSessionName);
+      const match = promoted.find((p) => p.id === created.id);
+      if (match) return match;
+    }
+
+    return created;
   });
 
   const frontendUrl = getFrontendUrl(req);
@@ -973,11 +1535,18 @@ router.post("/offline", requireAdmin, async (req, res) => {
   };
 
   notifyNewAppointment(serialized);
+  broadcastInHouseQueueUpdated({
+    id: appointment.id,
+    status: appointment.status,
+    paymentStatus: appointment.paymentStatus,
+  });
 
   console.log(`[appointment-email] source: admin_offline_registration type: offline email: skipped`);
 
   res.status(201).json(serialized);
-});
+}
+
+router.post("/offline", requireAdmin, handleOfflineRegister);
 
 // ── Public: Book (walk-in) ────────────────────────────────────
 router.post("/", verifyRecaptcha("appointment_booking"), async (req, res) => {
@@ -1222,7 +1791,7 @@ router.post("/", verifyRecaptcha("appointment_booking"), async (req, res) => {
       tokenStatus: "waiting",
       reason: data.reason ?? null,
       notes: notesPayload,
-      status: "confirmed",
+      status: "pending",
       patientId,
       deleteColumn: 0,
     })
@@ -1246,6 +1815,11 @@ router.post("/", verifyRecaptcha("appointment_booking"), async (req, res) => {
     uploadUrl,
   };
   notifyNewAppointment(serialized);
+  broadcastInHouseQueueUpdated({
+    id: appointment.id,
+    status: appointment.status,
+    paymentStatus: appointment.paymentStatus,
+  });
 
   // Send acknowledgement email if patient provided email (fire and forget)
   if (data.patientEmail) {
@@ -1265,17 +1839,6 @@ router.post("/", verifyRecaptcha("appointment_booking"), async (req, res) => {
 
 // ── Admin: List ───────────────────────────────────────────────
 router.get("/", requireAdmin, async (req, res) => {
-  // Ensure any existing offline walk-in registrations are marked as completed
-  await db.update(appointmentsTable)
-    .set({ status: "completed" })
-    .where(
-      and(
-        eq(appointmentsTable.reason, "Offline Walk-in Registration"),
-        eq(appointmentsTable.status, "confirmed")
-      )
-    )
-    .catch(() => {});
-
   const { status, date, month } = req.query as Record<string, string>;
 
   const conditions = [eq(appointmentsTable.deleteColumn, 0)];
@@ -1405,7 +1968,7 @@ router.get("/", requireAdmin, async (req, res) => {
 });
 
 // ── Helper to fetch full appointment with patientCode ─────────
-async function getFullAppointment(id: number, req?: any) {
+export async function getFullAppointment(id: number, req?: any) {
   const [appt] = await db
     .select({
       id: appointmentsTable.id,
@@ -1760,6 +2323,7 @@ router.patch("/:id", requireAdmin, async (req, res) => {
   if (updated.patientId) {
     notifyPatientAppointmentUpdated(updated.patientId);
   }
+  broadcastInHouseQueueUpdated({ id: updated.id, status: updated.status, paymentStatus: updated.paymentStatus });
   const serialized = await getFullAppointment(id, req);
   res.json(serialized);
 });
@@ -1775,6 +2339,7 @@ router.patch("/:id/arrive", requireAdmin, async (req, res) => {
   if (updated.patientId) {
     notifyPatientAppointmentUpdated(updated.patientId);
   }
+  broadcastInHouseQueueUpdated({ id: updated.id, status: updated.status });
   const serialized = await getFullAppointment(id, req);
   res.json(serialized);
 });
@@ -1832,6 +2397,7 @@ router.patch("/:id/pay", requireAdmin, async (req, res) => {
   if (updated.patientId) {
     notifyPatientAppointmentUpdated(updated.patientId);
   }
+  broadcastInHouseQueueUpdated({ id: updated.id, status: updated.status, paymentStatus: updated.paymentStatus });
   const serialized = await getFullAppointment(id, req);
   res.json(serialized);
 });
@@ -2027,6 +2593,7 @@ router.patch("/:id/reschedule", requireAdmin, async (req, res) => {
   if (updated.patientId) {
     notifyPatientAppointmentUpdated(updated.patientId);
   }
+  broadcastInHouseQueueUpdated({ id: updated.id, status: updated.status });
 
   // 6. EMAIL: Send ONE reschedule notification email containing both proposed schedules
   try {
@@ -2066,6 +2633,7 @@ router.patch("/:id/followup", requireAdmin, async (req, res) => {
   if (updated.patientId) {
     notifyPatientAppointmentUpdated(updated.patientId);
   }
+  broadcastInHouseQueueUpdated({ id: updated.id, status: updated.status, paymentStatus: updated.paymentStatus });
   const serialized = await getFullAppointment(id, req);
   res.json(serialized);
 });

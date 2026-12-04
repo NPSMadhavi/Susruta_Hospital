@@ -17,6 +17,7 @@ import guestRouter from "./guest";
 import directCallsRouter from "./direct-calls";
 import medicinesRouter from "./medicines";
 import visitorsRouter from "./visitors";
+import inhouseAdminRouter from "./inhouse-admin";
 
 const router: IRouter = Router();
 
@@ -31,6 +32,7 @@ router.use("/account-deletion-requests", adminRouter);
 router.use("/patient", patientRouter);
 router.use("/subscribers", subscribersRouter);
 router.use("/doctor", doctorRouter);
+router.use("/inhouse-admin", inhouseAdminRouter);
 router.use("/online-slots", onlineSlotsRouter);
 router.use("/online-appointments", onlineAppointmentsRouter);
 router.use("/pharmacy", pharmacyRouter);

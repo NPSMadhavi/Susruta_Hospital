@@ -24,6 +24,8 @@ export const siteSettingsTable = pgTable("site_settings", {
   doctorPasswordHash: varchar("doctor_password_hash", { length: 255 }),
   // Pharmacy portal password (hashed with bcrypt)
   pharmacyPasswordHash: varchar("pharmacy_password_hash", { length: 255 }),
+  // In-House Admin portal password (hashed with bcrypt)
+  inhouseAdminPasswordHash: varchar("inhouse_admin_password_hash", { length: 255 }),
   // PhonePe QR code (object storage path)
   phonepeQrObjectPath: varchar("phonepe_qr_object_path", { length: 500 }),
   // Online consultation meeting link (global, all patients share)

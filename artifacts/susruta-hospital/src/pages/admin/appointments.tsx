@@ -198,29 +198,33 @@ function fmtTime(t: string) {
 // ── In-Person Status configs ─────────────────────────────────────
 const STATUS_COLORS: Record<string, string> = {
   pending: "bg-yellow-100 text-yellow-800 border-yellow-300",
-  confirmed: "bg-blue-100 text-blue-800 border-blue-300",
+  confirmed: "bg-yellow-100 text-yellow-800 border-yellow-300",
   rescheduled: "bg-orange-100 text-orange-800 border-orange-300",
   reschedule_proposed: "bg-orange-100 text-orange-800 border-orange-300",
   reschedule_accepted: "bg-purple-100 text-purple-800 border-purple-300",
   arrived: "bg-teal-100 text-teal-800 border-teal-300",
+  in_queue: "bg-indigo-100 text-indigo-800 border-indigo-300",
+  in_progress: "bg-orange-100 text-orange-800 border-orange-300",
   completed: "bg-green-100 text-green-800 border-green-300",
   cancelled: "bg-red-100 text-red-800 border-red-200",
   missed: "bg-gray-100 text-gray-600 border-gray-200",
 };
 const STATUS_LABELS: Record<string, string> = {
   pending: "Pending",
-  confirmed: "Confirmed",
+  confirmed: "Pending",
   rescheduled: "Rescheduled",
   reschedule_proposed: "Rescheduled",
   reschedule_accepted: "Reschedule Accepted",
   arrived: "Arrived",
+  in_queue: "In Queue",
+  in_progress: "In Progress",
   completed: "Completed",
   cancelled: "Cancelled",
   missed: "Missed",
 };
 const ONLINE_STATUS_COLORS: Record<string, string> = {
   pending: "bg-amber-100 text-amber-700 border-amber-200",
-  confirmed: "bg-blue-100 text-blue-700 border-blue-200",
+  confirmed: "bg-amber-100 text-amber-700 border-amber-200",
   completed: "bg-emerald-100 text-emerald-700 border-emerald-200",
   cancelled: "bg-gray-100 text-gray-500 border-gray-200",
   rescheduled: "bg-orange-100 text-orange-800 border-orange-300",
@@ -228,7 +232,7 @@ const ONLINE_STATUS_COLORS: Record<string, string> = {
 };
 const ONLINE_STATUS_LABELS: Record<string, string> = {
   pending: "Pending",
-  confirmed: "Confirmed",
+  confirmed: "Pending",
   completed: "Completed",
   cancelled: "Cancelled",
   rescheduled: "Rescheduled",
@@ -1469,6 +1473,7 @@ function OnlineAppointmentsTable({
   appts,
   onJoinToggle,
   onRenotify,
+  onJoinCall,
   onPrescriptionClick,
   onCancel,
   onReschedule,
@@ -1485,6 +1490,7 @@ function OnlineAppointmentsTable({
   showTokenColumn?: boolean;
   onJoinToggle: (id: number, enable: boolean) => void;
   onRenotify: (id: number) => void;
+  onJoinCall?: (appt: OnlineAppt) => void;
   onPrescriptionClick: (appt: OnlineAppt) => void;
   onCancel: (appt: OnlineAppt) => void;
   onReschedule?: (appt: OnlineAppt) => void;
@@ -1642,7 +1648,16 @@ function OnlineAppointmentsTable({
                             </>
                           ) : (
                             <>
-                              {/* Enable Join / End Session / Re-notify */}
+                              {/* Enable Join / Join Call / End Session / Re-notify */}
+                              {appt.joinEnabled && onJoinCall && (
+                                <button
+                                  onClick={() => onJoinCall(appt)}
+                                  className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm transition-colors inline-flex items-center gap-1 cursor-pointer"
+                                  title="Join live video call meeting"
+                                >
+                                  <Video size={11} /> Join Call
+                                </button>
+                              )}
                               {appt.joinEnabled && (
                                 <button
                                   onClick={() => onRenotify(appt.id)}
@@ -1652,18 +1667,20 @@ function OnlineAppointmentsTable({
                                   <Bell size={11} /> Re-notify
                                 </button>
                               )}
-                              <button
-                                onClick={() => onJoinToggle(appt.id, !appt.joinEnabled)}
-                                className={cn(
-                                  "px-3 py-1.5 rounded-xl text-xs font-bold transition-all inline-flex items-center gap-1.5 shadow-sm cursor-pointer",
-                                  appt.joinEnabled
-                                    ? "bg-red-100 text-red-700 hover:bg-red-200 border border-red-200"
-                                    : "bg-emerald-600 text-white hover:bg-emerald-700"
-                                )}
-                              >
-                                {appt.joinEnabled ? <Square size={12} /> : <Play size={12} />}
-                                {appt.joinEnabled ? "End Session" : "Enable Join"}
-                              </button>
+                              {(appt.joinEnabled || appt.status !== "completed") && (
+                                <button
+                                  onClick={() => onJoinToggle(appt.id, !appt.joinEnabled)}
+                                  className={cn(
+                                    "px-3 py-1.5 rounded-xl text-xs font-bold transition-all inline-flex items-center gap-1.5 shadow-sm cursor-pointer",
+                                    appt.joinEnabled
+                                      ? "bg-red-100 text-red-700 hover:bg-red-200 border border-red-200"
+                                      : "bg-emerald-600 text-white hover:bg-emerald-700"
+                                  )}
+                                >
+                                  {appt.joinEnabled ? <Square size={12} /> : <Play size={12} />}
+                                  {appt.joinEnabled ? "End Session" : "Enable Join"}
+                                </button>
+                              )}
 
                               {/* Upload / View Prescription Popup */}
                               <button
@@ -1874,10 +1891,10 @@ function OfflineAppointmentsTable({
                       <span
                         className={cn(
                           "text-[10px] font-bold tracking-wide px-2.5 py-0.5 rounded-full border capitalize",
-                          STATUS_COLORS[appt.status === "pending" ? "confirmed" : appt.status] || (appt.status === "reschedule_proposed" ? "bg-orange-100 text-orange-800 border-orange-300" : "bg-gray-100 text-gray-600 border-gray-200")
+                          STATUS_COLORS[appt.status === "confirmed" ? "pending" : appt.status] || (appt.status === "reschedule_proposed" ? "bg-orange-100 text-orange-800 border-orange-300" : "bg-gray-100 text-gray-600 border-gray-200")
                         )}
                       >
-                        {STATUS_LABELS[appt.status === "pending" ? "confirmed" : appt.status] || (appt.status === "reschedule_proposed" ? "Rescheduled" : appt.status)}
+                        {STATUS_LABELS[appt.status === "confirmed" ? "pending" : appt.status] || (appt.status === "reschedule_proposed" ? "Rescheduled" : appt.status)}
                       </span>
                     </td>
 
@@ -1947,7 +1964,7 @@ function OfflineAppointmentsTable({
                                   <Banknote size={12} /> Mark Paid
                                 </button>
                               )}
-                              {appt.status === "completed" && (
+                              {(appt.status === "completed" || (appt.paymentStatus === "paid" && ["in_queue", "in_progress", "arrived"].includes(appt.status))) && (
                                 <button
                                   onClick={() => onPrintReceipt(appt)}
                                   className="flex items-center gap-1.5 bg-[#1a3d2b] hover:bg-[#15322a] text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer"
@@ -2065,7 +2082,7 @@ function matchesStatusFilter(itemStatus: string, activeFilter: string): boolean 
   if (activeFilter === "rescheduled") {
     return itemStatus === "rescheduled" || itemStatus === "reschedule_proposed" || itemStatus === "reschedule_accepted";
   }
-  if (activeFilter === "confirmed") {
+  if (activeFilter === "pending" || activeFilter === "confirmed") {
     return itemStatus === "confirmed" || itemStatus === "pending";
   }
   return itemStatus === activeFilter;
@@ -2244,6 +2261,18 @@ export default function AdminAppointments() {
     });
     return () => es.close();
   }, [loadOnline]);
+
+  // Real-time sync for offline appointments updated in In-House Admin or Doctor Portal
+  useEffect(() => {
+    const onAdminNotification = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      if (detail?.type === "appointment_updated" || detail?.type === "new_appointment") {
+        fetchAppts();
+      }
+    };
+    window.addEventListener("susruta:admin_notification", onAdminNotification);
+    return () => window.removeEventListener("susruta:admin_notification", onAdminNotification);
+  }, [fetchAppts]);
 
 
 
@@ -2795,6 +2824,7 @@ export default function AdminAppointments() {
               showTokenColumn={consultationType !== "time"}
               onJoinToggle={toggleJoin}
               onRenotify={renotify}
+              onJoinCall={appt => setAdminCall({ apptId: appt.id, patientName: appt.patient.name })}
               onPrescriptionClick={appt => setUploadModalAppt(appt)}
               onCancel={(onlineAppt) => {
                 const code = onlineAppt.patient.patientCode || `A00${onlineAppt.patient.id}`;
@@ -2975,7 +3005,7 @@ export default function AdminAppointments() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             {/* Filter tabs */}
             <div className="flex flex-wrap items-center gap-2">
-              {["all", "confirmed", "arrived", "completed", "rescheduled", "cancelled"].map(s => (
+              {["all", "pending", "arrived", "completed", "rescheduled", "cancelled"].map(s => (
                 <button key={s} onClick={() => handleFilterChange(s)}
                   className={cn("px-3.5 py-1.5 rounded-xl text-sm font-medium transition-all border capitalize cursor-pointer",
                     filter === s

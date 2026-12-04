@@ -1631,7 +1631,7 @@ export default function PatientDashboard() {
                       setMobileNavOpen(false);
                       setDonationPopup({ apptId: 0, qrObjectPath: phonepeQrRef.current });
                     }}
-                    className="py-1.5 px-3 bg-[#D95B2F] hover:bg-[#C84F27] text-white font-bold rounded-lg text-xs shrink-0 flex items-center gap-1 shadow-xs transition-colors"
+                    className="py-1.5 px-3 bg-[#D95B2F] hover:bg-[#C84F27] text-white font-bold rounded-lg text-xs shrink-0 flex items-center gap-1 shadow-xs transition-colors cursor-pointer"
                   >
                     <Heart size={12} fill="currentColor" /> Donate
                   </button>
@@ -1642,7 +1642,7 @@ export default function PatientDashboard() {
                     setMobileNavOpen(false);
                     logout();
                   }}
-                  className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-[#FDF2ED] hover:bg-[#FDE8E1] text-[#D95B2F] rounded-xl font-bold text-xs tracking-wider transition-colors shadow-xs"
+                  className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-[#FDF2ED] hover:bg-[#FDE8E1] text-[#D95B2F] rounded-xl font-bold text-xs tracking-wider transition-colors cursor-pointer shadow-sm"
                 >
                   <LogOut size={16} className="text-[#D95B2F]" />
                   Logout
@@ -1673,7 +1673,7 @@ export default function PatientDashboard() {
                   key={item.id}
                   onClick={() => selectSidebarTab(item.id)}
                   className={cn(
-                    "w-full flex items-center justify-between px-5 py-2.5 text-sm transition-all duration-150 relative text-left",
+                    "w-full flex items-center justify-between px-5 py-2.5 text-sm transition-all duration-150 relative text-left cursor-pointer",
                     active
                       ? "bg-[#D95B2F]/10 text-[#D95B2F] font-semibold border-r-[4px] border-[#D95B2F] shadow-[0_1px_2px_rgba(0,0,0,0.05)]"
                       : "text-[#42493E] font-normal hover:bg-[#D95B2F]/5 hover:text-[#D95B2F]"
@@ -1715,7 +1715,7 @@ export default function PatientDashboard() {
                 setMobileNavOpen(false);
                 setDonationPopup({ apptId: 0, qrObjectPath: phonepeQrRef.current });
               }}
-              className="w-full py-2 bg-[#D95B2F] hover:bg-[#C84F27] text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-sm transition-colors"
+              className="w-full py-2 bg-[#D95B2F] hover:bg-[#C84F27] text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-sm transition-colors cursor-pointer"
             >
               <Heart size={13} fill="currentColor" /> Donate &amp; Support
             </button>
@@ -1728,10 +1728,10 @@ export default function PatientDashboard() {
                 setMobileNavOpen(false);
                 logout();
               }}
-              className="w-full flex items-center gap-2.5 px-4 py-2.5 bg-[#FDF2ED] hover:bg-[#FDE8E1] text-[#D95B2F] rounded-xl font-bold text-xs tracking-wider transition-colors shadow-sm"
+              className="w-full flex items-center gap-2.5 px-4 py-2.5 bg-[#FDF2ED] hover:bg-[#FDE8E1] text-[#D95B2F] rounded-xl font-bold text-xs tracking-wider transition-colors cursor-pointer"
             >
               <LogOut size={16} className="text-[#D95B2F]" />
-              Logout
+              LOGOUT
             </button>
           </div>
         </div>

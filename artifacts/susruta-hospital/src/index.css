@@ -170,6 +170,13 @@ input[type="time"]::-webkit-calendar-picker-indicator {
   z-index: 9999 !important;
 }
 
+/* Hide floating badge during full-screen LiveKit video calls (legal notice shown in call UI) */
+html[data-video-call-active="true"] .grecaptcha-badge {
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
 @media print {
   .grecaptcha-badge {
     visibility: hidden !important;

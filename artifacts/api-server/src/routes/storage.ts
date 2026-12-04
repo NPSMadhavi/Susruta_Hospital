@@ -144,13 +144,40 @@ router.use("/storage/objects", async (req: Request, res: Response) => {
       else if (filePath.endsWith(".pdf")) contentType = "application/pdf";
     }
 
+    const stat = fs.statSync(filePath);
+    const etag = `"${stat.size}-${Math.floor(stat.mtimeMs)}"`;
     const isDownload = req.query.download === "1" || req.query.download === "true";
     const dispositionType = isDownload ? "attachment" : "inline";
     const downloadName = (typeof req.query.filename === "string" && req.query.filename.trim()) ? req.query.filename.trim() : fileName;
 
     res.setHeader("Content-Type", contentType);
     res.setHeader("Content-Disposition", `${dispositionType}; filename="${encodeURIComponent(downloadName)}"`);
-    res.setHeader("Cache-Control", isDownload ? "no-cache" : "private, max-age=3600");
+    res.setHeader("Cache-Control", isDownload ? "no-cache" : "private, max-age=86400");
+    res.setHeader("Accept-Ranges", "bytes");
+    res.setHeader("ETag", etag);
+
+    if (!isDownload && req.headers["if-none-match"] === etag) {
+      res.status(304).end();
+      return;
+    }
+
+    const range = req.headers.range;
+    if (range && !isDownload) {
+      const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+      if (match) {
+        const start = match[1] ? parseInt(match[1], 10) : 0;
+        const end = match[2] ? Math.min(parseInt(match[2], 10), stat.size - 1) : stat.size - 1;
+        if (start <= end && start < stat.size) {
+          res.status(206);
+          res.setHeader("Content-Range", `bytes ${start}-${end}/${stat.size}`);
+          res.setHeader("Content-Length", String(end - start + 1));
+          fs.createReadStream(filePath, { start, end }).pipe(res);
+          return;
+        }
+      }
+    }
+
+    res.setHeader("Content-Length", String(stat.size));
     fs.createReadStream(filePath).pipe(res);
     return;
   }

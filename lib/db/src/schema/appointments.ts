@@ -19,6 +19,14 @@ export const appointmentsTable = pgTable("appointments", {
   paymentStatus: varchar("payment_status", { length: 20 }).notNull().default("unpaid"),
   paymentMode: varchar("payment_mode", { length: 10 }),
   paymentThrough: varchar("payment_through", { length: 20 }),
+  paymentAmount: integer("payment_amount"),
+  paidAt: timestamp("paid_at"),
+  // Queue & Consultation Lifecycle
+  queueEnteredAt: timestamp("queue_entered_at"),
+  queuePosition: integer("queue_position"),
+  sentToDoctorAt: timestamp("sent_to_doctor_at"),
+  completedAt: timestamp("completed_at"),
+  cancelledAt: timestamp("cancelled_at"),
   // Reschedule flow
   rescheduleDates: text("reschedule_dates"),
   rescheduleChosen: varchar("reschedule_chosen", { length: 10 }),

@@ -7,6 +7,7 @@ import { randomBytes } from "crypto";
 import bcrypt from "bcryptjs";
 import { z } from "zod/v4";
 import { createAdminSession, deleteAdminSession, requireAdmin } from "../lib/auth";
+import { deleteAllInHouseAdminSessions } from "../lib/inhouse-admin-auth";
 import { sendMagicLink, sendPasswordResetEmail, testSmtpConnection, sendDonationThankYou, sendAccountDeletionConfirmationEmail, type SmtpConfig } from "../lib/email";
 import { addDonationSseClient, broadcastDonationUpdate } from "../lib/donationSse";
 import { findExistingFile } from "../lib/prescription-service";
@@ -128,6 +129,7 @@ function serializeSettings(s: typeof siteSettingsTable.$inferSelect) {
     smtpConfigured: !!(s.smtpHost && s.smtpUser && s.smtpPass),
     doctorPortalConfigured: !!s.doctorPasswordHash,
     pharmacyPortalConfigured: !!s.pharmacyPasswordHash,
+    inhouseAdminPortalConfigured: !!s.inhouseAdminPasswordHash,
     meetingLink: s.meetingLink ?? null,
     phonepeQrObjectPath: s.phonepeQrObjectPath ?? null,
     patientIdPrefix: s.patientIdPrefix,
@@ -160,6 +162,12 @@ router.patch("/settings", requireAdmin, async (req, res) => {
   // Handle pharmacy password separately — hash before storing
   if (req.body.pharmacyPassword && req.body.pharmacyPassword.trim()) {
     updates.pharmacyPasswordHash = await bcrypt.hash(req.body.pharmacyPassword, 12);
+  }
+  // Handle In-House Admin password separately — hash before storing and invalidate active sessions
+  let inhouseAdminPasswordUpdated = false;
+  if (typeof req.body.inhouseAdminPassword === "string" && req.body.inhouseAdminPassword.trim()) {
+    updates.inhouseAdminPasswordHash = await bcrypt.hash(req.body.inhouseAdminPassword, 12);
+    inhouseAdminPasswordUpdated = true;
   }
   // Handle PhonePe QR object path
   if (req.body.phonepeQrObjectPath !== undefined) {
@@ -221,6 +229,10 @@ router.patch("/settings", requireAdmin, async (req, res) => {
     .set(updates)
     .where(eq(siteSettingsTable.id, existing.id))
     .returning();
+
+  if (inhouseAdminPasswordUpdated) {
+    await deleteAllInHouseAdminSessions();
+  }
 
   res.json(serializeSettings(updated));
 });

@@ -13,7 +13,7 @@ import {
   Calendar, Plus, X, Clock, Ticket, Check, AlertTriangle, Users,
   Phone, ArrowRight, CheckCircle, Loader2, Save, ShieldAlert, Sparkles, Hash
 } from "lucide-react";
-import { format, parseISO, parse, isValid } from "date-fns";
+import { format, parseISO, parse, isValid, addMonths, startOfMonth } from "date-fns";
 import { formatToken } from "@/lib/token-utils";
 
 function parseDateSafe(dateVal: any): Date | null {
@@ -382,22 +382,13 @@ export default function AdminAvailability() {
     );
   };
 
-  // Determine year to display (e.g. 2026 or current year)
-  const currentYear = useMemo(() => {
-    if (openMonths.length > 0) {
-      const y = parseInt(openMonths[0].month.split("-")[0], 10);
-      if (!isNaN(y)) return y;
-    }
-    return new Date().getFullYear();
-  }, [openMonths]);
+  const currentMonthStr = format(new Date(), "yyyy-MM");
 
-  // All 12 months for the year
+  // Rolling 12 months starting from the current month (past months excluded)
   const allMonths = useMemo(() => {
-    return Array.from({ length: 12 }, (_, i) => {
-      const monthNum = String(i + 1).padStart(2, "0");
-      return `${currentYear}-${monthNum}`;
-    });
-  }, [currentYear]);
+    const start = startOfMonth(new Date());
+    return Array.from({ length: 12 }, (_, i) => format(addMonths(start, i), "yyyy-MM"));
+  }, [currentMonthStr]);
 
   // Map of month -> isOpen status
   const monthStatusMap = useMemo(() => {
@@ -486,7 +477,7 @@ export default function AdminAvailability() {
             className="bg-[#D95B2F] hover:bg-[#C84F27] text-white px-5 py-2.5 rounded-xl font-bold text-sm shadow-md transition-all flex items-center gap-2 active:scale-95"
           >
             <Plus size={15} />
-            New Offline Register
+            Create New Token
           </Link>
         </div>
       </div>
@@ -971,7 +962,6 @@ export default function AdminAvailability() {
         {/* Grid of All Months */}
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
           {allMonths.map((monthKey) => {
-            const currentMonthStr = format(new Date(), "yyyy-MM");
             const isPast = monthKey < currentMonthStr;
             const isOpen = !isPast && (monthStatusMap.has(monthKey) ? monthStatusMap.get(monthKey)! : true);
             const monthDate = parseDateSafe(`${monthKey}-01`);

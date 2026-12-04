@@ -46,6 +46,11 @@ import PrivacyPolicy from "./pages/privacy-policy";
 import DoctorLogin from "./pages/doctor/login";
 import DoctorAppointments from "./pages/doctor/appointments";
 
+// In-House Admin Portal Pages
+import InHouseAdminLogin from "./pages/inhouseadmin/login";
+import InHouseAdminDashboard from "./pages/inhouseadmin/dashboard";
+import InHouseAdminOfflineRegister from "./pages/inhouseadmin/offline-register";
+
 // Guest Video Call
 import GuestCall from "./pages/guest-call";
 
@@ -99,6 +104,12 @@ function Router() {
       <Route path="/doctor/donations" component={DoctorAppointments} />
       <Route path="/doctor/offline" component={DoctorAppointments} />
 
+      {/* In-House Admin Portal Routes */}
+      <Route path="/inhouseadmin" component={InHouseAdminLogin} />
+      <Route path="/inhouseadmin/dashboard" component={InHouseAdminDashboard} />
+      <Route path="/inhouseadmin/appointments" component={InHouseAdminDashboard} />
+      <Route path="/inhouseadmin/offline-register" component={InHouseAdminOfflineRegister} />
+
       {/* Pharmacy Portal Routes — hidden, enable from code when needed */}
       {/* <Route path="/pharmacy" component={PharmacyLogin} /> */}
       {/* <Route path="/pharmacy/orders" component={PharmacyOrders} /> */}
@@ -127,6 +138,7 @@ function Router() {
 
 function App() {
   useEffect(() => {
+    if (window.location.pathname.startsWith("/guest-call")) return;
     loadRecaptchaScript().catch(() => {});
   }, []);
 

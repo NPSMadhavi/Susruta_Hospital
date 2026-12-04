@@ -17,6 +17,7 @@ import {
   UserCheck, Clock, Eye, EyeOff, X, Minimize2, Maximize2, ArrowLeftRight,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { RecaptchaLegalNotice } from "@/lib/recaptcha";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -80,11 +81,11 @@ function fmtElapsed(secs: number) {
 
 // Avatar colours per participant index
 const AVATAR_COLOURS = [
-  "from-emerald-700 to-emerald-900",
-  "from-blue-700 to-blue-900",
-  "from-purple-700 to-purple-900",
-  "from-orange-700 to-orange-900",
-  "from-pink-700 to-pink-900",
+  "bg-teal-700",
+  "bg-purple-600",
+  "bg-blue-600",
+  "bg-orange-600",
+  "bg-pink-600",
 ];
 
 // ── Single Participant Tile ────────────────────────────────────
@@ -115,11 +116,10 @@ function ParticipantTile({
   return (
     <div
       className={cn(
-        "relative w-full h-full bg-[#0d0d0f] flex items-center justify-center select-none overflow-hidden transition-all duration-200",
-        isPip
-          ? "rounded-xl sm:rounded-2xl border border-white/20 shadow-2xl"
-          : "rounded-none",
-        isSpeaking && isPip && "ring-2 ring-emerald-400"
+        "relative w-full h-full flex items-center justify-center select-none overflow-hidden transition-all duration-200 rounded-none",
+        isCamOn ? "bg-[#0d0d0f]" : "bg-white",
+        isSpeaking && !isPip && "ring-2 ring-inset ring-emerald-500 border-2 border-emerald-500",
+        isSpeaking && isPip && "ring-2 ring-inset ring-emerald-500"
       )}
     >
       {/* Video or Avatar */}
@@ -128,51 +128,57 @@ function ParticipantTile({
           trackRef={trackRef as any}
           className={cn(
             "w-full h-full select-none",
-            isPip || fit === "cover"
-              ? "object-cover"
-              : "object-contain max-h-full max-w-full mx-auto"
+            fit === "cover"
+              ? "object-cover object-center"
+              : "object-contain object-center max-h-full max-w-full mx-auto"
           )}
           style={{ transform: isLocal ? "scaleX(-1)" : "none" }}
         />
       ) : (
-        <div className="flex flex-col items-center justify-center gap-2.5 p-4">
+        <div className="flex flex-col items-center justify-center gap-3 p-4">
           <div
             className={cn(
-              "rounded-full bg-gradient-to-br flex items-center justify-center shadow-xl shrink-0",
+              "rounded-full flex items-center justify-center shadow-lg shrink-0",
               colour,
-              isPip ? "w-11 h-11 text-sm font-bold" : "w-20 h-20 sm:w-24 sm:h-24 md:w-28 md:h-28 text-2xl sm:text-3xl font-extrabold"
+              isPip ? "w-11 h-11 text-sm font-bold" : "w-20 h-20 sm:w-24 sm:h-24 text-2xl sm:text-3xl font-extrabold"
             )}
           >
             <span className="text-white tracking-tight">{initials}</span>
           </div>
           {!isPip && (
             <div className="text-center">
-              <p className="text-white/85 font-bold text-sm sm:text-base md:text-lg">{participant.name || "Unknown"}</p>
-              <p className="text-white/40 text-xs mt-0.5">Camera is off</p>
+              <p className="text-[#1E293B] font-bold text-base sm:text-lg">{participant.name || "Unknown"}</p>
+              <p className="text-[#64748B] text-xs mt-0.5">Camera is off</p>
             </div>
           )}
         </div>
       )}
 
-      {/* Name + mic row (Zoom style) */}
+      {/* Name + mic pill */}
       <div
         className={cn(
-          "absolute flex items-center gap-1.5 bg-black/60 backdrop-blur-md rounded-md z-10 select-none border border-white/10 pointer-events-none",
+          "absolute flex items-center gap-2 bg-white/95 backdrop-blur-xs rounded-full z-10 select-none border border-[#E5E2DC] shadow-sm pointer-events-none",
           isPip
-            ? "bottom-1.5 left-1.5 px-2 py-0.5 text-[10px]"
-            : "bottom-3 left-3 sm:bottom-4 sm:left-4 px-2.5 py-1 text-xs"
+            ? "bottom-2 left-2 px-2.5 py-0.5 text-[10px]"
+            : "bottom-3 left-3 sm:bottom-4 sm:left-4 px-3 py-1 text-xs"
         )}
       >
-        {!isMicOn && (
-          <span className="flex items-center justify-center w-3.5 h-3.5 rounded-full bg-red-500/90 shrink-0">
+        {!isMicOn ? (
+          <span className="flex items-center justify-center w-4 h-4 rounded-full bg-red-600 shrink-0">
             <MicOff size={9} className="text-white" />
           </span>
+        ) : (
+          <Mic size={12} className={cn("shrink-0", isSpeaking ? "text-emerald-600" : "text-[#64748B]")} />
         )}
-        <span className="text-white font-medium truncate max-w-[130px] sm:max-w-[220px]">
+        <span className="text-[#1E293B] font-semibold truncate max-w-[140px] sm:max-w-[220px]">
           {participant.name || "Unknown"}{isLocal ? " (You)" : ""}
         </span>
         {isSpeaking && (
-          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0 shadow-sm" />
+          <span className="flex items-end gap-0.5 h-3 shrink-0">
+            <span className="w-0.5 h-1.5 bg-emerald-600 rounded-full animate-pulse" />
+            <span className="w-0.5 h-2.5 bg-emerald-600 rounded-full animate-pulse" />
+            <span className="w-0.5 h-1.5 bg-emerald-600 rounded-full animate-pulse" />
+          </span>
         )}
       </div>
     </div>
@@ -186,8 +192,8 @@ function ParticipantsSidebar({ participants, localParticipant, onAskToUnmute }: 
   onAskToUnmute?: (participant: Participant) => void;
 }) {
   return (
-    <div className="flex flex-col h-full bg-[#18181b] overflow-hidden">
-      <div className="flex-1 overflow-y-auto px-3 py-2 space-y-1">
+    <div className="flex flex-col h-full bg-white overflow-hidden">
+      <div className="flex-1 overflow-y-auto px-3 py-2.5 space-y-2">
         {participants.map((p, i) => {
           const isLocal = p.identity === localParticipant.identity;
           const camPub = p.getTrackPublication(Track.Source.Camera);
@@ -196,34 +202,34 @@ function ParticipantsSidebar({ participants, localParticipant, onAskToUnmute }: 
           const isMicOn = !!(micPub && !micPub.isMuted);
           const colour = AVATAR_COLOURS[i % AVATAR_COLOURS.length];
           return (
-            <div key={p.identity} className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-white/5 transition-colors">
+            <div key={p.identity} className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl border border-[#EFECE6] bg-[#FAF9F6]/50">
               <div className={cn(
-                "w-8 h-8 rounded-full bg-gradient-to-br flex items-center justify-center shrink-0 text-white text-xs font-bold shadow-sm",
+                "w-9 h-9 rounded-full flex items-center justify-center shrink-0 text-white text-xs font-bold shadow-xs",
                 colour,
               )}>
                 {getInitials(p.name)}
               </div>
               <div className="flex-1 min-w-0">
-                <p className="text-white/90 text-xs font-semibold truncate">
+                <p className="text-[#1E293B] text-xs font-bold truncate">
                   {p.name || "Unknown"}{isLocal ? " (You)" : ""}
                 </p>
-                <p className="text-white/40 text-[10px] capitalize">
-                  {p.identity === "doctor" ? "Doctor" : isLocal ? "Local Participant" : "Participant"}
+                <p className="text-[#64748B] text-[11px]">
+                  {isCamOn ? "Camera on" : "Camera off"}
                 </p>
               </div>
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-2 shrink-0">
                 {isMicOn
-                  ? <Mic size={13} className="text-white/50" />
-                  : <MicOff size={13} className="text-red-400" />}
+                  ? <Mic size={14} className="text-emerald-600" />
+                  : <MicOff size={14} className="text-red-500" />}
                 {isCamOn
-                  ? <Video size={13} className="text-white/50" />
-                  : <VideoOff size={13} className="text-red-400" />}
+                  ? <Video size={14} className="text-emerald-600" />
+                  : <VideoOff size={14} className="text-red-500" />}
               </div>
               {onAskToUnmute && !isLocal && !isMicOn && (
                 <button
                   onClick={() => onAskToUnmute(p)}
                   title={`Ask ${p.name || "patient"} to unmute`}
-                  className="text-[9px] font-bold text-amber-300 hover:text-white bg-amber-500/15 hover:bg-amber-500/30 border border-amber-400/20 rounded-md px-1.5 py-1 whitespace-nowrap transition-colors"
+                  className="text-[9px] font-bold text-[#D95B2F] hover:text-white bg-[#FDF2EE] hover:bg-[#D95B2F] border border-[#F5D0C3] rounded-md px-1.5 py-1 whitespace-nowrap transition-colors"
                 >
                   Ask unmute
                 </button>
@@ -236,10 +242,10 @@ function ParticipantsSidebar({ participants, localParticipant, onAskToUnmute }: 
   );
 }
 
-// ── Control Bar Button ─────────────────────────────────────────
-function CtrlBtn({ icon, label, active, danger, onClick, disabled, badge }: {
+// ── Control Bar Button (Compact Top-Bar Style) ─────────────────────────
+function CtrlBtn({ icon, label, active, danger, accent, onClick, disabled, badge }: {
   icon: React.ReactNode; label: string;
-  active?: boolean; danger?: boolean;
+  active?: boolean; danger?: boolean; accent?: boolean;
   onClick?: () => void; disabled?: boolean;
   badge?: number;
 }) {
@@ -249,23 +255,25 @@ function CtrlBtn({ icon, label, active, danger, onClick, disabled, badge }: {
       disabled={disabled}
       title={label}
       className={cn(
-        "relative flex flex-col items-center justify-center gap-1 px-2.5 sm:px-3.5 py-1 rounded-xl transition-all select-none disabled:opacity-40 shrink-0",
+        "relative inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl transition-all select-none disabled:opacity-40 shrink-0 cursor-pointer border text-xs font-semibold",
         danger
-          ? "bg-red-600/90 hover:bg-red-600 text-white shadow-sm"
-          : active
-            ? "bg-white/15 text-white hover:bg-white/20"
-            : "bg-white/5 text-white/50 hover:bg-white/10 hover:text-white/80",
+          ? "bg-red-600 hover:bg-red-700 text-white border-red-600 shadow-xs"
+          : accent
+            ? "bg-[#FDF2EE] border-[#F5D0C3] text-[#D95B2F] hover:bg-[#FAE4DC]"
+            : active
+              ? "bg-white border-[#E5E2DC] text-[#334155] hover:bg-[#FAF9F6] shadow-xs"
+              : "bg-white border-[#E5E2DC] text-[#334155] hover:bg-[#FAF9F6] shadow-xs",
       )}
     >
-      <span className="w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center relative">
+      <span className="flex items-center justify-center shrink-0">
         {icon}
-        {badge !== undefined && badge > 0 && (
-          <span className="absolute -top-1 -right-1 px-1.5 py-0.2 text-[9px] font-bold rounded-full bg-emerald-500 text-white shadow-sm">
-            {badge}
-          </span>
-        )}
       </span>
-      <span className="text-[9px] font-semibold tracking-wide uppercase truncate max-w-[65px]">{label}</span>
+      <span className="hidden sm:inline truncate max-w-[90px]">{label}</span>
+      {badge !== undefined && badge > 0 && (
+        <span className="ml-0.5 min-w-[18px] h-[18px] px-1 flex items-center justify-center text-[10px] font-bold rounded-full bg-emerald-600 text-white">
+          {badge}
+        </span>
+      )}
     </button>
   );
 }
@@ -308,6 +316,18 @@ function SusrutaVideoRoom({
   const hadDoctorJoinedRef = useRef(false);
   const isLeavingRef = useRef(false);
 
+  // Hide floating reCAPTCHA badge while full-screen video call is active
+  useEffect(() => {
+    if (isMinimized) {
+      document.documentElement.removeAttribute("data-video-call-active");
+      return;
+    }
+    document.documentElement.setAttribute("data-video-call-active", "true");
+    return () => {
+      document.documentElement.removeAttribute("data-video-call-active");
+    };
+  }, [isMinimized]);
+
   // Timer
   useEffect(() => {
     const t = setInterval(() => setElapsed(Math.floor((Date.now() - startRef.current) / 1000)), 1000);
@@ -315,7 +335,7 @@ function SusrutaVideoRoom({
   }, []);
 
   const canUseMicrophone = true;
-  const canUseCamera = role !== "admin";
+  const canUseCamera = true;
   const allParticipants = participants;
 
   // Remote participants
@@ -542,61 +562,73 @@ function SusrutaVideoRoom({
   }
 
   return (
-    <div className="relative flex flex-col w-full h-full bg-[#0a0a0c] text-white select-none overflow-hidden" style={{ minHeight: "100%" }}>
+    <div className="relative flex flex-col w-full h-full bg-[#FAF9F6] text-[#1E293B] select-none overflow-hidden" style={{ minHeight: "100%" }}>
       {/* ── Audio renderer (invisible) */}
       <RoomAudioRenderer />
 
-      {/* ── Top Zoom-Style Header ─────────────────────────────────────────── */}
-      <div className="shrink-0 flex items-center justify-between px-3 sm:px-6 h-12 sm:h-14 bg-[#141416]/95 backdrop-blur-md border-b border-white/10 z-30">
-        {/* Left: Branding + Title + Status */}
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-          <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-emerald-600 flex items-center justify-center shrink-0 shadow-md">
-            <Video size={14} className="text-white" />
+      {/* ── Top Header (Title Left · Controls Center · Minimize/Leave Right) ── */}
+      <div className="shrink-0 flex items-center justify-between gap-2 px-3 sm:px-5 h-14 bg-white border-b border-[#EFECE6] z-30">
+        {/* Left: Branding + Title + Timer */}
+        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-xl bg-[#D95B2F] flex items-center justify-center shrink-0 shadow-sm">
+            <Video size={15} className="text-white" />
           </div>
           <div className="flex items-center gap-2 min-w-0">
-            <span className="text-white font-bold text-xs sm:text-sm truncate">
+            <span className="text-[#1E293B] font-bold text-xs sm:text-sm truncate">
               {title || (role === "doctor" ? "Online Consultation Session" : "Consultation with Dr. P. Murali Krishna")}
             </span>
-            <span className="hidden sm:inline-block text-white/20">·</span>
-            <div className="hidden sm:flex items-center gap-1.5 text-white/50 text-xs">
-              <Clock size={11} className="text-emerald-400" />
-              <span className="font-mono text-emerald-400">{fmtElapsed(elapsed)}</span>
+            <div className="hidden md:flex items-center gap-1 text-emerald-600 text-xs font-mono font-semibold shrink-0">
+              <Clock size={12} />
+              <span>{fmtElapsed(elapsed)}</span>
             </div>
           </div>
         </div>
 
-        {/* Right: Presence + Leave Button */}
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          <div className="flex sm:hidden items-center gap-1 text-white/50 text-[11px] font-mono mr-1">
-            <Clock size={10} className="text-emerald-400" />
-            <span className="text-emerald-400">{fmtElapsed(elapsed)}</span>
-          </div>
+        {/* Center: Mute, Start/Stop Video, People */}
+        <div className="flex items-center justify-center gap-1.5 sm:gap-2 shrink-0">
+          {canUseMicrophone && (
+            <CtrlBtn
+              icon={micOn ? <Mic size={15} /> : <MicOff size={15} />}
+              label={micOn ? "Mute" : "Unmute"}
+              active={micOn}
+              danger={!micOn}
+              onClick={() => toggleMic()}
+            />
+          )}
 
+          {canUseCamera && (
+            <CtrlBtn
+              icon={camOn ? <Video size={15} /> : <VideoOff size={15} />}
+              label={camOn ? "Stop Video" : "Start Video"}
+              active={camOn}
+              danger={!camOn}
+              onClick={() => toggleCam()}
+            />
+          )}
+
+          <CtrlBtn
+            icon={<Users size={15} />}
+            label="People"
+            accent={true}
+            active={showPeople}
+            badge={allParticipants.length}
+            onClick={() => setShowPeople(v => !v)}
+          />
+        </div>
+
+        {/* Right: Minimize + Leave Call */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {role === "admin" && (
-            <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
+            <span className="hidden lg:inline-block text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
               Monitoring
             </span>
           )}
 
-          <button
-            onClick={() => setShowPeople(v => !v)}
-            title="Participants"
-            className={cn(
-              "hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors border",
-              showPeople
-                ? "bg-white/15 text-white border-white/20"
-                : "bg-white/5 text-white/60 hover:text-white border-white/10 hover:bg-white/10"
-            )}
-          >
-            <Users size={13} />
-            <span>{allParticipants.length}</span>
-          </button>
-
           {onMinimize && (
             <button
               onClick={onMinimize}
-              className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white/90 hover:text-white border border-white/15 transition-all text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-sm"
-              title="Minimize to floating window (Zoom style)"
+              className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-white hover:bg-[#FAF9F6] text-[#334155] border border-[#E5E2DC] transition-all text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs"
+              title="Minimize to floating window"
             >
               <Minimize2 size={13} />
               <span className="hidden sm:inline">Minimize</span>
@@ -605,42 +637,42 @@ function SusrutaVideoRoom({
 
           <button
             onClick={handleLeave}
-            className="px-3.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold text-xs flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer"
+            className="px-3 sm:px-3.5 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer"
             title="Leave consultation"
           >
             <PhoneOff size={13} />
-            <span>Leave Call</span>
+            <span className="hidden sm:inline">Leave Call</span>
           </button>
         </div>
       </div>
 
-      {/* ── Main Stage (Zoom Grid Style — No Floating Overlays) ─────────── */}
-      <div className="flex-1 min-h-0 relative flex items-center justify-center bg-black overflow-hidden w-full h-full p-2 sm:p-3">
+      {/* ── Main Stage (Full-Height Rectangular Screens) ─────────────────── */}
+      <div className="flex-1 min-h-0 relative flex items-center justify-center bg-[#FAF9F6] overflow-hidden w-full h-full p-1 sm:p-1.5">
         {allParticipants.length === 0 ? (
           <div className="h-full flex items-center justify-center">
             <div className="text-center">
-              <Loader2 size={28} className="text-white/20 animate-spin mx-auto mb-3" />
-              <p className="text-white/30 text-sm">Waiting for others to join…</p>
+              <Loader2 size={28} className="text-[#D95B2F] animate-spin mx-auto mb-3" />
+              <p className="text-[#64748B] text-sm font-medium">Waiting for others to join…</p>
             </div>
           </div>
         ) : allParticipants.length === 1 ? (
           /* Solo / Waiting for other participant */
-          <div className="w-full h-full relative flex items-center justify-center overflow-hidden rounded-xl sm:rounded-2xl border border-white/10 bg-[#141416]">
+          <div className="w-full h-full relative flex items-center justify-center overflow-hidden rounded-none border border-[#E5E2DC] bg-white shadow-sm">
             <ParticipantTile
               participant={allParticipants[0]}
               colourIdx={0}
               isLocal={allParticipants[0].identity === localParticipant.identity}
-              fit="contain"
+              fit="cover"
             />
             {allParticipants[0].identity === localParticipant.identity && (
-              <div className="absolute top-6 inset-x-4 mx-auto max-w-md bg-black/80 backdrop-blur-md border border-white/15 rounded-2xl p-4 text-center shadow-2xl z-20">
+              <div className="absolute top-6 inset-x-4 mx-auto max-w-md bg-white/95 backdrop-blur-md border border-[#E5E2DC] rounded-2xl p-4 text-center shadow-lg z-20">
                 <div className="flex items-center justify-center gap-2 mb-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping" />
-                  <p className="text-white font-bold text-sm">
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
+                  <p className="text-[#1E293B] font-bold text-sm">
                     {role === "patient" ? "Waiting for Dr. P. Murali Krishna to join..." : "Waiting for patient to join..."}
                   </p>
                 </div>
-                <p className="text-white/60 text-xs">
+                <p className="text-[#64748B] text-xs">
                   {role === "patient"
                     ? "Your camera and microphone are ready. The doctor will connect shortly."
                     : "Your camera and microphone are active. You will be connected as soon as the patient arrives."}
@@ -649,94 +681,89 @@ function SusrutaVideoRoom({
             )}
           </div>
         ) : allParticipants.length === 2 ? (
-          /* 2 participants: Non-overlapping Large Main (75–80%) & Small Secondary (20–25% at bottom-right) */
+          /* 2 participants: Full-height Rectangular Main Video + Floating Bottom-Right PiP */
           (() => {
             const remoteOne = remoteParticipants[0] || localParticipant;
             const mainP = isSwapped ? localParticipant : remoteOne;
             const secP = isSwapped ? remoteOne : localParticipant;
 
             return (
-              <div className="w-full h-full flex flex-col sm:flex-row gap-2.5 sm:gap-3.5 overflow-hidden">
-                {/* Main Video Area (~75–80% of available space) */}
-                <div className="flex-1 min-w-0 min-h-0 h-full rounded-xl sm:rounded-2xl overflow-hidden border border-white/10 bg-[#141416] flex items-center justify-center relative shadow-xl">
+              <div className="relative w-full h-full rounded-none overflow-hidden border border-[#E5E2DC] bg-white shadow-sm">
+                <ParticipantTile
+                  participant={mainP}
+                  colourIdx={isSwapped ? 1 : 0}
+                  isLocal={mainP.identity === localParticipant.identity}
+                  fit="cover"
+                />
+
+                {/* Floating Bottom-Right Rectangular PiP */}
+                <div
+                  onClick={() => setIsSwapped(v => !v)}
+                  className="absolute bottom-3 right-3 sm:bottom-4 sm:right-4 w-36 sm:w-56 md:w-64 aspect-video rounded-none overflow-hidden border-2 border-white/90 hover:border-emerald-500 bg-white shadow-2xl cursor-pointer group z-20 transition-all duration-200 hover:scale-[1.02]"
+                  title="Click to swap main and secondary video"
+                >
                   <ParticipantTile
-                    participant={mainP}
-                    colourIdx={isSwapped ? 1 : 0}
-                    isLocal={mainP.identity === localParticipant.identity}
+                    participant={secP}
+                    colourIdx={isSwapped ? 0 : 1}
+                    isLocal={secP.identity === localParticipant.identity}
+                    isPip={true}
                     fit="cover"
                   />
-                </div>
 
-                {/* Secondary Video Area Column (~20–25% of space, in its own allocated layout space at bottom-right) */}
-                <div className="w-full sm:w-[24%] sm:min-w-[220px] sm:max-w-[340px] flex flex-row sm:flex-col justify-end items-end sm:items-stretch shrink-0">
-                  <div
-                    onClick={() => setIsSwapped(v => !v)}
-                    className="w-full aspect-[4/3] sm:aspect-video rounded-xl sm:rounded-2xl overflow-hidden border-2 border-white/20 hover:border-emerald-400 bg-[#141416] shadow-2xl cursor-pointer group relative transition-all duration-200 hover:scale-[1.02]"
-                    title="Click to swap main and secondary video"
-                  >
-                    <ParticipantTile
-                      participant={secP}
-                      colourIdx={isSwapped ? 0 : 1}
-                      isLocal={secP.identity === localParticipant.identity}
-                      isPip={true}
-                      fit="cover"
-                    />
+                  <div className="absolute inset-0 bg-black/25 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center pointer-events-none">
+                    <span className="text-[11px] font-bold text-[#1E293B] bg-white/95 px-2.5 py-1 rounded-lg border border-[#E5E2DC] shadow-md flex items-center gap-1.5">
+                      <ArrowLeftRight size={12} className="text-emerald-600" /> Click to Swap
+                    </span>
+                  </div>
 
-                    {/* Hover Feedback Overlay */}
-                    <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center pointer-events-none">
-                      <span className="text-[11px] font-bold text-white bg-black/85 px-2.5 py-1 rounded-lg border border-white/25 shadow-xl flex items-center gap-1.5">
-                        <ArrowLeftRight size={12} className="text-emerald-400" /> Click to Swap
-                      </span>
-                    </div>
-
-                    {/* Swap indicator badge in top-right */}
-                    <div className="absolute top-2 right-2 p-1.5 rounded-lg bg-black/70 text-white/80 group-hover:text-white group-hover:bg-black/90 border border-white/15 transition-colors pointer-events-none shadow-md">
-                      <ArrowLeftRight size={12} />
-                    </div>
+                  <div className="absolute top-2 right-2 p-1 rounded-lg bg-white/90 text-[#334155] border border-[#E5E2DC] transition-colors pointer-events-none shadow-xs">
+                    <ArrowLeftRight size={11} />
                   </div>
                 </div>
               </div>
             );
           })()
         ) : (
-          /* 3 or more participants: Multi-Party Grid */
-          <div
-            className="w-full h-full gap-2 overflow-hidden"
-            style={{
-              display: "grid",
-              gridTemplateColumns: allParticipants.length <= 4 ? "repeat(2, 1fr)" : "repeat(3, 1fr)",
-              gridAutoRows: allParticipants.length > 2 ? "1fr" : "1fr",
-            }}
-          >
+          /* 3 or more participants: Full-height Rectangular Grid */
+          <div className="w-full h-full flex flex-wrap items-stretch justify-center gap-1.5 overflow-hidden">
             {allParticipants.map((p, i) => (
-              <div key={p.identity} className="relative w-full h-full rounded-xl sm:rounded-2xl overflow-hidden border border-white/10 bg-[#141416]">
+              <div
+                key={p.identity}
+                className={cn(
+                  "relative rounded-none overflow-hidden border border-[#E5E2DC] bg-white shadow-sm",
+                  allParticipants.length <= 4
+                    ? "w-full sm:w-[calc(50%-0.25rem)] h-[calc(50%-0.25rem)]"
+                    : "w-full sm:w-[calc(33.333%-0.35rem)] h-[calc(50%-0.25rem)]"
+                )}
+              >
                 <ParticipantTile
                   participant={p}
                   colourIdx={i}
                   isLocal={p.identity === localParticipant.identity}
-                  fit="contain"
+                  fit="cover"
                 />
               </div>
             ))}
           </div>
         )}
 
-        {/* ── Slide-over Drawers (Overlay, does not shrink main video) ── */}
-        {/* Participants Drawer */}
+        {/* ── Floating People Drawer ── */}
         {showPeople && (
-          <div className="absolute top-0 bottom-0 right-0 w-72 sm:w-80 bg-[#18181b]/95 backdrop-blur-xl border-l border-white/10 z-40 shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-right duration-200">
-            <div className="flex items-center justify-between px-4 py-3.5 border-b border-white/10">
-              <div className="flex items-center gap-2 text-white font-bold text-sm">
-                <Users size={15} className="text-emerald-400" />
-                <span>People ({allParticipants.length})</span>
+          <div className="absolute top-3 bottom-3 right-3 w-72 sm:w-80 bg-white rounded-2xl border border-[#E5E2DC] z-40 shadow-xl flex flex-col overflow-hidden animate-in slide-in-from-right duration-200">
+            <div className="flex items-center justify-between px-4 py-3.5 border-b border-[#EFECE6]">
+              <span className="text-[#1E293B] font-bold text-sm">People</span>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-[#64748B] font-medium">
+                  {allParticipants.length} in call
+                </span>
+                <button
+                  onClick={() => setShowPeople(false)}
+                  className="text-[#64748B] hover:text-[#1E293B] p-1 rounded-lg hover:bg-[#FAF9F6] transition-colors cursor-pointer"
+                  aria-label="Close participants"
+                >
+                  <X size={15} />
+                </button>
               </div>
-              <button
-                onClick={() => setShowPeople(false)}
-                className="text-white/40 hover:text-white p-1 rounded-lg hover:bg-white/10 transition-colors"
-                aria-label="Close participants"
-              >
-                <X size={16} />
-              </button>
             </div>
             <div className="flex-1 overflow-y-auto">
               <ParticipantsSidebar
@@ -750,16 +777,16 @@ function SusrutaVideoRoom({
 
         {/* ── Call Ended by Doctor Notice Overlay ─────────────────────── */}
         {doctorHasLeft && (
-          <div className="absolute inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200">
-            <div className="bg-[#1c1c1e] border border-white/15 rounded-3xl p-6 sm:p-8 max-w-sm w-full text-center shadow-2xl">
-              <div className="w-14 h-14 rounded-full bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center mx-auto mb-4 text-emerald-400 shadow-inner">
+          <div className="absolute inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-200">
+            <div className="bg-white border border-[#E5E2DC] rounded-3xl p-6 sm:p-8 max-w-sm w-full text-center shadow-2xl">
+              <div className="w-14 h-14 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center mx-auto mb-4 text-emerald-600">
                 <CheckCircle2 size={28} />
               </div>
-              <h3 className="text-white font-bold text-lg mb-1">Consultation Ended</h3>
-              <p className="text-white/60 text-xs sm:text-sm mb-5">
+              <h3 className="text-[#1E293B] font-bold text-lg mb-1">Consultation Ended</h3>
+              <p className="text-[#64748B] text-xs sm:text-sm mb-5">
                 {doctorLeftNotice || "Dr. P. Murali Krishna has left the consultation. Transitioning..."}
               </p>
-              <div className="flex items-center justify-center gap-2 text-emerald-400 text-xs font-semibold">
+              <div className="flex items-center justify-center gap-2 text-emerald-600 text-xs font-semibold">
                 <Loader2 size={14} className="animate-spin" />
                 <span>Closing call...</span>
               </div>
@@ -799,60 +826,12 @@ function SusrutaVideoRoom({
         )}
       </div>
 
-      {/* ── Bottom Control Bar (Zoom style) ──────────────────────────────── */}
-      <div className="shrink-0 h-16 sm:h-[72px] bg-[#141416]/95 backdrop-blur-md border-t border-white/10 flex items-center justify-between px-3 sm:px-6 z-30">
-        {/* Left: Local Clock */}
-        <div className="hidden md:flex items-center gap-2 text-white/40 text-xs font-mono w-28">
-          <Clock size={12} />
-          <span>{new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}</span>
+      {/* ── Compact Legal Footer (gives maximum height to video screens) ── */}
+      {typeof window !== "undefined" && window.grecaptcha && (
+        <div className="shrink-0 bg-white border-t border-[#EFECE6] py-1 px-3 z-30">
+          <RecaptchaLegalNotice className="text-center text-[10px] text-[#64748B] [&_a]:text-[#475569] [&_a:hover]:text-[#1E293B]" />
         </div>
-
-        {/* Center: Main Media Controls */}
-        <div className="flex items-center justify-center gap-1.5 sm:gap-3 flex-1 md:flex-initial">
-          {canUseMicrophone && (
-            <CtrlBtn
-              icon={micOn ? <Mic size={18} /> : <MicOff size={18} />}
-              label={micOn ? "Mute" : "Unmute"}
-              active={micOn}
-              danger={!micOn}
-              onClick={() => toggleMic()}
-            />
-          )}
-
-          {canUseCamera && (
-            <CtrlBtn
-              icon={camOn ? <Video size={18} /> : <VideoOff size={18} />}
-              label={camOn ? "Stop Video" : "Start Video"}
-              active={camOn}
-              danger={!camOn}
-              onClick={() => toggleCam()}
-            />
-          )}
-
-          <CtrlBtn
-            icon={<Users size={18} />}
-            label="People"
-            active={showPeople}
-            badge={allParticipants.length}
-            onClick={() => setShowPeople(v => !v)}
-          />
-
-          {/* On mobile: compact Leave button in control bar */}
-          <button
-            onClick={handleLeave}
-            className="sm:hidden flex flex-col items-center gap-1 px-3 py-1 rounded-xl bg-red-600 hover:bg-red-500 text-white transition-all ml-1 shadow-sm"
-            title="Leave call"
-          >
-            <span className="w-8 h-8 flex items-center justify-center">
-              <PhoneOff size={17} />
-            </span>
-            <span className="text-[8px] font-bold tracking-wide uppercase">Leave</span>
-          </button>
-        </div>
-
-        {/* Right spacing on Desktop */}
-        <div className="hidden md:flex items-center justify-end gap-2 w-28" />
-      </div>
+      )}
     </div>
   );
 }

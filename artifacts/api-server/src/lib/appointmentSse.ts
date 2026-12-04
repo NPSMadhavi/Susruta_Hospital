@@ -1,6 +1,33 @@
 import type { Response } from "express";
 
 const doctorClients = new Set<Response>();
+const inhouseAdminClients = new Set<Response>();
+
+export function addInhouseAdminSseClient(res: Response) {
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
+  res.flushHeaders();
+
+  const keepAlive = setInterval(() => {
+    res.write(": keep-alive\n\n");
+  }, 25_000);
+
+  inhouseAdminClients.add(res);
+
+  res.on("close", () => {
+    clearInterval(keepAlive);
+    inhouseAdminClients.delete(res);
+  });
+}
+
+export function broadcastInHouseQueueUpdated(payload: { id: number; status?: string; paymentStatus?: string }) {
+  const msg = `event: queue_updated\ndata: ${JSON.stringify(payload)}\n\n`;
+  for (const client of inhouseAdminClients) {
+    try { client.write(msg); } catch { inhouseAdminClients.delete(client); }
+  }
+}
 
 export function addAppointmentSseClient(res: Response) {
   res.setHeader("Content-Type", "text/event-stream");
