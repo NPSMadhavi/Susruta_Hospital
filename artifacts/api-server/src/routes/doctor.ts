@@ -18,7 +18,7 @@ import { requireDoctor, verifyDoctorSession } from "../lib/doctor-auth";
 import { notifyPatientSessionEnded } from "./patient";
 import { roomService, makeRoomName } from "./livekit";
 import { notifyGuestsSessionEnded } from "../lib/guestSse";
-import { notifyAdminCallEnded, notifyAdminAppointmentUpdated, promoteNextInSessionQueue } from "./appointments";
+import { notifyAdminCallEnded, notifyAdminAppointmentUpdated, promoteNextInSessionQueue, allocateSessionToken } from "./appointments";
 import { notifyPatientAppointmentUpdated } from "./patient";
 import { broadcastAppointmentUpdated, broadcastInHouseQueueUpdated, addAppointmentSseClient } from "../lib/appointmentSse";
 import { formatToken } from "../lib/token-utils";
@@ -26,6 +26,9 @@ import { addDonationSseClient, broadcastDonationUpdate } from "../lib/donationSs
 import { streamPrescriptionDownload } from "../lib/prescription-service";
 import { verifyRecaptcha } from "../lib/recaptcha";
 import { resolvePrescriptionMedicines } from "../lib/prescription-medicine-resolver";
+import { registerNewPatientWithNextId } from "../lib/patient-id";
+import { logAuditEvent } from "../lib/audit-logger";
+import { parsePhoneNumberWithError } from "libphonenumber-js";
 
 const router = Router();
 const COOKIE = "doctor_session";
@@ -103,40 +106,59 @@ router.get("/me", async (req, res) => {
 
 // ── GET /api/doctor/appointments ─────────────────────────────
 router.get("/appointments", requireDoctor, async (_req, res) => {
-  const [rows, allPatientDocs] = await Promise.all([
-    db
+  const rows = await db
+    .select({
+      appt: onlineAppointmentsTable,
+      slot: onlineSlotsTable,
+      patient: patientsTable,
+      prescription: prescriptionsTable,
+    })
+    .from(onlineAppointmentsTable)
+    .innerJoin(onlineSlotsTable, and(
+      eq(onlineAppointmentsTable.slotId, onlineSlotsTable.id),
+      eq(onlineSlotsTable.deleteColumn, 0)
+    ))
+    .innerJoin(patientsTable, and(
+      eq(onlineAppointmentsTable.patientId, patientsTable.id),
+      eq(patientsTable.deleteColumn, 0)
+    ))
+    .leftJoin(prescriptionsTable, and(
+      eq(prescriptionsTable.onlineAppointmentId, onlineAppointmentsTable.id),
+      eq(prescriptionsTable.deleteColumn, 0)
+    ))
+    .where(eq(onlineAppointmentsTable.deleteColumn, 0))
+    .orderBy(desc(onlineSlotsTable.date), onlineSlotsTable.startTime);
+
+  const patientIds = Array.from(new Set(rows.map((r) => r.patient.id)));
+  const docsByPatient = new Map<number, Array<{ id: number; name: string; objectPath: string; contentType: string; size: number }>>();
+  if (patientIds.length > 0) {
+    const docs = await db
       .select({
-        appt: onlineAppointmentsTable,
-        slot: onlineSlotsTable,
-        patient: patientsTable,
-        prescription: prescriptionsTable,
+        id: patientDocumentsTable.id,
+        patientId: patientDocumentsTable.patientId,
+        name: patientDocumentsTable.name,
+        objectPath: patientDocumentsTable.objectPath,
+        contentType: patientDocumentsTable.contentType,
+        size: patientDocumentsTable.size,
       })
-      .from(onlineAppointmentsTable)
-      .innerJoin(onlineSlotsTable, and(
-        eq(onlineAppointmentsTable.slotId, onlineSlotsTable.id),
-        eq(onlineSlotsTable.deleteColumn, 0)
-      ))
-      .innerJoin(patientsTable, and(
-        eq(onlineAppointmentsTable.patientId, patientsTable.id),
-        eq(patientsTable.deleteColumn, 0)
-      ))
-      .leftJoin(prescriptionsTable, and(
-        eq(prescriptionsTable.onlineAppointmentId, onlineAppointmentsTable.id),
-        eq(prescriptionsTable.deleteColumn, 0)
-      ))
-      .where(eq(onlineAppointmentsTable.deleteColumn, 0))
-      .orderBy(desc(onlineSlotsTable.date), onlineSlotsTable.startTime),
-    db.select().from(patientDocumentsTable).where(eq(patientDocumentsTable.deleteColumn, 0)),
-  ]);
+      .from(patientDocumentsTable)
+      .where(and(eq(patientDocumentsTable.deleteColumn, 0), inArray(patientDocumentsTable.patientId, patientIds)));
+    for (const d of docs) {
+      let list = docsByPatient.get(d.patientId);
+      if (!list) {
+        list = [];
+        docsByPatient.set(d.patientId, list);
+      }
+      list.push({ id: d.id, name: d.name, objectPath: d.objectPath, contentType: d.contentType, size: d.size });
+    }
+  }
 
   res.json(rows.map((r) => ({
     id: r.appt.id,
     status: r.appt.status,
     reason: r.appt.reason,
     documents: r.appt.documents,
-    patientDocs: allPatientDocs
-      .filter(d => d.patientId === r.patient.id)
-      .map(d => ({ id: d.id, name: d.name, objectPath: d.objectPath, contentType: d.contentType, size: d.size })),
+    patientDocs: docsByPatient.get(r.patient.id) ?? [],
     joinEnabled: r.appt.joinEnabled,
     createdAt: r.appt.createdAt.toISOString(),
     slot: {
@@ -171,6 +193,9 @@ async function ensureOfflinePrescriptionSchema() {
     await db.execute(sql`
       ALTER TABLE public.prescriptions ADD COLUMN IF NOT EXISTS appointment_id INTEGER UNIQUE REFERENCES public.appointments(id) ON DELETE CASCADE;
       ALTER TABLE public.prescriptions ALTER COLUMN online_appointment_id DROP NOT NULL;
+      ALTER TABLE public.appointments ADD COLUMN IF NOT EXISTS is_companion BOOLEAN NOT NULL DEFAULT false;
+      ALTER TABLE public.appointments ADD COLUMN IF NOT EXISTS parent_appointment_id INTEGER;
+      ALTER TABLE public.appointments ADD COLUMN IF NOT EXISTS parent_online_appointment_id INTEGER;
     `);
   } catch (err: any) {
     console.error("⚠️ Failed to ensure offline prescription schema:", err.message);
@@ -262,7 +287,7 @@ export function isPrescriptionComplete(
 
 // ── GET /api/doctor/all-appointments — Both types ────────────
 router.get("/all-appointments", requireDoctor, async (_req, res) => {
-  const [onlineRows, offlineRows, allPatientDocs] = await Promise.all([
+  const [onlineRows, offlineRows] = await Promise.all([
     db
       .select({
         appt: onlineAppointmentsTable,
@@ -308,8 +333,36 @@ router.get("/all-appointments", requireDoctor, async (_req, res) => {
         inArray(appointmentsTable.status, ["in_progress", "completed"])
       ))
       .orderBy(desc(appointmentsTable.date), desc(appointmentsTable.createdAt)),
-    db.select().from(patientDocumentsTable).where(eq(patientDocumentsTable.deleteColumn, 0)),
   ]);
+
+  const patientIdSet = new Set<number>();
+  for (const r of onlineRows) patientIdSet.add(r.patient.id);
+  for (const r of offlineRows) {
+    if (r.patient?.id) patientIdSet.add(r.patient.id);
+  }
+  const patientIds = Array.from(patientIdSet);
+  const docsByPatient = new Map<number, Array<{ id: number; name: string; objectPath: string; contentType: string; size: number }>>();
+  if (patientIds.length > 0) {
+    const docs = await db
+      .select({
+        id: patientDocumentsTable.id,
+        patientId: patientDocumentsTable.patientId,
+        name: patientDocumentsTable.name,
+        objectPath: patientDocumentsTable.objectPath,
+        contentType: patientDocumentsTable.contentType,
+        size: patientDocumentsTable.size,
+      })
+      .from(patientDocumentsTable)
+      .where(and(eq(patientDocumentsTable.deleteColumn, 0), inArray(patientDocumentsTable.patientId, patientIds)));
+    for (const d of docs) {
+      let list = docsByPatient.get(d.patientId);
+      if (!list) {
+        list = [];
+        docsByPatient.set(d.patientId, list);
+      }
+      list.push({ id: d.id, name: d.name, objectPath: d.objectPath, contentType: d.contentType, size: d.size });
+    }
+  }
 
   const online = onlineRows.map((r) => {
     const photoPath = r.prescription?.photoObjectPath ?? null;
@@ -323,9 +376,7 @@ router.get("/all-appointments", requireDoctor, async (_req, res) => {
       status: r.appt.status,
       reason: r.appt.reason ?? null,
       documents: r.appt.documents,
-      patientDocs: allPatientDocs
-        .filter(d => d.patientId === r.patient.id)
-        .map(d => ({ id: d.id, name: d.name, objectPath: d.objectPath, contentType: d.contentType, size: d.size })),
+      patientDocs: docsByPatient.get(r.patient.id) ?? [],
       joinEnabled: r.appt.joinEnabled,
       createdAt: r.appt.createdAt.toISOString(),
       date: r.slot.date,
@@ -386,7 +437,7 @@ router.get("/all-appointments", requireDoctor, async (_req, res) => {
       completedAt: r.appt.completedAt?.toISOString() ?? null,
       reason: r.appt.reason ?? null,
       documents: [] as any[],
-      patientDocs: patId ? allPatientDocs.filter(d => d.patientId === patId).map(d => ({ id: d.id, name: d.name, objectPath: d.objectPath, contentType: d.contentType, size: d.size })) : [],
+      patientDocs: patId ? (docsByPatient.get(patId) ?? []) : [],
       joinEnabled: false,
       createdAt: r.appt.createdAt?.toISOString() ?? "",
       date: r.appt.date,
@@ -409,6 +460,9 @@ router.get("/all-appointments", requireDoctor, async (_req, res) => {
       notes: r.prescription?.notes ?? clinicalNotes ?? null,
       hasPrescription: rxComplete,
       prescriptionType: rxType,
+      isCompanion: Boolean(r.appt.isCompanion),
+      parentAppointmentId: r.appt.parentAppointmentId ?? null,
+      parentOnlineAppointmentId: r.appt.parentOnlineAppointmentId ?? null,
     };
   });
 
@@ -534,6 +588,260 @@ router.delete("/online-appointments/:id/prescription", requireDoctor, async (req
     .where(and(eq(prescriptionsTable.onlineAppointmentId, id), eq(prescriptionsTable.deleteColumn, 0)));
 
   res.json({ ok: true });
+});
+
+// ── POST /api/doctor/companion-consultation ──────────────────
+router.post("/companion-consultation", requireDoctor, async (req, res) => {
+  const { primaryType, primaryAppointmentId, name, phone, age, gender, symptoms } = req.body || {};
+  const apptIdNum = Number(primaryAppointmentId);
+  if (!["online", "offline"].includes(primaryType) || !Number.isInteger(apptIdNum) || apptIdNum <= 0) {
+    res.status(400).json({ error: "invalid_primary", message: "Valid primary consultation reference is required." });
+    return;
+  }
+  const cleanName = typeof name === "string" ? name.trim() : "";
+  if (cleanName.length < 2) {
+    res.status(400).json({ error: "invalid_name", message: "Patient name must be at least 2 characters." });
+    return;
+  }
+  // Accept E.164 international format (sent from frontend) or fall back to 10-digit India normalization
+  const rawPhone = typeof phone === "string" ? phone.trim() : "";
+  const allDigits = rawPhone.replace(/\D/g, "");
+  let normalizedPhone: string;
+  if (rawPhone.startsWith("+") && allDigits.length >= 7 && allDigits.length <= 15) {
+    // Already a valid international number sent from the frontend
+    normalizedPhone = `+${allDigits}`;
+  } else if (allDigits.length === 10) {
+    // Fallback: treat bare 10-digit number as India
+    normalizedPhone = `+91${allDigits}`;
+  } else {
+    res.status(400).json({ error: "invalid_phone", message: "A valid international mobile number is required." });
+    return;
+  }
+  // Validate using libphonenumber-js — catches invalid prefixes (e.g. 0XXXXXXXXX for India),
+  // all-zero numbers, dummy numbers, and structurally invalid numbers for every country.
+  try {
+    const parsed = parsePhoneNumberWithError(normalizedPhone);
+    if (!parsed.isPossible() || !parsed.isValid()) {
+      res.status(400).json({ error: "invalid_phone", message: "Invalid mobile number. Please enter a valid number for the selected country." });
+      return;
+    }
+  } catch {
+    res.status(400).json({ error: "invalid_phone", message: "Invalid mobile number. Please enter a valid number for the selected country." });
+    return;
+  }
+  // India-specific mobile range: TRAI allocates 6–9 as mobile prefixes.
+  // libphonenumber-js marks 1–5 prefix numbers as valid (they are valid landlines),
+  // so we apply this additional guard here for Indian numbers only.
+  if (normalizedPhone.startsWith("+91")) {
+    const nationalDigits = allDigits.slice(2); // remove "91"
+    if (!/^[6-9]/.test(nationalDigits)) {
+      res.status(400).json({ error: "invalid_phone", message: "Indian mobile numbers must start with 6, 7, 8 or 9." });
+      return;
+    }
+  }
+  // Derive the last-10 digits for duplicate-check queries (keeps backward compat with existing DB data)
+  const phoneDigits = allDigits.slice(-10);
+  const parsedAge = age !== undefined && age !== null && String(age).trim() !== "" ? Number(age) : null;
+  if (parsedAge !== null && (!Number.isInteger(parsedAge) || parsedAge <= 0 || parsedAge > 150)) {
+    res.status(400).json({ error: "invalid_age", message: "Age must be a whole number between 1 and 150." });
+    return;
+  }
+  const cleanGender = typeof gender === "string" && gender.trim() ? gender.trim() : null;
+  if (!cleanGender) {
+    res.status(400).json({ error: "invalid_gender", message: "Gender is required." });
+    return;
+  }
+  const cleanSymptoms = typeof symptoms === "string" && symptoms.trim() ? symptoms.trim() : null;
+
+  try {
+    const result = await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`companion_reg_${primaryType}_${apptIdNum}`}))`);
+
+      let primaryDate = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+      let sessionName: "morning" | "evening" = "morning";
+      let timeSlot = "10:00 AM – 01:30 PM";
+
+      if (primaryType === "offline") {
+        const [primary] = await tx
+          .select()
+          .from(appointmentsTable)
+          .where(and(eq(appointmentsTable.id, apptIdNum), eq(appointmentsTable.deleteColumn, 0)));
+        if (!primary || primary.status === "cancelled") {
+          return { errorStatus: 404 as const, error: "not_found", message: "Primary offline consultation not found." };
+        }
+        primaryDate = primary.date || primaryDate;
+        const tsLower = (primary.timeSlot || "").toLowerCase();
+        sessionName = primary.sessionName === "evening" || tsLower.includes("6 pm") || tsLower.includes("evening") ? "evening" : "morning";
+        timeSlot = primary.timeSlot || (sessionName === "evening" ? "06:00 PM – 10:00 PM" : "10:00 AM – 01:30 PM");
+      } else {
+        const [primaryOnline] = await tx
+          .select({ appt: onlineAppointmentsTable, slot: onlineSlotsTable })
+          .from(onlineAppointmentsTable)
+          .innerJoin(onlineSlotsTable, eq(onlineAppointmentsTable.slotId, onlineSlotsTable.id))
+          .where(and(eq(onlineAppointmentsTable.id, apptIdNum), eq(onlineAppointmentsTable.deleteColumn, 0)));
+        if (!primaryOnline || primaryOnline.appt.status === "cancelled") {
+          return { errorStatus: 404 as const, error: "not_found", message: "Primary online consultation not found." };
+        }
+        primaryDate = primaryOnline.slot.date || primaryDate;
+        const hour = parseInt((primaryOnline.slot.startTime || "10:00").split(":")[0], 10);
+        sessionName = hour >= 16 ? "evening" : "morning";
+        timeSlot = sessionName === "evening" ? "06:00 PM – 10:00 PM" : "10:00 AM – 01:30 PM";
+      }
+
+      // Prevent duplicate companion registration for the same primary appointment + person
+      const existingCompanions = await tx
+        .select()
+        .from(appointmentsTable)
+        .where(
+          and(
+            eq(appointmentsTable.deleteColumn, 0),
+            eq(appointmentsTable.isCompanion, true),
+            primaryType === "offline"
+              ? eq(appointmentsTable.parentAppointmentId, apptIdNum)
+              : eq(appointmentsTable.parentOnlineAppointmentId, apptIdNum)
+          )
+        );
+      const duplicate = existingCompanions.find(
+        (c) =>
+          c.status !== "cancelled" &&
+          c.patientName.trim().toLowerCase() === cleanName.toLowerCase() &&
+          c.patientPhone.replace(/\D/g, "").slice(-10) === phoneDigits
+      );
+      if (duplicate) {
+        return {
+          errorStatus: 409 as const,
+          error: "duplicate_companion",
+          message: "This patient is already registered for this consultation.",
+        };
+      }
+
+      // Reuse an existing patient only if BOTH 10-digit phone and name match; otherwise create a separate patient record
+      const matchingPhones = await tx
+        .select()
+        .from(patientsTable)
+        .where(
+          and(
+            eq(patientsTable.deleteColumn, 0),
+            sql`right(regexp_replace(${patientsTable.phone}, '\\D', '', 'g'), 10) = ${phoneDigits}`
+          )
+        );
+      let companionPatient = matchingPhones.find((p) => p.name.trim().toLowerCase() === cleanName.toLowerCase());
+      if (!companionPatient) {
+        companionPatient = await registerNewPatientWithNextId({
+          name: cleanName,
+          phone: normalizedPhone,
+          age: parsedAge,
+          gender: cleanGender,
+          emailVerified: false,
+        });
+      }
+
+      const allocated = await allocateSessionToken(tx, primaryDate, sessionName, 999);
+      const notesPayload = {
+        token: allocated.tokenStr,
+        tokenNumber: allocated.tokenNumber,
+        amount: 200,
+        companionOf: { type: primaryType, id: apptIdNum },
+      };
+
+      const [created] = await tx
+        .insert(appointmentsTable)
+        .values({
+          patientId: companionPatient.id,
+          patientName: companionPatient.name,
+          patientPhone: companionPatient.phone || normalizedPhone,
+          date: primaryDate,
+          timeSlot,
+          reason: cleanSymptoms,
+          status: "in_progress",
+          paymentStatus: "unpaid",
+          paymentAmount: 200,
+          schedulingType: "TOKEN_BASED",
+          sessionName,
+          tokenNumber: allocated.tokenNumber,
+          tokenStatus: "called",
+          arrivedAt: new Date(),
+          sentToDoctorAt: new Date(),
+          isCompanion: true,
+          parentAppointmentId: primaryType === "offline" ? apptIdNum : null,
+          parentOnlineAppointmentId: primaryType === "online" ? apptIdNum : null,
+          notes: JSON.stringify(notesPayload),
+        })
+        .returning();
+
+      return { created, patient: companionPatient, tokenStr: allocated.tokenStr };
+    });
+
+    if ("errorStatus" in result && result.errorStatus) {
+      res.status(result.errorStatus).json({ error: result.error, message: result.message });
+      return;
+    }
+
+    await logAuditEvent({
+      action: "COMPANION_CONSULTATION_CREATED",
+      targetType: "appointment",
+      targetId: result.created.id,
+      status: "success",
+      details: {
+        primaryType,
+        primaryAppointmentId: apptIdNum,
+        companionPatientId: result.patient.id,
+        companionPatientCode: result.patient.patientCode,
+        tokenNumber: result.created.tokenNumber,
+        paymentStatus: result.created.paymentStatus,
+      },
+      ipAddress: req.ip || null,
+    });
+
+    broadcastInHouseQueueUpdated({
+      id: result.created.id,
+      status: result.created.status,
+      paymentStatus: result.created.paymentStatus,
+    });
+    notifyAdminAppointmentUpdated({
+      id: result.created.id,
+      status: result.created.status,
+      paymentStatus: result.created.paymentStatus,
+    });
+
+    res.status(201).json({
+      id: result.created.id,
+      type: "offline" as const,
+      status: result.created.status,
+      paymentStatus: result.created.paymentStatus,
+      paymentThrough: null,
+      token: result.tokenStr,
+      tokenNumber: result.created.tokenNumber,
+      sessionName: result.created.sessionName,
+      schedulingType: result.created.schedulingType,
+      reason: result.created.reason,
+      documents: [],
+      patientDocs: [],
+      joinEnabled: false,
+      createdAt: result.created.createdAt?.toISOString() ?? new Date().toISOString(),
+      date: result.created.date,
+      timeLabel: result.created.timeSlot,
+      isCompanion: true,
+      parentAppointmentId: result.created.parentAppointmentId,
+      parentOnlineAppointmentId: result.created.parentOnlineAppointmentId,
+      patient: {
+        id: result.patient.id,
+        patientCode: result.patient.patientCode ?? `P${String(result.patient.id).padStart(3, "0")}`,
+        name: result.patient.name,
+        email: result.patient.email ?? null,
+        phone: result.patient.phone ?? normalizedPhone,
+        age: result.patient.age ?? null,
+        gender: result.patient.gender ?? null,
+      },
+      prescription: null,
+      notes: null,
+      hasPrescription: false,
+      prescriptionType: null,
+    });
+  } catch (err: any) {
+    console.error("[Doctor Companion Consultation Error]:", err);
+    res.status(500).json({ error: "companion_error", message: err?.message || "Failed to add patient." });
+  }
 });
 
 // ── PATCH /api/doctor/offline-appointments/:id/done ───────────

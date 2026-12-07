@@ -154,6 +154,7 @@ function ParticipantTile({
         </div>
       )}
 
+      
       {/* Name + mic pill */}
       <div
         className={cn(
@@ -164,15 +165,23 @@ function ParticipantTile({
         )}
       >
         {!isMicOn ? (
-          <span className="flex items-center justify-center w-4 h-4 rounded-full bg-red-600 shrink-0">
-            <MicOff size={9} className="text-white" />
+          <span className="flex items-center justify-center w-4 h-4 rounded-full bg-slate-100 shrink-0">
+            <MicOff size={9} className="text-slate-600" />
           </span>
         ) : (
-          <Mic size={12} className={cn("shrink-0", isSpeaking ? "text-emerald-600" : "text-[#64748B]")} />
+          <Mic
+            size={12}
+            className={cn(
+              "shrink-0",
+              isSpeaking ? "text-emerald-600" : "text-[#64748B]"
+            )}
+          />
         )}
+
         <span className="text-[#1E293B] font-semibold truncate max-w-[140px] sm:max-w-[220px]">
           {participant.name || "Unknown"}{isLocal ? " (You)" : ""}
         </span>
+
         {isSpeaking && (
           <span className="flex items-end gap-0.5 h-3 shrink-0">
             <span className="w-0.5 h-1.5 bg-emerald-600 rounded-full animate-pulse" />
@@ -181,6 +190,7 @@ function ParticipantTile({
           </span>
         )}
       </div>
+
     </div>
   );
 }
@@ -566,32 +576,39 @@ function SusrutaVideoRoom({
       {/* ── Audio renderer (invisible) */}
       <RoomAudioRenderer />
 
-      {/* ── Top Header (Title Left · Controls Center · Minimize/Leave Right) ── */}
-      <div className="shrink-0 flex items-center justify-between gap-2 px-3 sm:px-5 h-14 bg-white border-b border-[#EFECE6] z-30">
-        {/* Left: Branding + Title + Timer */}
-        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+      
+      {/* ── Top Header: Fixed Three-Column Layout ── */}
+      <div className="shrink-0 grid grid-cols-3 items-center w-full gap-0 px-3 sm:px-5 h-14 bg-white border-b border-[#EFECE6] z-30">
+
+        {/* LEFT SECTION: Fixed 1/3 width */}
+        <div className="min-w-0 w-full flex items-center justify-start gap-2">
           <div className="w-8 h-8 rounded-xl bg-[#D95B2F] flex items-center justify-center shrink-0 shadow-sm">
             <Video size={15} className="text-white" />
           </div>
-          <div className="flex items-center gap-2 min-w-0">
+
+          <div className="flex items-center gap-2 min-w-0 overflow-hidden">
             <span className="text-[#1E293B] font-bold text-xs sm:text-sm truncate">
               {title || (role === "doctor" ? "Online Consultation Session" : "Consultation with Dr. P. Murali Krishna")}
             </span>
-            <div className="hidden md:flex items-center gap-1 text-emerald-600 text-xs font-mono font-semibold shrink-0">
-              <Clock size={12} />
-              <span>{fmtElapsed(elapsed)}</span>
+
+            {/* Fixed timer width */}
+            <div className="hidden md:flex items-center gap-1 text-emerald-600 text-xs font-mono font-semibold shrink-0 w-[76px]">
+              <Clock size={12} className="shrink-0" />
+              <span className="tabular-nums whitespace-nowrap">
+                {fmtElapsed(elapsed)}
+              </span>
             </div>
           </div>
         </div>
 
-        {/* Center: Mute, Start/Stop Video, People */}
-        <div className="flex items-center justify-center gap-1.5 sm:gap-2 shrink-0">
+        {/* CENTER SECTION: Fixed 1/3 width */}
+        <div className="min-w-0 w-full flex items-center justify-center gap-1.5 sm:gap-2">
           {canUseMicrophone && (
             <CtrlBtn
               icon={micOn ? <Mic size={15} /> : <MicOff size={15} />}
               label={micOn ? "Mute" : "Unmute"}
               active={micOn}
-              danger={!micOn}
+              danger={false}
               onClick={() => toggleMic()}
             />
           )}
@@ -601,7 +618,7 @@ function SusrutaVideoRoom({
               icon={camOn ? <Video size={15} /> : <VideoOff size={15} />}
               label={camOn ? "Stop Video" : "Start Video"}
               active={camOn}
-              danger={!camOn}
+              danger={false}
               onClick={() => toggleCam()}
             />
           )}
@@ -616,10 +633,10 @@ function SusrutaVideoRoom({
           />
         </div>
 
-        {/* Right: Minimize + Leave Call */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        {/* RIGHT SECTION: Fixed 1/3 width */}
+        <div className="min-w-0 w-full flex items-center justify-end gap-1.5 sm:gap-2">
           {role === "admin" && (
-            <span className="hidden lg:inline-block text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+            <span className="hidden lg:inline-block text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap">
               Monitoring
             </span>
           )}
@@ -627,7 +644,7 @@ function SusrutaVideoRoom({
           {onMinimize && (
             <button
               onClick={onMinimize}
-              className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-white hover:bg-[#FAF9F6] text-[#334155] border border-[#E5E2DC] transition-all text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs"
+              className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-white hover:bg-[#FAF9F6] text-[#334155] border border-[#E5E2DC] transition-all text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-xs shrink-0"
               title="Minimize to floating window"
             >
               <Minimize2 size={13} />
@@ -637,14 +654,16 @@ function SusrutaVideoRoom({
 
           <button
             onClick={handleLeave}
-            className="px-3 sm:px-3.5 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer"
+            className="px-3 sm:px-3.5 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer shrink-0"
             title="Leave consultation"
           >
             <PhoneOff size={13} />
             <span className="hidden sm:inline">Leave Call</span>
           </button>
         </div>
+
       </div>
+
 
       {/* ── Main Stage (Full-Height Rectangular Screens) ─────────────────── */}
       <div className="flex-1 min-h-0 relative flex items-center justify-center bg-[#FAF9F6] overflow-hidden w-full h-full p-1 sm:p-1.5">

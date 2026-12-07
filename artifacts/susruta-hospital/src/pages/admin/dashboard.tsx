@@ -1,6 +1,5 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { AdminLayout } from "@/components/admin/AdminLayout";
-import { useListAppointments } from "@workspace/api-client-react";
 import { Link } from "wouter";
 import { Users, Calendar as CalendarIcon, Clock, Video, ArrowRight, Activity, Globe } from "lucide-react";
 import { AdminPagination } from "@/components/admin/AdminPagination";
@@ -9,13 +8,46 @@ import { cn } from "@/lib/utils";
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
 export default function AdminDashboard() {
-  const { data: appointments = [], isLoading } = useListAppointments();
+  const [appointmentSummary, setAppointmentSummary] = useState<{
+    totalCount: number;
+    pendingCount: number;
+    completedCount: number;
+    recentAppointments: any[];
+  }>({ totalCount: 0, pendingCount: 0, completedCount: 0, recentAppointments: [] });
+  const [appointmentsLoading, setAppointmentsLoading] = useState(true);
   const [onlineAppts, setOnlineAppts] = useState<any[]>([]);
   const [onlineLoading, setOnlineLoading] = useState(true);
   const [recentPage, setRecentPage] = useState(1);
   const PAGE_SIZE = 10;
 
   const [onlineError, setOnlineError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let current = true;
+    fetch(`${BASE}/api/appointments/summary`, { credentials: "include" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        return response.json();
+      })
+      .then((data) => {
+        if (!current) return;
+        setAppointmentSummary({
+          totalCount: Number(data.totalCount) || 0,
+          pendingCount: Number(data.pendingCount) || 0,
+          completedCount: Number(data.completedCount) || 0,
+          recentAppointments: Array.isArray(data.recentAppointments) ? data.recentAppointments : [],
+        });
+      })
+      .catch((error) => {
+        if (current) console.error("[AdminDashboard] Error fetching appointment summary:", error);
+      })
+      .finally(() => {
+        if (current) setAppointmentsLoading(false);
+      });
+    return () => { current = false; };
+  }, []);
+
+  const appointments = appointmentSummary.recentAppointments;
 
   // Visitor statistics state
   const [visitorStats, setVisitorStats] = useState<{
@@ -77,8 +109,8 @@ export default function AdminDashboard() {
       .finally(() => setOnlineLoading(false));
   }, []);
 
-  const pending = appointments.filter(a => a.status === 'pending' || a.status === 'confirmed').length;
-  const completedOffline = appointments.filter(a => (a.status as string) === 'completed').length;
+  const pending = appointmentSummary.pendingCount;
+  const completedOffline = appointmentSummary.completedCount;
   const completedOnline = onlineAppts.filter(a => a.status === 'completed').length;
 
   const formatTime12h = (timeStr?: string) => {
@@ -142,7 +174,7 @@ export default function AdminDashboard() {
             <h3 className="font-semibold text-muted-foreground text-sm">Total Offline <br></br> Consultations</h3>
             <div className="p-2 bg-primary/10 text-primary rounded-lg"><Users size={18}/></div>
           </div>
-          <p className="text-4xl font-bold font-sans">{isLoading ? '-' : appointments.length}</p>
+          <p className="text-4xl font-bold font-sans">{appointmentsLoading ? '-' : appointmentSummary.totalCount}</p>
         </div>
         
         <div className="bg-white p-6 rounded-2xl border border-border shadow-sm">
@@ -150,7 +182,7 @@ export default function AdminDashboard() {
             <h3 className="font-semibold text-muted-foreground text-sm">Pending Offline<br></br> Consultations</h3>
             <div className="p-2 bg-yellow-500/10 text-yellow-600 rounded-lg"><Clock size={18}/></div>
           </div>
-          <p className="text-4xl font-bold font-sans text-yellow-600">{isLoading ? '-' : pending}</p>
+          <p className="text-4xl font-bold font-sans text-yellow-600">{appointmentsLoading ? '-' : pending}</p>
         </div>
 
         <div className="bg-white p-6 rounded-2xl border border-border shadow-sm">
@@ -158,7 +190,7 @@ export default function AdminDashboard() {
             <h3 className="font-semibold text-muted-foreground text-sm">Completed Offline<br></br> Consultations</h3>
             <div className="p-2 bg-green-500/10 text-green-600 rounded-lg"><CalendarIcon size={18}/></div>
           </div>
-          <p className="text-4xl font-bold font-sans text-green-600">{isLoading ? '-' : completedOffline}</p>
+          <p className="text-4xl font-bold font-sans text-green-600">{appointmentsLoading ? '-' : completedOffline}</p>
         </div>
 
         <div className="bg-white p-6 rounded-2xl border border-border shadow-sm">
@@ -176,7 +208,7 @@ export default function AdminDashboard() {
           <Link href="/admin/appointments" className="px-4 py-1.5 rounded-xl border border-[#EDEFEB] text-xs font-bold font-sans text-gray-600 bg-white hover:bg-gray-50 transition-colors">View All</Link>
         </div>
         <div className="p-0 flex-1 flex flex-col justify-between">
-          {isLoading ? (
+          {appointmentsLoading ? (
             <div className="p-6 text-center text-muted-foreground flex-1 flex items-center justify-center">Loading...</div>
           ) : (
             <div className="flex-1 overflow-x-auto">
@@ -227,7 +259,7 @@ export default function AdminDashboard() {
               </table>
             </div>
           )}
-          {!isLoading && (
+          {!appointmentsLoading && (
             <AdminPagination
               currentPage={recentPage}
               totalItems={allRequests.length}

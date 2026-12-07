@@ -83,6 +83,7 @@
     "canvas-confetti": "^1.9.4",
     "docx-preview": "^0.4.1",
     "jspdf": "^4.2.1",
+    "libphonenumber-js": "^1.13.11",
     "livekit-client": "^2.18.3",
     "modern-screenshot": "^4.7.0",
     "pdfjs-dist": "^6.3.289",

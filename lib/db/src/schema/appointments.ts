@@ -1,6 +1,7 @@
-import { boolean, integer, pgTable, serial, text, timestamp, varchar } from "drizzle-orm/pg-core";
+import { boolean, index, integer, pgTable, serial, text, timestamp, varchar } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
+import { sql } from "drizzle-orm";
 import { patientsTable } from "./patients";
 
 export const appointmentsTable = pgTable("appointments", {
@@ -38,9 +39,23 @@ export const appointmentsTable = pgTable("appointments", {
   // Follow-up
   followUpDate: varchar("follow_up_date", { length: 10 }),
   followUpConfirmed: boolean("follow_up_confirmed").notNull().default(false),
+  // Companion / Additional Patient Consultation linkage
+  isCompanion: boolean("is_companion").notNull().default(false),
+  parentAppointmentId: integer("parent_appointment_id"),
+  parentOnlineAppointmentId: integer("parent_online_appointment_id"),
   deleteColumn: integer("delete_column").notNull().default(0),
   createdAt: timestamp("created_at").notNull().defaultNow(),
-});
+}, (table) => ({
+  activeDateQueueIdx: index("idx_appointments_active_date_queue")
+    .on(table.date, table.queuePosition, table.queueEnteredAt, table.tokenNumber)
+    .where(sql`${table.deleteColumn} = 0`),
+  activeCreatedIdx: index("idx_appointments_active_created")
+    .on(table.createdAt)
+    .where(sql`${table.deleteColumn} = 0`),
+  activeStatusIdx: index("idx_appointments_active_status")
+    .on(table.status)
+    .where(sql`${table.deleteColumn} = 0`),
+}));
 
 export const insertAppointmentSchema = createInsertSchema(appointmentsTable).omit({ id: true, createdAt: true, deleteColumn: true });
 export type InsertAppointment = z.infer<typeof insertAppointmentSchema>;

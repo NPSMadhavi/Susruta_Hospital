@@ -1,7 +1,8 @@
-import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from "react";
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback, lazy, Suspense } from "react";
 import { useLocation } from "wouter";
-import { VideoCall } from "@/components/VideoCall";
 import { cn } from "@/lib/utils";
+
+const VideoCall = lazy(() => import("@/components/VideoCall").then((module) => ({ default: module.VideoCall })));
 
 export interface ActiveCallConfig {
   apptId?: number;
@@ -39,6 +40,8 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
   const [location] = useLocation();
   const prevLocationRef = useRef(location);
   const isEndingRef = useRef(false);
+  const activeCallRef = useRef<ActiveCallConfig | null>(null);
+  activeCallRef.current = activeCall;
 
   const startCall = useCallback((config: ActiveCallConfig) => {
     isEndingRef.current = false;
@@ -60,16 +63,17 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
   const endCall = useCallback(() => {
     if (isEndingRef.current) return;
     isEndingRef.current = true;
-    if (activeCall?.onCallEnded) {
+    const currentCall = activeCallRef.current;
+    if (currentCall?.onCallEnded) {
       try {
-        activeCall.onCallEnded();
+        currentCall.onCallEnded();
       } catch (e) {
         console.error("[ActiveCall] Error in onCallEnded callback:", e);
       }
     }
     setActiveCall(null);
     setIsCallMinimized(false);
-  }, [activeCall]);
+  }, []);
 
   // Handle browser Back button (popstate):
   // When in full-screen call, Back minimizes the call instead of disconnecting WebRTC!
@@ -124,18 +128,20 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
               : "fixed inset-0 z-[200] bg-black flex flex-col animate-in fade-in duration-200"
           )}
         >
-          <VideoCall
-            apptId={activeCall.apptId}
-            directCallId={activeCall.directCallId}
-            role={activeCall.role}
-            autoJoin
-            title={activeCall.title}
-            isMinimized={isCallMinimized}
-            onMinimize={minimizeCall}
-            onMaximize={maximizeCall}
-            onCallEnded={endCall}
-            className="w-full h-full rounded-none border-0"
-          />
+          <Suspense fallback={<div className="min-h-screen bg-black" role="status" aria-label="Loading call" />}>
+            <VideoCall
+              apptId={activeCall.apptId}
+              directCallId={activeCall.directCallId}
+              role={activeCall.role}
+              autoJoin
+              title={activeCall.title}
+              isMinimized={isCallMinimized}
+              onMinimize={minimizeCall}
+              onMaximize={maximizeCall}
+              onCallEnded={endCall}
+              className="w-full h-full rounded-none border-0"
+            />
+          </Suspense>
         </div>
       )}
     </ActiveCallContext.Provider>

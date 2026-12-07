@@ -1874,7 +1874,7 @@ router.post("/appointments", requirePatient, async (req, res) => {
 
   const emailToUse = patient.email || appt.patientEmail;
   if (emailToUse) {
-    console.log(`[appointment-email] source: patient_request type: offline email: sending to ${emailToUse}`);
+    console.log("[appointment-email] Sending offline appointment notification.");
     sendAppointmentAckEmail({
       to: emailToUse,
       patientName,
@@ -2284,7 +2284,7 @@ router.post("/donations", requirePatient, async (req: any, res) => {
       if (existing) {
         validAppointmentId = existing.id;
       } else {
-        console.warn(`[Donations] appointmentId ${apptId} not found in online_appointments, saving as null`);
+        console.warn("[Donations] Related appointment was not found; saving without that reference.");
       }
     } catch (checkErr) {
       console.warn("[Donations] Error validating online appointment id:", checkErr);

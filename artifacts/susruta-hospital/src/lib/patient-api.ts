@@ -1,12 +1,13 @@
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 const API = `${BASE}/api/patient`;
+import { apiFetch } from "./api-fetch";
 
 async function req(path: string, opts: RequestInit = {}, recaptchaToken?: string) {
   const headers: Record<string, string> = { "Content-Type": "application/json", ...(opts.headers as any) };
   if (recaptchaToken) {
     headers["x-recaptcha-token"] = recaptchaToken;
   }
-  const res = await fetch(`${API}${path}`, {
+  const res = await apiFetch(`${API}${path}`, {
     credentials: "include",
     headers,
     ...opts,

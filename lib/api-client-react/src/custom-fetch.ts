@@ -299,12 +299,19 @@ export async function customFetch<T = unknown>(
 
   const requestInfo = { method, url: resolveUrl(input) };
   const credentials = init.credentials ?? "include";
-  const response = await fetch(input, { credentials, ...init, method, headers });
-
-  if (!response.ok) {
-    const errorData = await parseErrorBody(response, method);
-    throw new ApiError(response, errorData, requestInfo);
+  const timeoutController = new AbortController();
+  const timeoutId = setTimeout(() => timeoutController.abort(new DOMException("Request timed out", "TimeoutError")), 30_000);
+  const signal = init.signal
+    ? AbortSignal.any([init.signal, timeoutController.signal])
+    : timeoutController.signal;
+  try {
+    const response = await fetch(input, { credentials, ...init, signal, method, headers });
+    if (!response.ok) {
+      const errorData = await parseErrorBody(response, method);
+      throw new ApiError(response, errorData, requestInfo);
+    }
+    return (await parseSuccessBody(response, responseType, requestInfo)) as T;
+  } finally {
+    clearTimeout(timeoutId);
   }
-
-  return (await parseSuccessBody(response, responseType, requestInfo)) as T;
 }

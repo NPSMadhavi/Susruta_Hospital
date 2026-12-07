@@ -4,6 +4,7 @@ import cookieParser from "cookie-parser";
 import path from "path";
 import fs from "fs";
 import router from "./routes";
+import { logger } from "./lib/logger";
 
 const app: Express = express();
 
@@ -14,6 +15,25 @@ app.use(cors({ origin: true, credentials: true }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
+
+const duplicateRequests = new Map<string, number>();
+app.use((req, res, next) => {
+  const startedAt = Date.now();
+  const safePath = req.path.split("/").map((part) => (/^\d+$/.test(part) || part.length > 32 ? ":id" : part)).join("/");
+  const key = `${req.method} ${safePath}`;
+  const previousAt = duplicateRequests.get(key);
+  duplicateRequests.set(key, startedAt);
+  res.on("finish", () => {
+    const durationMs = Date.now() - startedAt;
+    if (process.env.NODE_ENV !== "production") {
+      logger.debug("http_request", { method: req.method, endpoint: safePath, status: res.statusCode, durationMs, duplicate: previousAt !== undefined && startedAt - previousAt < 1000 });
+      if (durationMs >= 1000) logger.warn("slow_http_request", { method: req.method, endpoint: safePath, durationMs, status: res.statusCode });
+    }
+    if (res.statusCode >= 500) logger.error("http_request_failed", { method: req.method, endpoint: safePath, status: res.statusCode, durationMs });
+    if (duplicateRequests.get(key) === startedAt) duplicateRequests.delete(key);
+  });
+  next();
+});
 
 // ------------------------------------------------------------
 // API ROUTES
@@ -156,7 +176,7 @@ app.use(
     res: express.Response,
     _next: express.NextFunction,
   ) => {
-    console.error("❌ API Error:", err.message || err);
+    logger.error("api_error", { name: err?.name, code: err?.code });
 
     if (
       err?.code === "28P01" ||
@@ -184,8 +204,7 @@ app.use(
 
     res.status(500).json({
       error: "internal_server_error",
-      message:
-        err.message || "An unexpected error occurred.",
+      message: "An unexpected error occurred. Please try again.",
     });
   },
 );

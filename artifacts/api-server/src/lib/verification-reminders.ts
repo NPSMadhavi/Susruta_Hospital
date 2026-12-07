@@ -194,7 +194,7 @@ export async function sendVerificationReminders(now = new Date()): Promise<void>
         if (!sent) {
           await discardVerificationToken(verificationTokenId, candidate.id);
           await releaseClaim(candidate.id, claimId, candidate.lastSentAt);
-          console.warn(`[verification-reminders] SMTP is not configured; retrying patient ${candidate.id} later`);
+          console.warn("[verification-reminders] SMTP is not configured; reminder will be retried.");
           continue;
         }
 
@@ -214,14 +214,14 @@ export async function sendVerificationReminders(now = new Date()): Promise<void>
             eq(patientsTable.verificationReminderClaimId, claimId),
           ));
 
-        console.log(`[verification-reminders] sent reminder for patient ${candidate.id}`);
+        console.log("[verification-reminders] Reminder sent.");
       } catch (error) {
         if (!pendingDispatchSaved || !smtpStarted) {
           if (verificationTokenId !== null) {
             await discardVerificationToken(verificationTokenId, candidate.id);
           }
           await releaseClaim(candidate.id, claimId, candidate.lastSentAt);
-          console.error(`[verification-reminders] pre-dispatch failed for patient ${candidate.id}`, error);
+          console.error("[verification-reminders] Pre-dispatch failed.");
           continue;
         }
 
@@ -229,7 +229,7 @@ export async function sendVerificationReminders(now = new Date()): Promise<void>
         // message. Keep this token valid and count the dispatch rather than
         // risking a duplicate reminder on a later retry.
         await finalizeDispatch(candidate.id, claimId, now);
-        console.error(`[verification-reminders] delivery outcome was indeterminate for patient ${candidate.id}`, error);
+        console.error("[verification-reminders] Delivery outcome was indeterminate.");
       }
     }
   } finally {
@@ -241,7 +241,7 @@ async function discardVerificationToken(tokenId: number, patientId: number) {
   await db.delete(loginTokensTable)
     .where(eq(loginTokensTable.id, tokenId))
     .catch((tokenError) => {
-      console.error(`[verification-reminders] failed to discard token for patient ${patientId}`, tokenError);
+      console.error("[verification-reminders] Failed to discard reminder token.", { code: tokenError?.code });
     });
 }
 
@@ -261,7 +261,7 @@ async function releaseClaim(patientId: number, claimId: string, previousSentAt: 
       eq(patientsTable.verificationReminderClaimId, claimId),
     ))
     .catch((releaseError) => {
-      console.error(`[verification-reminders] failed to release claim for patient ${patientId}`, releaseError);
+      console.error("[verification-reminders] Failed to release reminder claim.", { code: releaseError?.code });
     });
 }
 
@@ -282,7 +282,7 @@ async function finalizeDispatch(patientId: number, claimId: string, sentAt: Date
       eq(patientsTable.verificationReminderClaimId, claimId),
     ))
     .catch((finalizeError) => {
-      console.error(`[verification-reminders] failed to finalize dispatch for patient ${patientId}`, finalizeError);
+      console.error("[verification-reminders] Failed to finalize reminder dispatch.", { code: finalizeError?.code });
     });
 }
 
@@ -345,14 +345,14 @@ async function finalizeStalePendingDispatches(claimCutoff: Date) {
       if (releasedPending.pendingTokenId !== null) {
         await discardVerificationToken(releasedPending.pendingTokenId, dispatch.id);
       }
-      console.warn(`[verification-reminders] released stale pre-dispatch work for patient ${dispatch.id}`);
+      console.warn("[verification-reminders] Released stale pre-dispatch work.");
       continue;
     }
 
     // Once SMTP dispatch starts, its outcome may be unknowable after a crash.
     // Prefer at-most-once reminders over sending a patient a duplicate email.
     await finalizeDispatch(dispatch.id, dispatch.claimId, dispatch.pendingAt);
-    console.warn(`[verification-reminders] finalized stale dispatch for patient ${dispatch.id} without retrying`);
+    console.warn("[verification-reminders] Finalized stale dispatch without retrying.");
   }
 }
 

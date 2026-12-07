@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
+﻿import React, { useState, useEffect, useCallback, useRef, useMemo, useLayoutEffect } from "react";
+import { parsePhoneNumberWithError } from "libphonenumber-js/mobile";
 import { createPortal } from "react-dom";
 import { useLocation } from "wouter";
 import { format } from "date-fns";
@@ -11,16 +12,14 @@ import {
   Printer, Plus, Link as LinkIcon, AlertTriangle, Building2, UserCheck, FlaskConical, FileEdit, Trash2, Contact,
   Pencil
 } from "lucide-react";
-import { VideoCall } from "@/components/VideoCall";
 import { useActiveCall } from "@/context/ActiveCallContext";
-import { CleanPdfViewer } from "@/components/CleanPdfViewer";
 import { DocumentViewer } from "@/components/document-viewer/DocumentViewer";
 import type { ViewerDocument } from "@/components/document-viewer/types";
 import logoImg from "@assets/logo_1773840200056.png";
 import { cn } from "@/lib/utils";
 import { todayIST, fmtDateFromTs, fmtTimeIST, fmtDonationDateTime } from "@/lib/ist";
 import { playDoctorCallAlert } from "@/lib/sound";
-import { downloadFileDirectly, downloadPrescriptionPdf, type PrintPrescriptionData } from "@/lib/prescription-download";
+import type { PrintPrescriptionData } from "@/lib/prescription-download";
 import { HOSPITAL_LOGO_DATA_URL } from "@/lib/hospital-logo-b64";
 import { DigitalPrescriptionPages } from "@/components/DigitalPrescriptionPages";
 import { useToast } from "@/hooks/use-toast";
@@ -28,6 +27,7 @@ import { useScrollLock } from "@/hooks/use-scroll-lock";
 import { AdminPagination } from "@/components/admin/AdminPagination";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
+const CleanPdfViewer = React.lazy(() => import("@/components/CleanPdfViewer").then((module) => ({ default: module.CleanPdfViewer })));
 
 async function doctorFetch(path: string, opts: RequestInit = {}) {
   const { headers: customHeaders, ...restOpts } = opts;
@@ -73,6 +73,9 @@ type OnlineAppt = {
   prescription: Prescription | null;
   hasPrescription?: boolean;
   prescriptionType?: "digital" | "uploaded" | null;
+  isCompanion?: boolean;
+  parentAppointmentId?: number | null;
+  parentOnlineAppointmentId?: number | null;
 };
 
 type OfflineAppt = {
@@ -98,6 +101,9 @@ type OfflineAppt = {
   notes: string | null;
   hasPrescription?: boolean;
   prescriptionType?: "digital" | "uploaded" | null;
+  isCompanion?: boolean;
+  parentAppointmentId?: number | null;
+  parentOnlineAppointmentId?: number | null;
 };
 
 type AnyAppt = OnlineAppt | OfflineAppt;
@@ -488,6 +494,7 @@ function DocumentPreviewModal({ doc, onClose }: { doc: DocFile | null | undefine
     setIsDownloading(true);
     const downloadName = doc.name || (pdf ? "document.pdf" : "image.jpg");
     try {
+      const { downloadFileDirectly } = await import("@/lib/prescription-download");
       await downloadFileDirectly(url, downloadName);
     } catch (err: any) {
       console.error("Failed to download document:", err);
@@ -613,7 +620,9 @@ function DocumentPreviewModal({ doc, onClose }: { doc: DocFile | null | undefine
               </div>
             </div>
           ) : pdf ? (
-            <CleanPdfViewer key={retryKey} url={url} title={doc.name} className="w-full h-full flex-1 min-h-0" />
+            <React.Suspense fallback={<div role="status" className="flex-1 grid place-items-center text-sm">Loading document…</div>}>
+              <CleanPdfViewer key={retryKey} url={url} title={doc.name} className="w-full h-full flex-1 min-h-0" />
+            </React.Suspense>
           ) : image ? (
             <div className="flex-1 min-h-0 w-full p-4 sm:p-8 pb-28 flex items-center justify-center overflow-y-auto overflow-x-auto">
               <img
@@ -1044,6 +1053,7 @@ export function PrintPrescriptionModal({
     setIsDownloading(true);
     try {
       const filename = `Prescription_${(patientName || "Patient").replace(/\s+/g, "_")}.pdf`;
+      const { downloadPrescriptionPdf } = await import("@/lib/prescription-download");
       await downloadPrescriptionPdf(data, filename);
     } catch (err) {
       console.error("PDF generation error:", err);
@@ -2827,6 +2837,314 @@ function NotesEditor({ apptId, isOnline, initialNotes, patientName, onSaved }: {
 }
 
 // ── Main Doctor Portal Component ──────────────────────────────────
+// ── Country Phone Data ───────────────────────────────────────────────────────────
+type CountryPhoneRule = {
+  code: string;
+  name: string;
+  dialCode: string;
+  flag: string;
+  minLen: number;
+  maxLen: number;
+  /** Optional regex tested against the first digit(s) of the national number for mobile-range enforcement. */
+  mobileFirstDigitRegex?: RegExp;
+};
+
+const COUNTRY_PHONE_RULES: CountryPhoneRule[] = [
+  { code: "IN", name: "India",          dialCode: "+91",  flag: "🇮🇳", minLen: 10, maxLen: 10, mobileFirstDigitRegex: /^[6-9]/ },
+  { code: "US", name: "United States",  dialCode: "+1",   flag: "🇺🇸", minLen: 10, maxLen: 10 },
+  { code: "GB", name: "United Kingdom", dialCode: "+44",  flag: "🇬🇧", minLen: 10, maxLen: 11 },
+  { code: "AU", name: "Australia",      dialCode: "+61",  flag: "🇦🇺", minLen: 9,  maxLen: 9  },
+  { code: "CA", name: "Canada",         dialCode: "+1",   flag: "🇨🇦", minLen: 10, maxLen: 10 },
+  { code: "AE", name: "UAE",            dialCode: "+971", flag: "🇦🇪", minLen: 9,  maxLen: 9  },
+  { code: "SA", name: "Saudi Arabia",   dialCode: "+966", flag: "🇸🇦", minLen: 9,  maxLen: 9  },
+  { code: "SG", name: "Singapore",      dialCode: "+65",  flag: "🇸🇬", minLen: 8,  maxLen: 8  },
+  { code: "MY", name: "Malaysia",       dialCode: "+60",  flag: "🇲🇾", minLen: 9,  maxLen: 10 },
+  { code: "NZ", name: "New Zealand",    dialCode: "+64",  flag: "🇳🇿", minLen: 8,  maxLen: 10 },
+  { code: "ZA", name: "South Africa",   dialCode: "+27",  flag: "🇿🇦", minLen: 9,  maxLen: 9  },
+  { code: "NG", name: "Nigeria",        dialCode: "+234", flag: "🇳🇬", minLen: 10, maxLen: 11 },
+  { code: "KE", name: "Kenya",          dialCode: "+254", flag: "🇰🇪", minLen: 9,  maxLen: 9  },
+  { code: "GH", name: "Ghana",          dialCode: "+233", flag: "🇬🇭", minLen: 9,  maxLen: 9  },
+  { code: "PK", name: "Pakistan",       dialCode: "+92",  flag: "🇵🇰", minLen: 10, maxLen: 10 },
+  { code: "BD", name: "Bangladesh",     dialCode: "+880", flag: "🇧🇩", minLen: 10, maxLen: 11 },
+  { code: "LK", name: "Sri Lanka",      dialCode: "+94",  flag: "🇱🇰", minLen: 9,  maxLen: 9  },
+  { code: "NP", name: "Nepal",          dialCode: "+977", flag: "🇳🇵", minLen: 10, maxLen: 10 },
+  { code: "MM", name: "Myanmar",        dialCode: "+95",  flag: "🇲🇲", minLen: 8,  maxLen: 10 },
+  { code: "PH", name: "Philippines",    dialCode: "+63",  flag: "🇵🇭", minLen: 10, maxLen: 10 },
+  { code: "ID", name: "Indonesia",      dialCode: "+62",  flag: "🇮🇩", minLen: 9,  maxLen: 12 },
+  { code: "TH", name: "Thailand",       dialCode: "+66",  flag: "🇹🇭", minLen: 9,  maxLen: 9  },
+  { code: "VN", name: "Vietnam",        dialCode: "+84",  flag: "🇻🇳", minLen: 9,  maxLen: 10 },
+  { code: "CN", name: "China",          dialCode: "+86",  flag: "🇨🇳", minLen: 11, maxLen: 11 },
+  { code: "JP", name: "Japan",          dialCode: "+81",  flag: "🇯🇵", minLen: 10, maxLen: 11 },
+  { code: "KR", name: "South Korea",    dialCode: "+82",  flag: "🇰🇷", minLen: 9,  maxLen: 11 },
+  { code: "DE", name: "Germany",        dialCode: "+49",  flag: "🇩🇪", minLen: 10, maxLen: 12 },
+  { code: "FR", name: "France",         dialCode: "+33",  flag: "🇫🇷", minLen: 9,  maxLen: 9  },
+  { code: "IT", name: "Italy",          dialCode: "+39",  flag: "🇮🇹", minLen: 9,  maxLen: 11 },
+  { code: "ES", name: "Spain",          dialCode: "+34",  flag: "🇪🇸", minLen: 9,  maxLen: 9  },
+  { code: "NL", name: "Netherlands",    dialCode: "+31",  flag: "🇳🇱", minLen: 9,  maxLen: 9  },
+  { code: "SE", name: "Sweden",         dialCode: "+46",  flag: "🇸🇪", minLen: 9,  maxLen: 9  },
+  { code: "NO", name: "Norway",         dialCode: "+47",  flag: "🇳🇴", minLen: 8,  maxLen: 8  },
+  { code: "CH", name: "Switzerland",    dialCode: "+41",  flag: "🇨🇭", minLen: 9,  maxLen: 9  },
+  { code: "BR", name: "Brazil",         dialCode: "+55",  flag: "🇧🇷", minLen: 10, maxLen: 11 },
+  { code: "MX", name: "Mexico",         dialCode: "+52",  flag: "🇲🇽", minLen: 10, maxLen: 10 },
+  { code: "AR", name: "Argentina",      dialCode: "+54",  flag: "🇦🇷", minLen: 10, maxLen: 11 },
+  { code: "EG", name: "Egypt",          dialCode: "+20",  flag: "🇪🇬", minLen: 10, maxLen: 10 },
+  { code: "TR", name: "Turkey",         dialCode: "+90",  flag: "🇹🇷", minLen: 10, maxLen: 10 },
+  { code: "IR", name: "Iran",           dialCode: "+98",  flag: "🇮🇷", minLen: 10, maxLen: 10 },
+  { code: "IQ", name: "Iraq",           dialCode: "+964", flag: "🇮🇶", minLen: 10, maxLen: 10 },
+  { code: "QA", name: "Qatar",          dialCode: "+974", flag: "🇶🇦", minLen: 8,  maxLen: 8  },
+  { code: "KW", name: "Kuwait",         dialCode: "+965", flag: "🇰🇼", minLen: 8,  maxLen: 8  },
+  { code: "BH", name: "Bahrain",        dialCode: "+973", flag: "🇧🇭", minLen: 8,  maxLen: 8  },
+  { code: "OM", name: "Oman",           dialCode: "+968", flag: "🇴🇲", minLen: 8,  maxLen: 8  },
+  { code: "JO", name: "Jordan",         dialCode: "+962", flag: "🇯🇴", minLen: 9,  maxLen: 9  },
+  { code: "IL", name: "Israel",         dialCode: "+972", flag: "🇮🇱", minLen: 9,  maxLen: 9  },
+  { code: "RU", name: "Russia",         dialCode: "+7",   flag: "🇷🇺", minLen: 10, maxLen: 10 },
+  { code: "UA", name: "Ukraine",        dialCode: "+380", flag: "🇺🇦", minLen: 9,  maxLen: 9  },
+];
+
+function getPhoneError(dialCode: string, digits: string): string {
+  if (!digits) return "";
+  const stripped = digits.replace(/\D/g, "");
+  if (!stripped) return "";
+
+  const e164 = `${dialCode}${stripped}`;
+  try {
+    const parsed = parsePhoneNumberWithError(e164);
+    if (!parsed.isPossible()) return "Phone number length is incorrect for this country.";
+    if (!parsed.isValid())    return "Invalid phone number for the selected country.";
+  } catch {
+    return "Invalid phone number.";
+  }
+
+  // Country-specific mobile-range check (libphonenumber-js validates structural format but
+  // does not distinguish mobile vs. landline for all countries at this metadata level).
+  const rule = COUNTRY_PHONE_RULES.find(r => r.dialCode === dialCode);
+  if (rule?.mobileFirstDigitRegex && !rule.mobileFirstDigitRegex.test(stripped)) {
+    return `Mobile numbers in ${rule.name} must start with ${rule.code === "IN" ? "6, 7, 8 or 9" : "a valid digit"}.`;
+  }
+
+  return "";
+}
+
+function buildE164(dialCode: string, digits: string): string {
+  return `${dialCode}${digits.replace(/\D/g, "")}`;
+}
+
+/** Strip a stored E.164 or dial-code-prefixed phone down to national digits only. */
+function toNationalDigits(stored: string, dialCode: string): string {
+  if (!stored) return "";
+  const allDigits = stored.replace(/\D/g, "");
+  const dcDigits = dialCode.replace(/\D/g, "");
+  if (allDigits.startsWith(dcDigits)) {
+    return allDigits.slice(dcDigits.length);
+  }
+  return allDigits;
+}
+// ── Phone Field with Country Selector ────────────────────────────────────────
+function PhoneFieldWithCountry({
+  dialCode,
+  phone,
+  onDialCodeChange,
+  onPhoneChange,
+  error,
+  disabled,
+}: {
+  dialCode: string;
+  phone: string;
+  onDialCodeChange: (dc: string) => void;
+  onPhoneChange: (p: string) => void;
+  error?: string;
+  disabled?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [countrySearch, setCountrySearch] = useState("");
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  const selected = useMemo(
+    () => COUNTRY_PHONE_RULES.find(r => r.dialCode === dialCode) ?? COUNTRY_PHONE_RULES[0],
+    [dialCode]
+  );
+
+  const rule = useMemo(
+    () => COUNTRY_PHONE_RULES.find(r => r.dialCode === dialCode),
+    [dialCode]
+  );
+
+  const filtered = useMemo(() => {
+    const q = countrySearch.toLowerCase();
+    if (!q) return COUNTRY_PHONE_RULES;
+    return COUNTRY_PHONE_RULES.filter(r =>
+      r.name.toLowerCase().includes(q) || r.dialCode.includes(q) || r.code.toLowerCase().includes(q)
+    );
+  }, [countrySearch]);
+
+  useEffect(() => {
+    if (!open) { setCountrySearch(""); return; }
+    setTimeout(() => searchRef.current?.focus(), 50);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    function onOutsideClick(e: MouseEvent) {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) setOpen(false);
+    }
+    document.addEventListener("mousedown", onOutsideClick);
+    return () => document.removeEventListener("mousedown", onOutsideClick);
+  }, [open]);
+
+  const maxLen = rule?.maxLen ?? 15;
+  const placeholder = rule
+    ? `${rule.minLen}${rule.maxLen !== rule.minLen ? `-${rule.maxLen}` : ""} digits`
+    : "Phone number";
+
+  function handleNumberChange(raw: string) {
+    // Digits only, capped at the country's max length
+    const digits = raw.replace(/\D/g, "").slice(0, maxLen);
+    onPhoneChange(digits);
+  }
+
+  return (
+    <div>
+      {/*
+        Single-border wrapper. The border and rounded corners live only here.
+        The dropdown escapes via overflow:visible on the wrapper but clips
+        inside the trigger area via rounded-l-xl on the button itself.
+      */}
+      <div
+        className={cn(
+          "flex items-stretch w-full h-10 rounded-xl border bg-white transition-colors",
+          "focus-within:border-[#D95B2F]",
+          error ? "border-red-400" : "border-gray-200"
+        )}
+        style={{ overflow: "visible" }}
+      >
+        {/* Country selector */}
+        <div className="relative shrink-0 flex" ref={dropdownRef}>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => setOpen(o => !o)}
+            className={cn(
+              "flex items-center gap-1 px-2.5 h-full",
+              "bg-gray-50 hover:bg-gray-100 transition-colors",
+              "text-xs font-semibold text-[#1E293B]",
+              "rounded-l-xl focus:outline-none"
+            )}
+          >
+            <span className="text-sm leading-none select-none">{selected.flag}</span>
+            <span className="tabular-nums whitespace-nowrap">{selected.dialCode}</span>
+            <ChevronDown size={11} className="text-gray-400 shrink-0" />
+          </button>
+
+          {open && (
+            <div className="absolute left-0 top-full mt-1 z-[200] w-64 bg-white border border-gray-200 rounded-xl shadow-xl overflow-hidden">
+              <div className="p-2 border-b border-gray-100">
+                <div className="relative">
+                  <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+                  <input
+                    ref={searchRef}
+                    type="text"
+                    value={countrySearch}
+                    onChange={e => setCountrySearch(e.target.value)}
+                    placeholder="Search country..."
+                    className="w-full pl-7 pr-2 py-1.5 text-xs border border-gray-200 rounded-lg focus:outline-none focus:border-[#D95B2F] bg-[#F8FAFC]"
+                  />
+                </div>
+              </div>
+              <div className="max-h-52 overflow-y-auto">
+                {filtered.length === 0 ? (
+                  <p className="text-xs text-gray-400 text-center py-4">No countries found</p>
+                ) : filtered.map(r => (
+                  <button
+                    key={r.code}
+                    type="button"
+                    onClick={() => { onDialCodeChange(r.dialCode); setOpen(false); }}
+                    className={cn(
+                      "w-full flex items-center gap-2 px-3 py-2 text-xs hover:bg-orange-50 transition-colors",
+                      r.dialCode === dialCode && r.code === selected.code && "bg-orange-50 font-semibold"
+                    )}
+                  >
+                    <span className="text-sm">{r.flag}</span>
+                    <span className="flex-1 text-[#1E293B] truncate text-left">{r.name}</span>
+                    <span className="text-gray-400 tabular-nums text-[11px]">{r.dialCode}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Vertical divider */}
+        <div className="w-px self-stretch bg-gray-200 shrink-0" />
+
+        {/* National number input */}
+        <input
+          type="tel"
+          inputMode="numeric"
+          required
+          disabled={disabled}
+          value={phone}
+          onChange={e => handleNumberChange(e.target.value)}
+          onKeyDown={e => {
+            const allowed = ["Backspace","Delete","ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Tab","Home","End","Enter"];
+            const isCtrl = e.ctrlKey || e.metaKey;
+            if (!isCtrl && !allowed.includes(e.key) && !/^\d$/.test(e.key)) {
+              e.preventDefault();
+            }
+            // Block input once at max length
+            const digits = phone.replace(/\D/g, "");
+            if (digits.length >= maxLen && /^\d$/.test(e.key) && !isCtrl) {
+              e.preventDefault();
+            }
+          }}
+          placeholder={placeholder}
+          className="flex-1 min-w-0 px-3 bg-transparent outline-none text-sm text-[#1E293B] placeholder:text-gray-400 rounded-r-xl"
+        />
+      </div>
+      {error && <p className="text-[11px] text-red-500 font-medium mt-1">{error}</p>}
+    </div>
+  );
+}
+
+// ── Age Field (no spinners, no scroll, keyboard-only entry) ──────────────────
+function AgeField({
+  value,
+  onChange,
+  error,
+  disabled,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  error?: string;
+  disabled?: boolean;
+}) {
+  return (
+    <div>
+      <input
+        type="text"
+        inputMode="numeric"
+        disabled={disabled}
+        required
+        value={value}
+        onChange={e => {
+          const raw = e.target.value.replace(/\D/g, "");
+          onChange(raw);
+        }}
+        onWheel={e => (e.target as HTMLInputElement).blur()}
+        onKeyDown={e => {
+          if ([".", ",", "-", "+", "e", "E"].includes(e.key)) e.preventDefault();
+        }}
+        placeholder="Age in years"
+        className={cn(
+          "w-full h-10 px-3 rounded-xl border text-sm text-[#1E293B] outline-none focus:border-[#D95B2F] transition-colors",
+          error ? "border-red-400" : "border-gray-200"
+        )}
+      />
+      {error && <p className="text-[11px] text-red-500 font-medium mt-0.5">{error}</p>}
+    </div>
+  );
+}
+
 export default function DoctorPortal() {
   const [loc, nav] = useLocation();
   const { activeCall, startCall, minimizeCall, maximizeCall, isCallActive } = useActiveCall();
@@ -2837,6 +3155,7 @@ export default function DoctorPortal() {
   const [online, setOnline] = useState<OnlineAppt[]>([]);
   const [offline, setOffline] = useState<OfflineAppt[]>([]);
   const [registeredPatients, setRegisteredPatients] = useState<RegisteredPatient[]>([]);
+  const [patientsLoading, setPatientsLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [err, setErr] = useState("");
@@ -2849,6 +3168,23 @@ export default function DoctorPortal() {
     else if (loc.endsWith("/offline")) setSection("offline");
     else if (loc.endsWith("/appointments") || loc === "/doctor") setSection("online");
   }, [loc]);
+
+  useEffect(() => {
+    if (section !== "patients") return;
+    let isCurrent = true;
+    setPatientsLoading(true);
+    doctorFetch("/patients")
+      .then((patientsData) => {
+        if (isCurrent) setRegisteredPatients(patientsData ?? []);
+      })
+      .catch(() => {
+        if (isCurrent) setErr("Failed to load patient records");
+      })
+      .finally(() => {
+        if (isCurrent) setPatientsLoading(false);
+      });
+    return () => { isCurrent = false; };
+  }, [section]);
 
   const [patientSearch, setPatientSearch] = useState("");
   const [lastSeenPatientCount, setLastSeenPatientCount] = useState<number>(() => {
@@ -2887,6 +3223,17 @@ export default function DoctorPortal() {
       `a00${p.id}`.includes(q)
     );
   }, [registeredPatients, patientSearch]);
+
+  const matchesApptSearch = useCallback((appt: AnyAppt, query: string) => {
+    const q = query.toLowerCase().trim();
+    if (!q) return true;
+    const name = (appt.patient?.name || "").toLowerCase();
+    const code = (appt.patient?.patientCode || "").toLowerCase();
+    const phone = (appt.patient?.phone || "").toLowerCase();
+    const email = (appt.patient?.email || "").toLowerCase();
+    const token = ("token" in appt && appt.token ? String(appt.token) : "").toLowerCase();
+    return name.includes(q) || code.includes(q) || phone.includes(q) || email.includes(q) || token.includes(q);
+  }, []);
 
   // Selection states
   const [selectedApptId, setSelectedApptId] = useState<number | null>(null);
@@ -2933,6 +3280,21 @@ export default function DoctorPortal() {
   const [doctorVideoCallApptId, setDoctorVideoCallApptId] = useState<number | null>(null);
   const [doctorDirectCallId, setDoctorDirectCallId] = useState<number | null>(null);
 
+  const [companionModalAppt, setCompanionModalAppt] = useState<AnyAppt | null>(null);
+  const [companionForm, setCompanionForm] = useState({
+    name: "",
+    dialCode: "+91",
+    phone: "",
+    age: "",
+    gender: "Male",
+    symptoms: "",
+  });
+  const [companionPhoneError, setCompanionPhoneError] = useState("");
+  const [companionAgeError, setCompanionAgeError] = useState("");
+  const [companionGenderError, setCompanionGenderError] = useState("");
+  const [companionSubmitting, setCompanionSubmitting] = useState(false);
+  const [companionError, setCompanionError] = useState("");
+
   const listPanel = useDragResize(290, 230, 460);
   const getViewerMaxWidth = useCallback(() => {
     if (typeof window === "undefined") return 800;
@@ -2948,16 +3310,14 @@ export default function DoctorPortal() {
     setErr("");
     const startTime = Date.now();
     try {
-      const [apptData, patientsData, unseenDonationData] = await Promise.all([
+      const [apptData, unseenDonationData] = await Promise.all([
         doctorFetch("/all-appointments"),
-        doctorFetch("/patients"),
         doctorFetch("/donations/unseen-count").catch(() => ({ count: 0 })),
       ]);
       const onlineAppts: OnlineAppt[] = apptData.online ?? [];
       const offlineAppts: OfflineAppt[] = apptData.offline ?? [];
       setOnline(onlineAppts);
       setOffline(offlineAppts);
-      setRegisteredPatients(patientsData ?? []);
       if (typeof unseenDonationData?.count === "number") {
         setUnseenDonationsCount(unseenDonationData.count);
       }
@@ -2979,14 +3339,8 @@ export default function DoctorPortal() {
         .catch(() => {});
 
       // Auto selection logic on initial load (only select from upcoming)
-      if (!selectedApptId) {
-        const upcoming = onlineAppts.filter(a => isUpcoming(a.date, a.status));
-        if (upcoming.length > 0) {
-          setSelectedApptId(upcoming[0].id);
-        } else {
-          setSelectedApptId(null);
-        }
-      }
+      const upcoming = onlineAppts.filter(a => isUpcoming(a.date, a.status));
+      setSelectedApptId((prev) => prev ?? (upcoming.length > 0 ? upcoming[0].id : null));
     } catch { if (!silent) setErr("Failed to load data"); }
     finally {
       if (!silent) setLoading(false);
@@ -2994,7 +3348,7 @@ export default function DoctorPortal() {
       const delay = Math.max(0, 450 - elapsed);
       setTimeout(() => setRefreshing(false), delay);
     }
-  }, [selectedApptId]);
+  }, []);
 
   const loadDonations = useCallback(async () => {
     setDonationsLoading(true);
@@ -3078,7 +3432,12 @@ export default function DoctorPortal() {
         console.error("[Doctor SSE] direct_call_updated error:", err);
       }
     });
-    return () => es.close();
+    const closeEs = () => es.close();
+    window.addEventListener("pagehide", closeEs);
+    return () => {
+      window.removeEventListener("pagehide", closeEs);
+      es.close();
+    };
   }, []);
 
   // Real-time SSE listener for donations
@@ -3097,8 +3456,73 @@ export default function DoctorPortal() {
       setDonations(prev => [d, ...prev]);
       setUnseenDonationsCount(prev => prev + 1);
     });
-    return () => es.close();
+    const closeEs = () => es.close();
+    window.addEventListener("pagehide", closeEs);
+    return () => {
+      window.removeEventListener("pagehide", closeEs);
+      es.close();
+    };
   }, []);
+
+  async function handleCreateCompanion(e: React.FormEvent) {
+    e.preventDefault();
+    if (!companionModalAppt || companionSubmitting) return;
+
+    // Frontend validation
+    const phoneErr = getPhoneError(companionForm.dialCode, companionForm.phone);
+    setCompanionPhoneError(phoneErr);
+
+    const ageVal = companionForm.age.trim();
+    let ageErr = "";
+    if (!ageVal) {
+      ageErr = "Age is required.";
+    } else {
+      const ageNum = Number(ageVal);
+      if (!Number.isInteger(ageNum) || ageNum <= 0 || ageNum > 150) {
+        ageErr = "Enter a valid age between 1 and 150.";
+      }
+    }
+    setCompanionAgeError(ageErr);
+
+    const genderErr = !companionForm.gender ? "Gender is required." : "";
+    setCompanionGenderError(genderErr);
+
+    if (phoneErr || ageErr || genderErr) return;
+
+    setCompanionError("");
+    setCompanionSubmitting(true);
+    try {
+      const e164Phone = buildE164(companionForm.dialCode, companionForm.phone);
+      const created = await doctorFetch("/companion-consultation", {
+        method: "POST",
+        body: JSON.stringify({
+          primaryType: companionModalAppt.type,
+          primaryAppointmentId: companionModalAppt.id,
+          name: companionForm.name.trim(),
+          phone: e164Phone,
+          age: ageVal ? Number(ageVal) : null,
+          gender: companionForm.gender,
+          symptoms: companionForm.symptoms.trim() || null,
+        }),
+      });
+      setOffline((prev) => [created, ...prev]);
+      setCompanionModalAppt(null);
+      setCompanionForm({ name: "", dialCode: "+91", phone: "", age: "", gender: "Male", symptoms: "" });
+      setCompanionPhoneError("");
+      setCompanionAgeError("");
+      setCompanionGenderError("");
+      setSection("offline");
+      setSelectedApptId(created.id);
+      toast({
+        title: "Patient added",
+        description: `${created.patient?.name || "Patient"} registered with Token ${created.token || "—"} (Unpaid at Reception).`,
+      });
+    } catch (err: any) {
+      setCompanionError(err?.message || "Failed to add patient.");
+    } finally {
+      setCompanionSubmitting(false);
+    }
+  }
 
   async function logout() {
     await doctorFetch("/logout", { method: "POST" });
@@ -3579,9 +4003,11 @@ export default function DoctorPortal() {
                       : "Registered Patients"}
                   </h2>
                   <p className="text-xs text-[#9CA3AF] font-medium mt-0.5">
-                    {section === "online" ? `${upcomingOnline.length} upcoming`
-                      : section === "offline" ? `${upcomingOffline.length} pending`
-                      : section === "rxneeded" ? `${rxNeeded.length} awaiting`
+                    {section === "online"
+                      ? (patientSearch.trim() ? `${upcomingOnline.filter(a => matchesApptSearch(a, patientSearch)).length} of ${upcomingOnline.length} upcoming` : `${upcomingOnline.length} upcoming`)
+                      : section === "offline"
+                      ? (patientSearch.trim() ? `${upcomingOffline.filter(a => matchesApptSearch(a, patientSearch)).length} of ${upcomingOffline.length} pending` : `${upcomingOffline.length} pending`)
+                      : section === "rxneeded" ? (patientSearch.trim() ? `${rxNeeded.filter(a => matchesApptSearch(a, patientSearch)).length} of ${rxNeeded.length} awaiting` : `${rxNeeded.length} awaiting`)
                       : patientSearch.trim() ? `${filteredPatients.length} of ${registeredPatients.length} registered`
                       : `${registeredPatients.length} registered`}
                   </p>
@@ -3597,7 +4023,7 @@ export default function DoctorPortal() {
               </div>
 
               {/* Patient Search Bar below header */}
-              {section === "patients" && (
+              {(section === "online" || section === "offline" || section === "patients" || section === "rxneeded") && (
                 <div className="px-3.5 py-2.5 bg-white border-b border-[#EDEFEB] shrink-0">
                   <div className="relative">
                     <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
@@ -3626,10 +4052,16 @@ export default function DoctorPortal() {
                 {loading ? (
                   <div className="flex items-center justify-center py-16"><Loader2 size={24} className="animate-spin text-gray-300" /></div>
                 ) : section === "online" ? (
-                  upcomingOnline.length === 0 ? (
-                    <div className="text-center py-12 text-gray-400 text-xs font-medium">No upcoming online consultations</div>
-                  ) : (
-                    upcomingOnline.map(appt => {
+                  (() => {
+                    const visibleOnline = patientSearch.trim()
+                      ? upcomingOnline.filter(a => matchesApptSearch(a, patientSearch))
+                      : upcomingOnline;
+                    return visibleOnline.length === 0 ? (
+                      <div className="text-center py-12 text-gray-400 text-xs font-medium">
+                        {patientSearch.trim() ? "No matching online consultations" : "No upcoming online consultations"}
+                      </div>
+                    ) : (
+                      visibleOnline.map(appt => {
                       const isSelected = selectedApptId === appt.id;
                       const isPending = appt.status === "pending";
                       const pCode = appt.patient?.patientCode || (appt.patient?.id ? `P${String(appt.patient.id).padStart(3, "0")}` : `P${String(appt.id).padStart(3, "0")}`);
@@ -3671,11 +4103,18 @@ export default function DoctorPortal() {
                       );
                     })
                   )
+                  })()
                 ) : section === "offline" ? (
-                  upcomingOffline.length === 0 ? (
-                    <div className="text-center py-12 text-gray-400 text-xs font-medium">No patients in consultation</div>
-                  ) : (
-                    upcomingOffline.map(appt => {
+                  (() => {
+                    const visibleOffline = patientSearch.trim()
+                      ? upcomingOffline.filter(a => matchesApptSearch(a, patientSearch))
+                      : upcomingOffline;
+                    return visibleOffline.length === 0 ? (
+                      <div className="text-center py-12 text-gray-400 text-xs font-medium">
+                        {patientSearch.trim() ? "No matching offline consultations" : "No patients in consultation"}
+                      </div>
+                    ) : (
+                      visibleOffline.map(appt => {
                       const isSelected = selectedApptId === appt.id;
                       const isInProgress = appt.status === "in_progress";
                       const pCode = appt.patient?.patientCode || (appt.patient?.id ? `P${String(appt.patient.id).padStart(3, "0")}` : `P${String(appt.id).padStart(3, "0")}`);
@@ -3719,13 +4158,22 @@ export default function DoctorPortal() {
                       );
                     })
                   )
+                  })()
                 ) : section === "rxneeded" ? (
-                  rxNeeded.length === 0 ? (
+                  (() => {
+                    const visibleRx = patientSearch.trim()
+                      ? rxNeeded.filter(a => matchesApptSearch(a, patientSearch))
+                      : rxNeeded;
+                    return visibleRx.length === 0 ? (
                     <div className="text-center py-12 text-emerald-600 text-xs font-bold flex flex-col items-center gap-2">
-                      <CheckCircle2 size={24} /> All prescriptions uploaded!
+                        {patientSearch.trim() ? (
+                          <><Search size={24} className="text-gray-300" /><span className="text-gray-400 font-medium">No matching patients found</span></>
+                        ) : (
+                          <><CheckCircle2 size={24} /> All prescriptions uploaded!</>
+                        )}
                     </div>
                   ) : (
-                    rxNeeded.map(appt => {
+                      visibleRx.map(appt => {
                       const isSelected = selectedApptId === appt.id;
                       const pCode = appt.patient?.patientCode || (appt.patient?.id ? `P${String(appt.patient.id).padStart(3, "0")}` : `P${String(appt.id).padStart(3, "0")}`);
                       return (
@@ -3751,10 +4199,13 @@ export default function DoctorPortal() {
                           </p>
                         </div>
                       );
-                    })
-                  )
+                      })
+                    )
+                  })()
                 ) : section === "patients" ? (
-                  filteredPatients.length === 0 ? (
+                  patientsLoading ? (
+                    <div role="status" className="text-center py-12 text-gray-400 text-xs font-medium">Loading patient records…</div>
+                  ) : filteredPatients.length === 0 ? (
                     <div className="text-center py-12 text-gray-400 text-xs font-medium">
                       {patientSearch.trim() ? "No matching patients found" : "No patients registered"}
                     </div>
@@ -4149,6 +4600,7 @@ export default function DoctorPortal() {
                                       ? doc.objectPath
                                       : `${BASE}/api/storage${doc.objectPath?.startsWith("/") ? "" : "/"}${doc.objectPath || ""}?download=1&filename=${encodeURIComponent(doc.name)}`;
                                     try {
+                                      const { downloadFileDirectly } = await import("@/lib/prescription-download");
                                       await downloadFileDirectly(docUrl, doc.name);
                                     } catch (err: any) {
                                       toast({
@@ -4295,6 +4747,7 @@ export default function DoctorPortal() {
                         });
                       },
                       handleDownload: async () => {
+                        const { downloadFileDirectly } = await import("@/lib/prescription-download");
                         await downloadFileDirectly(downloadUrl, fileName);
                       },
                       handleEdit: onEditThisRx,
@@ -4353,7 +4806,9 @@ export default function DoctorPortal() {
                         });
                       },
                       handleDownload: () => {
-                        downloadPrescriptionPdf(printData, fileName);
+                        import("@/lib/prescription-download")
+                          .then(({ downloadPrescriptionPdf }) => downloadPrescriptionPdf(printData, fileName))
+                          .catch((error) => console.error("PDF generation error:", error));
                       },
                       handleEdit: onEditThisRx,
                       downloadUrl,
@@ -4552,9 +5007,40 @@ export default function DoctorPortal() {
                   <div className="min-w-0">
                     <div className="flex items-center gap-2.5 flex-wrap">
                       <h1 className="text-xl font-bold text-[#1e293b] truncate">{selectedAppt.patient.name}</h1>
+                      {selectedAppt.type === "offline" && selectedAppt.isCompanion && (
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                          Companion Consultation
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
+
+                <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
+                  {(section === "online" || section === "offline") && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCompanionError("");
+                        setCompanionPhoneError("");
+                        setCompanionAgeError("");
+                        setCompanionGenderError("");
+                        setCompanionForm({
+                          name: "",
+                          dialCode: "+91",
+                          phone: toNationalDigits(selectedAppt.patient.phone || "", "+91"),
+                          age: "",
+                          gender: "Male",
+                          symptoms: "",
+                        });
+                        setCompanionModalAppt(selectedAppt);
+                      }}
+                      className="bg-white hover:bg-gray-50 text-[#1e293b] border border-gray-200 px-3.5 py-2.5 rounded-xl font-semibold text-xs shadow-2xs transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <Plus size={14} className="text-[#D95B2F]" />
+                      <span>Add Patient</span>
+                    </button>
+                  )}
 
                 {section === "rxneeded" ? (
                   <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
@@ -4590,6 +5076,7 @@ export default function DoctorPortal() {
                     <span>Visit Completed</span>
                   </button>
                 ) : null}
+                </div>
               </div>
 
               {/* SECTION 1: SLOT & BOOKING DETAILS */}
@@ -4803,6 +5290,7 @@ export default function DoctorPortal() {
               }}
               onDownload={async (doc) => {
                 try {
+                  const { downloadFileDirectly } = await import("@/lib/prescription-download");
                   await downloadFileDirectly(doc.downloadUrl || doc.url, doc.name);
                 } catch (err: any) {
                   toast({
@@ -4891,6 +5379,142 @@ export default function DoctorPortal() {
           data={activePrintData}
           onClose={() => setActivePrintData(null)}
         />
+      )}
+
+      {/* Add Patient Modal */}
+      {companionModalAppt && (
+        <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-gray-200 shadow-2xl w-full max-w-md p-6">
+            <div className="flex items-start justify-between gap-3 mb-4">
+              <div>
+                <h3 className="text-lg font-bold text-[#1E293B]">Add Patient</h3>
+                <p className="text-xs text-[#64748B] mt-0.5">
+                  Linked to {companionModalAppt.patient.name}. Separate record &amp; unpaid bill will be created.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCompanionModalAppt(null)}
+                className="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {companionError && (
+              <div className="mb-3 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-[#222222] flex items-center gap-2">
+                <AlertCircle size={14} className="text-[#DC2626] shrink-0" />
+                <span>{companionError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleCreateCompanion} className="space-y-3.5">
+              {/* Full Name */}
+              <div>
+                <label className="block text-xs font-semibold text-[#475569] mb-1">Full Name *</label>
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  value={companionForm.name}
+                  onChange={(e) => setCompanionForm((f) => ({ ...f, name: e.target.value }))}
+                  placeholder="Enter patient's full name"
+                  className="w-full h-10 px-3 rounded-xl border border-gray-200 text-sm text-[#1E293B] outline-none focus:border-[#D95B2F]"
+                />
+              </div>
+
+              {/* Mobile Number with country selector */}
+              <div>
+                <label className="block text-xs font-semibold text-[#475569] mb-1">Mobile Number *</label>
+                <PhoneFieldWithCountry
+                  dialCode={companionForm.dialCode}
+                  phone={companionForm.phone}
+                  onDialCodeChange={(dc) => {
+                    setCompanionForm((f) => ({ ...f, dialCode: dc, phone: "" }));
+                    setCompanionPhoneError("");
+                  }}
+                  onPhoneChange={(p) => {
+                    setCompanionForm((f) => ({ ...f, phone: p }));
+                    setCompanionPhoneError(getPhoneError(companionForm.dialCode, p));
+                  }}
+                  error={companionPhoneError}
+                  disabled={companionSubmitting}
+                />
+              </div>
+
+              {/* Age and Gender */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[#475569] mb-1">Age *</label>
+                  <AgeField
+                    value={companionForm.age}
+                    onChange={(v) => {
+                      setCompanionForm((f) => ({ ...f, age: v }));
+                      const num = Number(v);
+                      if (!v) setCompanionAgeError("Age is required.");
+                      else if (!Number.isInteger(num) || num <= 0 || num > 150) setCompanionAgeError("Enter a valid age (1–150).");
+                      else setCompanionAgeError("");
+                    }}
+                    error={companionAgeError}
+                    disabled={companionSubmitting}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#475569] mb-1">Gender *</label>
+                  <select
+                    required
+                    value={companionForm.gender}
+                    onChange={(e) => {
+                      setCompanionForm((f) => ({ ...f, gender: e.target.value }));
+                      setCompanionGenderError("");
+                    }}
+                    className={cn(
+                      "w-full h-10 px-3 rounded-xl border text-sm text-[#1E293B] outline-none focus:border-[#D95B2F] bg-white transition-colors",
+                      companionGenderError ? "border-red-400" : "border-gray-200"
+                    )}
+                  >
+                    <option value="">Select</option>
+                    <option value="Male">Male</option>
+                    <option value="Female">Female</option>
+                    <option value="Other">Other</option>
+                  </select>
+                  {companionGenderError && <p className="text-[11px] text-red-500 font-medium mt-0.5">{companionGenderError}</p>}
+                </div>
+              </div>
+
+              {/* Symptoms */}
+              <div>
+                <label className="block text-xs font-semibold text-[#475569] mb-1">Symptoms / Reason</label>
+                <textarea
+                  rows={3}
+                  value={companionForm.symptoms}
+                  onChange={(e) => setCompanionForm((f) => ({ ...f, symptoms: e.target.value }))}
+                  placeholder="Describe symptoms or consultation reason"
+                  className="w-full p-3 rounded-xl border border-gray-200 text-sm text-[#1E293B] outline-none focus:border-[#D95B2F] resize-none"
+                />
+              </div>
+
+              <div className="flex gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setCompanionModalAppt(null)}
+                  disabled={companionSubmitting}
+                  className="flex-1 py-2.5 rounded-xl border border-gray-200 text-xs font-semibold text-[#64748B] hover:bg-gray-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={companionSubmitting}
+                  className="flex-1 py-2.5 rounded-xl bg-[#D95B2F] hover:bg-[#C84F27] text-white text-xs font-bold cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-1.5"
+                >
+                  {companionSubmitting && <Loader2 size={13} className="animate-spin" />}
+                  Register Patient
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </div>
   );

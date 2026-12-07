@@ -680,7 +680,7 @@ export async function sendSubscriptionConfirmation(opts: { to: string; name: str
   const cfg = await getSmtpConfig();
 
   if (!cfg) {
-    console.log(`\nSUBSCRIPTION CONFIRMATION -> ${to} (${name}) — SMTP not configured\n`);
+    console.log("[email] Subscription confirmation skipped; SMTP is not configured.");
     return;
   }
 
@@ -791,7 +791,7 @@ export async function sendAppointmentAckEmail(opts: {
 
   const cfg = await getSmtpConfig();
   if (!cfg) {
-    console.log(`[email] Appointment ack -> ${to} — SMTP not configured`);
+    console.log("[email] Appointment acknowledgement skipped; SMTP is not configured.");
     return;
   }
 
@@ -891,7 +891,7 @@ export async function sendOnlineMeetingLinkEmail(opts: {
 
   const cfg = await getSmtpConfig();
   if (!cfg) {
-    console.log(`[email] Meeting link -> ${to} — SMTP not configured`);
+    console.log("[email] Meeting link skipped; SMTP is not configured.");
     return;
   }
 
@@ -989,7 +989,7 @@ export async function sendAppointmentRescheduleEmail(opts: {
 
   const cfg = await getSmtpConfig();
   if (!cfg) {
-    console.log(`[email] Reschedule notification -> ${to} — SMTP not configured`);
+    console.log("[email] Reschedule notification skipped; SMTP is not configured.");
     return;
   }
 
@@ -1107,7 +1107,7 @@ export async function sendOnlineRescheduleConfirmedEmail(opts: {
 
   const cfg = await getSmtpConfig();
   if (!cfg) {
-    console.log(`[email] Reschedule confirmation -> ${to} — SMTP not configured`);
+    console.log("[email] Reschedule confirmation skipped; SMTP is not configured.");
     return;
   }
 
@@ -1394,7 +1394,7 @@ export async function sendSlotAvailabilityUpdateBroadcastEmail(details: {
           attachments: logoAttachments(),
         })
         .catch((err) => {
-          console.warn(`[email] Could not send availability notification to ${email}:`, err.message);
+          console.warn("[email] Could not send availability notification.", { code: (err as any)?.code });
         });
     }
   } catch (err: any) {
@@ -1455,7 +1455,7 @@ export async function sendAccountDeletionConfirmationEmail(opts: {
     });
     return true;
   } catch (err: any) {
-    console.error(`[email] Failed to send account deletion confirmation email to ${to}:`, err.message);
+    console.error("[email] Failed to send account deletion confirmation email.", { code: err?.code });
     return false;
   }
 }
@@ -1476,7 +1476,7 @@ export async function sendBlockedDateNotificationEmail(opts: {
   try {
     const cfg = await getSmtpConfig();
     if (!cfg) {
-      console.log(`[email] Blocked date notice -> ${to} on ${date} — SMTP not configured`);
+      console.log("[email] Blocked date notice skipped; SMTP is not configured.");
       return false;
     }
 
@@ -1589,7 +1589,7 @@ export async function sendBlockedDateNotificationEmail(opts: {
     });
     return true;
   } catch (err: any) {
-    console.error(`[email] Failed to send blocked date notification to ${to}:`, err?.message || err);
+    console.error("[email] Failed to send blocked date notification.", { code: err?.code });
     return false;
   }
 }

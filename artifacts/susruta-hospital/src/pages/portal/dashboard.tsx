@@ -18,6 +18,7 @@ import { usePortalSectionBadges } from "@/hooks/use-portal-section-badges";
 import { playAppointmentChime } from "@/lib/sound";
 import { BookingWizard } from "./BookingWizard";
 import { patientApi } from "@/lib/patient-api";
+import { apiFetch } from "@/lib/api-fetch";
 import { VideoCall, GuestLinkCard, CallDocumentUpload } from "@/components/VideoCall";
 import { useActiveCall } from "@/context/ActiveCallContext";
 import PatientProfile from "@/components/portal/PatientProfile";
@@ -954,6 +955,7 @@ export default function PatientDashboard() {
   const [onlineAppts, setOnlineAppts] = useState<OnlineAppt[]>([]);
   const [physicalAppts, setPhysicalAppts] = useState<PhysicalAppt[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [joinPopup, setJoinPopup] = useState<{ apptId: number } | null>(null);
   const [directCall, setDirectCall] = useState<DirectCall | null>(null);
   const [directCallPopup, setDirectCallPopup] = useState<DirectCall | null>(null);
@@ -1206,11 +1208,12 @@ export default function PatientDashboard() {
   activeCallRef.current = activeCall;
 
   async function patientFetch(path: string, opts?: RequestInit) {
-    const r = await fetch(`${BASE}/api/patient${path}`, { credentials: "include", ...opts });
+    const r = await apiFetch(`${BASE}/api/patient${path}`, opts);
     if (r.status === 401) {
       nav("/portal", { replace: true });
       return null;
     }
+    if (!r.ok) throw new Error("patient_data_unavailable");
     return r.json();
   }
 
@@ -1238,7 +1241,7 @@ export default function PatientDashboard() {
     if (!silent) setLoading(true);
     try {
       // 1. Verify patient session first before firing other queries
-      const meRes = await fetch(`${BASE}/api/patient/me`, { credentials: "include" });
+      const meRes = await apiFetch(`${BASE}/api/patient/me`);
       if (!meRes.ok) {
         nav("/portal", { replace: true });
         return;
@@ -1249,23 +1252,33 @@ export default function PatientDashboard() {
         return;
       }
       setPatient(me);
+      setLoadError("");
 
-      // 2. Only fetch patient records if authenticated
-      const [myOnline, myPhysical, settings, myDocs, activeDirect] = await Promise.all([
-        fetch(`${BASE}/api/online-appointments/mine`, { credentials: "include" }).then(r => r.ok ? r.json() : []),
+      // 2. Only fetch patient records if authenticated; tolerate partial failures on secondary endpoints
+      const [onlineRes, physicalRes, settingsRes, docsRes, directRes] = await Promise.allSettled([
+        apiFetch(`${BASE}/api/online-appointments/mine`).then(r => r.ok ? r.json() : Promise.reject(new Error("appointments_unavailable"))),
         patientFetch("/appointments"),
-        fetch(`${BASE}/api/admin/settings`).then(async r => r.ok ? await r.json() as { phonepeQrObjectPath?: string | null } : null),
-        fetch(`${BASE}/api/patient/documents`, { credentials: "include" }).then(r => r.ok ? r.json() : []),
-        fetch(`${BASE}/api/direct-calls/patient/active`, { credentials: "include" }).then(r => r.ok ? r.json() : null),
+        apiFetch(`${BASE}/api/admin/settings`).then(async r => r.ok ? await r.json() as { phonepeQrObjectPath?: string | null } : null),
+        apiFetch(`${BASE}/api/patient/documents`).then(r => r.ok ? r.json() : Promise.reject(new Error("documents_unavailable"))),
+        apiFetch(`${BASE}/api/direct-calls/patient/active`).then(r => r.ok ? r.json() : Promise.reject(new Error("calls_unavailable"))),
       ]);
-      setOnlineAppts(myOnline ?? []);
-      setPhysicalAppts(myPhysical ?? []);
-      setPatientDocs(myDocs ?? []);
-      setDirectCall(activeDirect ?? null);
+      if (onlineRes.status === "rejected" && physicalRes.status === "rejected") {
+        throw onlineRes.reason || physicalRes.reason;
+      }
+      const myOnline = onlineRes.status === "fulfilled" ? onlineRes.value : null;
+      const myPhysical = physicalRes.status === "fulfilled" ? physicalRes.value : null;
+      const settings = settingsRes.status === "fulfilled" ? settingsRes.value : null;
+      const myDocs = docsRes.status === "fulfilled" ? docsRes.value : null;
+      const activeDirect = directRes.status === "fulfilled" ? directRes.value : null;
+
+      if (myOnline) setOnlineAppts(myOnline);
+      if (myPhysical) setPhysicalAppts(myPhysical);
+      if (myDocs) setPatientDocs(myDocs);
+      if (directRes.status === "fulfilled") setDirectCall(activeDirect ?? null);
       if (activeDirect && !(activeCallRef.current?.directCallId === activeDirect.id)) {
         setDirectCallPopup(activeDirect);
       }
-      phonepeQrRef.current = settings?.phonepeQrObjectPath ?? null;
+      if (settings) phonepeQrRef.current = settings?.phonepeQrObjectPath ?? null;
 
       // If patient is currently in an appointment call but appointment was completed or ended by doctor
       if (activeCallRef.current?.apptId) {
@@ -1277,7 +1290,14 @@ export default function PatientDashboard() {
         }
       }
     } catch (err) {
-      console.error("[PatientDashboard] Error loading data:", err);
+      setPatient(null);
+      setOnlineAppts([]);
+      setPhysicalAppts([]);
+      setPatientDocs([]);
+      setDirectCall(null);
+      setLoadError(err instanceof Error && err.name === "TimeoutError"
+        ? "The server took too long to respond. Check your connection and try again."
+        : "We couldn’t load your patient information. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -1352,9 +1372,12 @@ export default function PatientDashboard() {
 
     const pollInterval = setInterval(() => {
       loadData(true);
-    }, 10000);
+    }, 30000);
 
+    const closeEs = () => es.close();
+    window.addEventListener("pagehide", closeEs);
     return () => {
+      window.removeEventListener("pagehide", closeEs);
       es.close();
       clearInterval(pollInterval);
     };
@@ -1500,6 +1523,7 @@ export default function PatientDashboard() {
 
   return (
     <div className="min-h-screen md:h-screen flex flex-col md:flex-row w-full bg-[#f8faf9] font-sans font-['DM_Sans',sans-serif] md:overflow-hidden [&_h1]:font-sans [&_h2]:font-sans [&_h3]:font-sans [&_h4]:font-sans overflow-x-hidden">
+      {loadError && <div role="alert" className="fixed top-3 left-1/2 -translate-x-1/2 z-[100] flex items-center gap-3 rounded-lg border border-red-200 bg-white px-4 py-3 text-sm text-red-800 shadow-lg"><span>{loadError}</span><button type="button" className="font-semibold underline" onClick={() => loadData()}>Retry</button></div>}
       <AnimatePresence>
         {showBooking && (
           <BookingWizard

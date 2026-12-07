@@ -1,5 +1,5 @@
 import { db, siteSettingsTable, patientsTable, type Patient } from "@workspace/db";
-import { eq, sql, or, desc, and } from "drizzle-orm";
+import { eq, sql, or, desc, and, inArray } from "drizzle-orm";
 
 export function getNextPrefix(prefix: string): string | null {
   const chars = (prefix || "A").toUpperCase().trim().split("");
@@ -172,6 +172,66 @@ export async function findExistingPatientByPhoneOrEmail(
     .limit(1);
 
   return existing ?? null;
+}
+
+/**
+ * Batch-resolves existing active patients by 10-digit phone number or lowercased email
+ * in a single query, avoiding N+1 lookups in appointment list endpoints.
+ */
+export async function batchFindPatientsByPhoneOrEmail(
+  lookups: Array<{ phone?: string | null; email?: string | null }>
+): Promise<{ byPhone: Map<string, Patient>; byEmail: Map<string, Patient> }> {
+  const byPhone = new Map<string, Patient>();
+  const byEmail = new Map<string, Patient>();
+
+  const phones = new Set<string>();
+  const emails = new Set<string>();
+
+  for (const item of lookups) {
+    if (item.phone) {
+      const cleanDigits = item.phone.replace(/\D/g, "").slice(-10);
+      if (cleanDigits.length === 10) phones.add(cleanDigits);
+    }
+    if (item.email && item.email.trim()) {
+      emails.add(item.email.trim().toLowerCase());
+    }
+  }
+
+  const conditions = [];
+  if (phones.size > 0) {
+    conditions.push(
+      inArray(sql`right(regexp_replace(${patientsTable.phone}, '\\D', '', 'g'), 10)`, Array.from(phones))
+    );
+  }
+  if (emails.size > 0) {
+    conditions.push(
+      inArray(sql`lower(${patientsTable.email})`, Array.from(emails))
+    );
+  }
+
+  if (conditions.length === 0) return { byPhone, byEmail };
+
+  const matched = await db
+    .select()
+    .from(patientsTable)
+    .where(and(eq(patientsTable.deleteColumn, 0), or(...conditions)));
+
+  for (const p of matched) {
+    if (p.phone) {
+      const digits = p.phone.replace(/\D/g, "").slice(-10);
+      if (digits.length === 10 && !byPhone.has(digits)) {
+        byPhone.set(digits, p);
+      }
+    }
+    if (p.email && p.email.trim()) {
+      const lower = p.email.trim().toLowerCase();
+      if (!byEmail.has(lower)) {
+        byEmail.set(lower, p);
+      }
+    }
+  }
+
+  return { byPhone, byEmail };
 }
 
 /**

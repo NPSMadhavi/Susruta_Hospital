@@ -2,6 +2,7 @@ import type { Response } from "express";
 
 const doctorClients = new Set<Response>();
 const inhouseAdminClients = new Set<Response>();
+const queueDisplayClients = new Set<Response>();
 
 export function addInhouseAdminSseClient(res: Response) {
   res.setHeader("Content-Type", "text/event-stream");
@@ -26,6 +27,36 @@ export function broadcastInHouseQueueUpdated(payload: { id: number; status?: str
   const msg = `event: queue_updated\ndata: ${JSON.stringify(payload)}\n\n`;
   for (const client of inhouseAdminClients) {
     try { client.write(msg); } catch { inhouseAdminClients.delete(client); }
+  }
+  // Mirror every queue change to the public queue-display stream
+  broadcastQueueDisplayChanged();
+}
+
+// ── Public queue-display SSE ─────────────────────────────────────────────────
+export function addQueueDisplaySseClient(res: Response) {
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
+  res.flushHeaders();
+
+  const keepAlive = setInterval(() => {
+    res.write(": keep-alive\n\n");
+  }, 25_000);
+
+  queueDisplayClients.add(res);
+
+  res.on("close", () => {
+    clearInterval(keepAlive);
+    queueDisplayClients.delete(res);
+  });
+}
+
+/** Tells every queue-display client to re-fetch the current queue snapshot. */
+export function broadcastQueueDisplayChanged() {
+  const msg = `event: queue_changed\ndata: {}\n\n`;
+  for (const client of queueDisplayClients) {
+    try { client.write(msg); } catch { queueDisplayClients.delete(client); }
   }
 }
 

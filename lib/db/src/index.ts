@@ -37,6 +37,23 @@ export const pool = new Pool({
   idleTimeoutMillis: 30000,
   max: 20,
 });
+if (process.env.NODE_ENV !== "production") {
+  pool.on("connect", (client) => {
+    const measuredClient = client as any;
+    const originalQuery = measuredClient.query.bind(client);
+    measuredClient.query = (...args: any[]) => {
+      const startedAt = Date.now();
+      const result = originalQuery(...args);
+      if (result && typeof result.then === "function") {
+        return result.finally(() => {
+          const durationMs = Date.now() - startedAt;
+          if (durationMs >= 500) console.warn("slow_database_query", { durationMs });
+        });
+      }
+      return result;
+    };
+  });
+}
 pool.on("error", (err) => {
   console.error("⚠️ Database connection error:", err.message);
 });

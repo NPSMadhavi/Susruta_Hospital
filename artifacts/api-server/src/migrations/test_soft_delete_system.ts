@@ -51,7 +51,7 @@ async function runSoftDeleteVerification() {
     if (checkRes.rows.length === 0) {
       throw new Error(`❌ Check constraint chk_${table}_delete_column MISSING on table: ${table}`);
     }
-    console.log(`✅ Table '${table}': delete_column verified (DEFAULT 0, NOT NULL, CHECK (0, 1), Indexed)`);
+  console.log("✅ Table schema verified (DEFAULT 0, NOT NULL, CHECK (0, 1), Indexed)");
   }
 
   // 2. Test CHECK constraint rejects invalid values (< 0 or > 1)
@@ -83,7 +83,7 @@ async function runSoftDeleteVerification() {
   if (initialDeleteCol !== 0) {
     throw new Error(`❌ Newly inserted testimonial delete_column is ${initialDeleteCol}, expected 0`);
   }
-  console.log(`✅ Inserted testimonial ID ${testId} with default delete_column = 0`);
+  console.log("✅ Inserted test testimonial with default delete_column = 0");
 
   // Active query should find it
   const activeBefore = await db.execute(sql`
@@ -98,7 +98,7 @@ async function runSoftDeleteVerification() {
   await db.execute(sql`
     UPDATE testimonials SET delete_column = 1 WHERE id = ${testId};
   `);
-  console.log(`✅ Simulated Delete button: SET delete_column = 1 for ID ${testId}`);
+  console.log("✅ Simulated delete for test testimonial.");
 
   // Normal query should NOT find it
   const activeDuring = await db.execute(sql`
@@ -116,15 +116,15 @@ async function runSoftDeleteVerification() {
   if (physicalCheck.rows.length === 0 || physicalCheck.rows[0].delete_column !== 1) {
     throw new Error("❌ Physical record was deleted or has incorrect delete_column!");
   }
-  console.log(`✅ Verified physical record still exists in database with delete_column = 1`);
+  console.log("✅ Verified physical record still exists in database with delete_column = 1");
 
   // SQL-Based Restoration: Direct PostgreSQL SQL query
   console.log(`\n--- TEST 4: Direct PostgreSQL SQL Restore ---`);
-  console.log(`Executing: UPDATE testimonials SET delete_column = 0 WHERE id = ${testId};`);
+  console.log("Executing testimonial restore query.");
   const restoreRes = await db.execute(sql`
     UPDATE testimonials SET delete_column = 0 WHERE id = ${testId} AND delete_column = 1;
   `);
-  console.log(`✅ Restored ${restoreRes.rowCount} row(s) via direct SQL query`);
+  console.log("✅ Restored test testimonial via direct SQL query.");
 
   // Normal query should IMMEDIATELY find it again
   const activeAfter = await db.execute(sql`
@@ -133,11 +133,11 @@ async function runSoftDeleteVerification() {
   if (activeAfter.rows.length === 0 || activeAfter.rows[0].delete_column !== 0) {
     throw new Error("❌ Active query failed to find restored testimonial!");
   }
-  console.log(`✅ Active query successfully found restored testimonial: ${activeAfter.rows[0].patient_name} (delete_column = ${activeAfter.rows[0].delete_column})`);
+  console.log("✅ Active query successfully found restored testimonial.");
 
   // Clean up test testimonial
   await db.execute(sql`DELETE FROM testimonials WHERE id = ${testId};`);
-  console.log(`🧹 Cleaned up test testimonial ID ${testId}`);
+  console.log("🧹 Cleaned up test testimonial.");
 
   // 4. Test Cascade Soft Delete on Appointments & Prescriptions
   console.log("\n--- TEST 5: Appointments & Cascade Soft Delete ---");
@@ -154,7 +154,7 @@ async function runSoftDeleteVerification() {
     RETURNING id;
   `);
   const rxId = rxInsert.rows[0].id;
-  console.log(`✅ Inserted appointment ID ${apptId} and prescription ID ${rxId}`);
+  console.log("✅ Inserted test appointment and prescription.");
 
   // Perform soft delete on appointment + prescription
   await db.execute(sql`

@@ -2,10 +2,11 @@ import { Router } from "express";
 import bcrypt from "bcryptjs";
 import { randomBytes } from "crypto";
 import { z } from "zod";
-import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import {
   db,
   appointmentsTable,
+  customDayTimingsTable,
   offlineQrTokensTable,
   patientsTable,
   prescriptionsTable,
@@ -24,19 +25,19 @@ import {
   requireInHouseAdmin,
   verifyInHouseAdminSession,
 } from "../lib/inhouse-admin-auth";
-import { findExistingPatientByPhoneOrEmail, searchPatients } from "../lib/patient-id";
-import { formatToken } from "../lib/token-utils";
+import { batchFindPatientsByPhoneOrEmail, searchPatients } from "../lib/patient-id";
+import { logAuditEvent } from "../lib/audit-logger";
+import { canStartInhouseConsultation, selectInhouseQueueCandidates } from "../lib/inhouse-queue-workflow";
 import { sendAppointmentRescheduleEmail } from "../lib/email";
 import { getFrontendUrl, notifyPatientAppointmentUpdated } from "./patient";
 import {
   MAX_ACTIVE_QUEUE_PER_SESSION,
-  allocateQueuePosition,
   allocateSessionToken,
   getFullAppointment,
   handleOfflineRegister,
   isMorningSessionEnded,
   notifyAdminAppointmentUpdated,
-  promoteNextInSessionQueue,
+  parseTimeToMinutes,
   serializeAppt,
 } from "./appointments";
 import {
@@ -47,6 +48,18 @@ import {
 
 function todayIST(): string {
   return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+}
+
+function nowISTMinutes(): number {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(new Date());
+  const hour = parseInt(parts.find((p) => p.type === "hour")?.value || "0", 10);
+  const minute = parseInt(parts.find((p) => p.type === "minute")?.value || "0", 10);
+  return hour * 60 + minute;
 }
 
 const ALLOWED_STATUSES = [
@@ -196,6 +209,9 @@ async function fetchSerializedAppointments(whereClause: any, orderByClauses: any
       sessionName: appointmentsTable.sessionName,
       tokenNumber: appointmentsTable.tokenNumber,
       tokenStatus: appointmentsTable.tokenStatus,
+      isCompanion: appointmentsTable.isCompanion,
+      parentAppointmentId: appointmentsTable.parentAppointmentId,
+      parentOnlineAppointmentId: appointmentsTable.parentOnlineAppointmentId,
       patientCode: patientsTable.patientCode,
       age: patientsTable.age,
       gender: patientsTable.gender,
@@ -206,15 +222,22 @@ async function fetchSerializedAppointments(whereClause: any, orderByClauses: any
     .where(whereClause)
     .orderBy(...orderByClauses);
 
-  for (const a of appts) {
-    if (!a.patientCode) {
-      const existing = await findExistingPatientByPhoneOrEmail(a.patientPhone, a.patientEmail);
+  const missingCodeAppts = appts.filter((a) => !a.patientCode);
+  if (missingCodeAppts.length > 0) {
+    const { byPhone, byEmail } = await batchFindPatientsByPhoneOrEmail(
+      missingCodeAppts.map((a) => ({ phone: a.patientPhone, email: a.patientEmail }))
+    );
+    for (const a of missingCodeAppts) {
+      const digits = a.patientPhone ? a.patientPhone.replace(/\D/g, "").slice(-10) : "";
+      const email = a.patientEmail ? a.patientEmail.trim().toLowerCase() : "";
+      const existing = (digits.length === 10 ? byPhone.get(digits) : undefined) || (email ? byEmail.get(email) : undefined);
       if (existing) {
         a.patientCode = existing.patientCode;
         if (a.age === null) a.age = existing.age;
         if (!a.gender) a.gender = existing.gender;
         if (!a.address) a.address = existing.address;
         if (!a.patientId) {
+          a.patientId = existing.id;
           db.update(appointmentsTable)
             .set({ patientId: existing.id })
             .where(eq(appointmentsTable.id, a.id))
@@ -242,27 +265,18 @@ async function fetchSerializedAppointments(whereClause: any, orderByClauses: any
   }
 
   const frontendUrl = getFrontendUrl(req);
-  return Promise.all(
-    appts.map(async (a) => {
+  const tokensToInsert: Array<{ token: string; patientId: number; appointmentId: number; expiresAt: Date }> = [];
+  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+
+  const serialized = appts.map((a) => {
       let uploadToken = tokenMap.get(a.id) || null;
       if (!uploadToken && a.notes && typeof a.notes === "string" && a.notes.includes("uploadToken")) {
         try {
           const parsed = JSON.parse(a.notes);
           if (parsed.uploadToken && typeof parsed.uploadToken === "string") {
-            const tok: string = parsed.uploadToken;
-            uploadToken = tok;
+            uploadToken = parsed.uploadToken;
             if (a.patientId) {
-              const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
-              await db
-                .insert(offlineQrTokensTable)
-                .values({
-                  token: tok,
-                  patientId: a.patientId,
-                  appointmentId: a.id,
-                  expiresAt,
-                })
-                .onConflictDoNothing()
-                .catch(() => {});
+              tokensToInsert.push({ token: parsed.uploadToken, patientId: a.patientId, appointmentId: a.id, expiresAt });
             }
           }
         } catch {}
@@ -270,18 +284,7 @@ async function fetchSerializedAppointments(whereClause: any, orderByClauses: any
 
       if (!uploadToken && a.patientId) {
         uploadToken = randomBytes(32).toString("hex");
-        const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
-        try {
-          await db
-            .insert(offlineQrTokensTable)
-            .values({
-              token: uploadToken,
-              patientId: a.patientId,
-              appointmentId: a.id,
-              expiresAt,
-            })
-            .onConflictDoNothing();
-        } catch {}
+        tokensToInsert.push({ token: uploadToken, patientId: a.patientId, appointmentId: a.id, expiresAt });
       }
 
       const uploadUrl = uploadToken
@@ -295,8 +298,13 @@ async function fetchSerializedAppointments(whereClause: any, orderByClauses: any
         gender: a.gender ?? null,
         address: a.address ?? null,
       };
-    })
-  );
+  });
+
+  if (tokensToInsert.length > 0) {
+    db.insert(offlineQrTokensTable).values(tokensToInsert).onConflictDoNothing().catch(() => {});
+  }
+
+  return serialized;
 }
 
 // ── GET /api/inhouse-admin/appointments (Date-filtered, defaults to today) ──
@@ -330,12 +338,12 @@ router.get("/appointments", requireInHouseAdmin, async (req, res) => {
           asc(appointmentsTable.id),
         ];
 
-    if (!isAllDates && targetDate === today) {
-      await db.transaction(async (tx) => {
-        await promoteNextInSessionQueue(tx, today, "morning");
-        await promoteNextInSessionQueue(tx, today, "evening");
-      });
-    }
+    await db.transaction(async (tx) => {
+      await resetExpiredInhouseAppointments(tx, isAllDates ? "all" : targetDate);
+      if (!isAllDates && targetDate === today) {
+        await promoteInhouseQueue(tx, today);
+      }
+    });
 
     const eveningQueueActive = isAllDates
       ? await isMorningSessionEnded(db, today)
@@ -363,10 +371,11 @@ router.get("/appointments", requireInHouseAdmin, async (req, res) => {
 router.get("/appointments/today", requireInHouseAdmin, async (req, res) => {
   try {
     const today = todayIST();
-    await db.transaction(async (tx) => {
-      await promoteNextInSessionQueue(tx, today, "morning");
-      await promoteNextInSessionQueue(tx, today, "evening");
+    const promoted = await db.transaction(async (tx) => {
+      await resetExpiredInhouseAppointments(tx, today);
+      return promoteInhouseQueue(tx, today);
     });
+    await broadcastInhousePromotions(promoted);
     const eveningQueueActive = await isMorningSessionEnded(db, today);
 
     const serializedList = await fetchSerializedAppointments(
@@ -459,6 +468,18 @@ router.patch("/appointments/:id/status", requireInHouseAdmin, async (req, res) =
   }
 
   const nextStatus = parsed.data.status;
+  if (["arrived", "in_queue", "in_progress", "completed", "cancelled"].includes(nextStatus)) {
+    res.status(409).json({ error: "transition_requires_workflow", message: "Use the dedicated arrival, payment, queue, or doctor workflow for this status transition." });
+    return;
+  }
+  if (nextStatus === "pending" && !["pending", "confirmed"].includes(existing.status)) {
+    res.status(409).json({ error: "invalid_status_transition", message: "Only pending or confirmed appointments can return to Pending." });
+    return;
+  }
+  if (nextStatus === "confirmed" && existing.status !== "pending") {
+    res.status(409).json({ error: "invalid_status_transition", message: "Only pending appointments can be confirmed." });
+    return;
+  }
   const updates: Record<string, unknown> = { status: nextStatus };
   if (nextStatus === "arrived" && !existing.arrivedAt) {
     updates.arrivedAt = new Date();
@@ -497,6 +518,8 @@ router.patch("/appointments/:id/arrive", requireInHouseAdmin, async (req, res) =
   }
 
   const result = await db.transaction(async (tx) => {
+    const scheduledDate = await lockAppointmentQueue(tx, id);
+    if (!scheduledDate) return { errorStatus: 404 as const, error: "not_found", message: "Appointment not found." };
     await tx.execute(sql`SELECT id FROM public.appointments WHERE id = ${id} AND delete_column = 0 FOR UPDATE`);
     const [appt] = await tx
       .select()
@@ -506,10 +529,13 @@ router.patch("/appointments/:id/arrive", requireInHouseAdmin, async (req, res) =
     if (!appt) {
       return { errorStatus: 404 as const, error: "not_found", message: "Appointment not found." };
     }
-    if (appt.status === "arrived") {
-      return { alreadyArrived: true, updated: appt };
+    if (appt.date !== scheduledDate) {
+      return { errorStatus: 409 as const, error: "schedule_changed", message: "The appointment was rescheduled. Refresh and try again." };
     }
-    if (!["pending", "confirmed"].includes(appt.status)) {
+    if (appt.status === "in_queue") {
+      return { alreadyArrived: true, updated: appt, promoted: [] };
+    }
+    if (!["pending", "confirmed", "arrived"].includes(appt.status)) {
       return {
         errorStatus: 400 as const,
         error: "invalid_status",
@@ -517,16 +543,39 @@ router.patch("/appointments/:id/arrive", requireInHouseAdmin, async (req, res) =
       };
     }
 
-    const [updated] = await tx
+    if (appt.date !== todayIST()) {
+      return { errorStatus: 400 as const, error: "not_today", message: "Arrival can only be confirmed on the appointment date." };
+    }
+
+    if (appt.arrivedAt) {
+      let arrivedAppointment = appt;
+      if (appt.status !== "arrived") {
+        const [normalized] = await tx
+          .update(appointmentsTable)
+          .set({ status: "arrived" })
+          .where(and(eq(appointmentsTable.id, id), inArray(appointmentsTable.status, ["pending", "confirmed"])))
+          .returning();
+        arrivedAppointment = normalized || appt;
+      }
+      const promoted = arrivedAppointment.paymentStatus === "paid" ? await promoteInhouseQueue(tx, arrivedAppointment.date) : [];
+      return {
+        alreadyArrived: true,
+        updated: promoted.find((row: any) => row.id === id) || arrivedAppointment,
+        promoted,
+      };
+    }
+
+    const [arrived] = await tx
       .update(appointmentsTable)
       .set({
-        arrivedAt: appt.arrivedAt ?? new Date(),
+        arrivedAt: new Date(),
         status: "arrived",
       })
       .where(and(eq(appointmentsTable.id, id), eq(appointmentsTable.deleteColumn, 0)))
       .returning();
 
-    return { alreadyArrived: false, updated };
+    const promoted = appt.paymentStatus === "paid" ? await promoteInhouseQueue(tx, appt.date) : [];
+    return { alreadyArrived: false, updated: promoted.find((row: any) => row.id === id) || arrived, promoted };
   });
 
   if ("errorStatus" in result && result.errorStatus) {
@@ -535,12 +584,16 @@ router.patch("/appointments/:id/arrive", requireInHouseAdmin, async (req, res) =
   }
 
   if (!result.alreadyArrived && result.updated) {
+    const wasPromoted = (result.promoted || []).some((row: any) => row.id === result.updated.id);
     if (result.updated.patientId) {
       notifyPatientAppointmentUpdated(result.updated.patientId);
     }
-    broadcastInHouseQueueUpdated({ id: result.updated.id, status: "arrived" });
-    notifyAdminAppointmentUpdated({ id: result.updated.id, status: "arrived" });
+    if (!wasPromoted) {
+      broadcastInHouseQueueUpdated({ id: result.updated.id, status: result.updated.status });
+      notifyAdminAppointmentUpdated({ id: result.updated.id, status: result.updated.status });
+    }
   }
+  await broadcastInhousePromotions(result.promoted || []);
   const serialized = await getFullAppointment(id, req);
   res.json(serialized);
 });
@@ -568,6 +621,27 @@ router.post("/appointments/bulk-reschedule", requireInHouseAdmin, async (req, re
   }
 
   const normalizedSession = sessionName === "evening" ? "evening" : "morning";
+  if (date === today) {
+    const [hh, mm] = new Date()
+      .toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata", hour12: false, hour: "2-digit", minute: "2-digit" })
+      .split(":")
+      .map(Number);
+    const nowMinutes = (hh || 0) * 60 + (mm || 0);
+    if (normalizedSession === "morning" && nowMinutes >= 13 * 60 + 30) {
+      res.status(400).json({
+        error: "session_ended",
+        message: "Morning session (10:00 AM – 1:30 PM) has already ended for today. Please select Evening or a future date.",
+      });
+      return;
+    }
+    if (normalizedSession === "evening" && nowMinutes >= 22 * 60) {
+      res.status(400).json({
+        error: "session_ended",
+        message: "Evening session (6:00 PM – 10:00 PM) has already ended for today. Please select a future date.",
+      });
+      return;
+    }
+  }
   const resolvedTimeSlot =
     typeof timeSlot === "string" && timeSlot.trim()
       ? timeSlot.trim()
@@ -576,6 +650,8 @@ router.post("/appointments/bulk-reschedule", requireInHouseAdmin, async (req, re
       : "06:00 PM – 10:00 PM";
 
   const updatedList = await db.transaction(async (tx) => {
+    await lockInhouseQueue(tx, date);
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`token_alloc_${date}`}))`);
     const idListSql = sql.join(ids.map((n: number) => sql`${n}`), sql`, `);
     await tx.execute(sql`SELECT id FROM public.appointments WHERE id IN (${idListSql}) AND delete_column = 0 FOR UPDATE`);
     const existingRows = await tx
@@ -590,9 +666,34 @@ router.post("/appointments/bulk-reschedule", requireInHouseAdmin, async (req, re
       if (appt.notes) {
         try {
           notesObj = JSON.parse(appt.notes);
-        } catch {}
+        } catch {
+          notesObj = { freeformNotes: appt.notes };
+        }
       }
       notesObj.sessionName = normalizedSession;
+      const rescheduleHistory = Array.isArray(notesObj.inhouseRescheduleHistory)
+        ? notesObj.inhouseRescheduleHistory
+        : [];
+      const oldTokenNumber = appt.tokenNumber ?? (Number(notesObj.tokenNumber) || null);
+      rescheduleHistory.push({
+        date: appt.date,
+        sessionName: appt.sessionName,
+        timeSlot: appt.timeSlot,
+        tokenNumber: oldTokenNumber,
+        rescheduledAt: new Date().toISOString(),
+      });
+      notesObj.inhouseRescheduleHistory = rescheduleHistory;
+      let allocatedToken = await allocateSessionToken(tx, date, normalizedSession, 999);
+      if (oldTokenNumber && allocatedToken.tokenNumber === oldTokenNumber) {
+        await tx.update(appointmentsTable).set({
+          date,
+          sessionName: normalizedSession,
+          tokenNumber: allocatedToken.tokenNumber,
+        }).where(eq(appointmentsTable.id, appt.id));
+        allocatedToken = await allocateSessionToken(tx, date, normalizedSession, 999);
+      }
+      notesObj.token = allocatedToken.tokenStr;
+      notesObj.tokenNumber = allocatedToken.tokenNumber;
 
       const [updated] = await tx
         .update(appointmentsTable)
@@ -602,6 +703,8 @@ router.post("/appointments/bulk-reschedule", requireInHouseAdmin, async (req, re
           timeSlot: resolvedTimeSlot,
           status: "pending",
           rescheduleChosen: "priority",
+          tokenNumber: allocatedToken.tokenNumber,
+          tokenStatus: "waiting",
           arrivedAt: null,
           queueEnteredAt: null,
           queuePosition: null,
@@ -756,6 +859,168 @@ function resolveSessionKey(appt: { sessionName: string | null; timeSlot: string 
   return "morning";
 }
 
+async function isEveningSessionEnded(tx: any, date: string): Promise<boolean> {
+  const today = todayIST();
+  if (date < today) return true;
+  if (date > today) return false;
+
+  const [customTiming] = await tx
+    .select({ eveningEnd: customDayTimingsTable.eveningEnd })
+    .from(customDayTimingsTable)
+    .where(and(eq(customDayTimingsTable.date, date), eq(customDayTimingsTable.deleteColumn, 0)));
+
+  const [settings] = await tx
+    .select({ tokenEveningEnd: siteSettingsTable.tokenEveningEnd })
+    .from(siteSettingsTable);
+
+  const configuredEndStr = customTiming?.eveningEnd || settings?.tokenEveningEnd || null;
+  const eveningEndMinutes = parseTimeToMinutes(configuredEndStr, 22 * 60);
+
+  return nowISTMinutes() >= eveningEndMinutes;
+}
+
+/**
+ * Moves any non-completed, non-cancelled appointments whose date and session end time
+ * have passed back to `pending` so they appear under Pending and can be rescheduled.
+ */
+async function resetExpiredInhouseAppointments(tx: any, targetDate: string | "all") {
+  const today = todayIST();
+  if (targetDate !== "all" && targetDate > today) return;
+
+  const dateCondition =
+    targetDate === "all"
+      ? lte(appointmentsTable.date, today)
+      : eq(appointmentsTable.date, targetDate);
+
+  const rows = await tx
+    .select()
+    .from(appointmentsTable)
+    .where(
+      and(
+        eq(appointmentsTable.deleteColumn, 0),
+        dateCondition,
+        sql`${appointmentsTable.status} NOT IN ('pending', 'completed', 'cancelled')`
+      )
+    );
+
+  if (rows.length === 0) return;
+
+  const sessionEndCache = new Map<string, { morning: boolean; evening: boolean }>();
+
+  for (const appt of rows) {
+    let ended = sessionEndCache.get(appt.date);
+    if (!ended) {
+      if (appt.date < today) {
+        ended = { morning: true, evening: true };
+      } else {
+        ended = {
+          morning: await isMorningSessionEnded(tx, appt.date),
+          evening: await isEveningSessionEnded(tx, appt.date),
+        };
+      }
+      sessionEndCache.set(appt.date, ended);
+    }
+
+    const session = resolveSessionKey(appt);
+    const isExpired = session === "evening" ? ended.evening : ended.morning;
+    if (!isExpired) continue;
+
+    await tx
+      .update(appointmentsTable)
+      .set({
+        status: "pending",
+        queueEnteredAt: null,
+        queuePosition: null,
+        ...(appt.schedulingType === "TOKEN_BASED" ? { tokenStatus: "waiting" } : {}),
+      })
+      .where(
+        and(
+          eq(appointmentsTable.id, appt.id),
+          sql`${appointmentsTable.status} NOT IN ('pending', 'completed', 'cancelled')`
+        )
+      );
+  }
+}
+
+/** In-House Admin queue allocation. Kept local so Admin's shared queue workflow is unchanged. */
+async function promoteInhouseQueue(tx: any, date: string) {
+  await lockInhouseQueue(tx, date);
+  const today = todayIST();
+  if (date !== today) return [];
+  await resetExpiredInhouseAppointments(tx, date);
+  const rows = await tx
+    .select()
+    .from(appointmentsTable)
+    .where(and(eq(appointmentsTable.date, date), eq(appointmentsTable.deleteColumn, 0)));
+  const sessionName = (await isMorningSessionEnded(tx, date)) ? "evening" : "morning";
+  let queueCount = rows.filter((row: any) => row.status === "in_queue" && resolveSessionKey(row) === sessionName).length;
+  let queuePosition = rows.reduce((max: number, row: any) => Math.max(max, row.queuePosition || 0), 0);
+  if (queueCount >= MAX_ACTIVE_QUEUE_PER_SESSION) return [];
+
+  const candidates = selectInhouseQueueCandidates(
+    rows as any[],
+    sessionName,
+    MAX_ACTIVE_QUEUE_PER_SESSION - queueCount,
+    (row: any) => resolveSessionKey(row)
+  );
+
+  const promoted = [];
+  for (const candidate of candidates) {
+    if (queueCount >= MAX_ACTIVE_QUEUE_PER_SESSION) break;
+    let notes: Record<string, any> = {};
+    try { notes = candidate.notes ? JSON.parse(candidate.notes) : {}; } catch {}
+    let tokenNumber = candidate.tokenNumber ?? null;
+    if (!tokenNumber) {
+      const allocated = await allocateSessionToken(tx, date, sessionName, 999);
+      tokenNumber = allocated.tokenNumber;
+      notes.token = allocated.tokenStr;
+      notes.tokenNumber = allocated.tokenNumber;
+    }
+    const [updated] = await tx
+      .update(appointmentsTable)
+      .set({
+        status: "in_queue",
+        sessionName,
+        tokenNumber,
+        tokenStatus: "waiting",
+        arrivedAt: candidate.arrivedAt ?? new Date(),
+        queueEnteredAt: candidate.queueEnteredAt ?? new Date(),
+        queuePosition: candidate.queuePosition ?? ++queuePosition,
+        notes: JSON.stringify(notes),
+      })
+      .where(and(eq(appointmentsTable.id, candidate.id), eq(appointmentsTable.status, "arrived")))
+      .returning();
+    if (updated) {
+      promoted.push(updated);
+      queueCount += 1;
+    }
+  }
+  return promoted;
+}
+
+async function lockInhouseQueue(tx: any, date: string) {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`inhouse_queue_${date}`}))`);
+}
+
+async function lockAppointmentQueue(tx: any, id: number): Promise<string | null> {
+  const [schedule] = await tx
+    .select({ date: appointmentsTable.date })
+    .from(appointmentsTable)
+    .where(and(eq(appointmentsTable.id, id), eq(appointmentsTable.deleteColumn, 0)));
+  if (!schedule) return null;
+  await lockInhouseQueue(tx, schedule.date);
+  return schedule.date;
+}
+
+async function broadcastInhousePromotions(promoted: any[]) {
+  for (const row of promoted) {
+    if (row.patientId) notifyPatientAppointmentUpdated(row.patientId);
+    broadcastInHouseQueueUpdated({ id: row.id, status: row.status });
+    notifyAdminAppointmentUpdated({ id: row.id, status: row.status });
+    broadcastAppointmentUpdated({ id: row.id, status: row.status, tokenNumber: row.tokenNumber });
+  }
+}
+
 // ── PATCH /api/inhouse-admin/appointments/:id/pay ────────────
 router.patch("/appointments/:id/pay", requireInHouseAdmin, async (req, res) => {
   const id = parseInt(req.params.id, 10);
@@ -771,6 +1036,8 @@ router.patch("/appointments/:id/pay", requireInHouseAdmin, async (req, res) => {
 
   try {
     const result = await db.transaction(async (tx) => {
+      const scheduledDate = await lockAppointmentQueue(tx, id);
+      if (!scheduledDate) return { errorStatus: 404 as const, error: "not_found", message: "Appointment not found." };
       await tx.execute(sql`SELECT id FROM public.appointments WHERE id = ${id} AND delete_column = 0 FOR UPDATE`);
       const [appt] = await tx
         .select()
@@ -780,16 +1047,36 @@ router.patch("/appointments/:id/pay", requireInHouseAdmin, async (req, res) => {
       if (!appt) {
         return { errorStatus: 404 as const, error: "not_found", message: "Appointment not found." };
       }
+      if (appt.date !== scheduledDate) {
+        return { errorStatus: 409 as const, error: "schedule_changed", message: "The appointment was rescheduled. Refresh and try again." };
+      }
       if (appt.status === "cancelled") {
         return { errorStatus: 400 as const, error: "invalid_status", message: "Cannot record payment for a cancelled appointment." };
       }
-      if (appt.status === "completed") {
+      if (appt.status === "completed" && !appt.isCompanion) {
         return { errorStatus: 400 as const, error: "invalid_status", message: "Appointment is already completed." };
+      }
+      if (!appt.arrivedAt && appt.status !== "arrived" && !appt.isCompanion) {
+        return { errorStatus: 409 as const, error: "arrival_required", message: "Confirm the patient's arrival before recording payment." };
       }
 
       // Idempotent guard: never create duplicate payment records or re-transition
       if (appt.paymentStatus === "paid") {
-        return { alreadyPaid: true, updated: appt };
+        let arrivedAppointment = appt;
+        if (appt.status === "pending" && appt.arrivedAt) {
+          const [normalized] = await tx
+            .update(appointmentsTable)
+            .set({ status: "arrived" })
+            .where(and(eq(appointmentsTable.id, id), eq(appointmentsTable.status, "pending")))
+            .returning();
+          arrivedAppointment = normalized || appt;
+        }
+        const activeSession = (await isMorningSessionEnded(tx, todayIST())) ? "evening" : "morning";
+        const promoted =
+          arrivedAppointment.date === todayIST() && resolveSessionKey(arrivedAppointment) === activeSession && arrivedAppointment.arrivedAt
+            ? await promoteInhouseQueue(tx, appt.date)
+            : [];
+        return { alreadyPaid: true, updated: promoted.find((row: any) => row.id === id) || arrivedAppointment, promoted };
       }
 
       let notesObj: any = {};
@@ -799,19 +1086,6 @@ router.patch("/appointments/:id/pay", requireInHouseAdmin, async (req, res) => {
         } catch {}
       }
 
-      const sessionKey = resolveSessionKey(appt) as "morning" | "evening";
-      let tokenNumber = appt.tokenNumber ?? null;
-      let token = tokenNumber ? formatToken(tokenNumber) : (notesObj.token ? formatToken(notesObj.token) : "");
-
-      // Generate a unique token ONLY after successful payment, and never generate duplicates
-      if (!tokenNumber) {
-        const allocated = await allocateSessionToken(tx, appt.date, sessionKey, 999);
-        tokenNumber = allocated.tokenNumber;
-        token = allocated.tokenStr;
-      }
-
-      notesObj.token = token;
-      notesObj.tokenNumber = tokenNumber;
       const resolvedAmount = Number(amount) || appt.paymentAmount || Number(notesObj.amount) || 200;
       notesObj.amount = resolvedAmount;
       notesObj.paymentMode = mode;
@@ -819,14 +1093,27 @@ router.patch("/appointments/:id/pay", requireInHouseAdmin, async (req, res) => {
 
       const nowTs = new Date();
       const today = todayIST();
-      const isTodayOrPastAppt = appt.date <= today;
+      const sessionKey = resolveSessionKey(appt) as "morning" | "evening";
+      const activeSession = (await isMorningSessionEnded(tx, today)) ? "evening" : "morning";
       const canQueueNow =
-        isTodayOrPastAppt &&
-        (sessionKey === "morning" || (await isMorningSessionEnded(tx, appt.date)));
+        !appt.isCompanion &&
+        !["in_progress", "completed"].includes(appt.status) &&
+        appt.date === today &&
+        sessionKey === activeSession &&
+        Boolean(appt.arrivedAt);
 
-      // Morning (or Evening after Morning end time) -> Paid + Arrived -> promote up to 3;
-      // Evening before Morning end time (or Advance future) -> Paid + Pending
-      const initialPaidStatus = canQueueNow ? "arrived" : "pending";
+      let tokenNumber = appt.tokenNumber ?? (Number(notesObj.tokenNumber) || null);
+      if (!tokenNumber) {
+        const allocated = await allocateSessionToken(tx, appt.date, sessionKey, 999);
+        tokenNumber = allocated.tokenNumber;
+        notesObj.token = allocated.tokenStr;
+        notesObj.tokenNumber = allocated.tokenNumber;
+      }
+
+      const preservedStatus =
+        appt.isCompanion || ["in_progress", "completed"].includes(appt.status)
+          ? appt.status
+          : "arrived";
 
       const [paidRow] = await tx
         .update(appointmentsTable)
@@ -836,32 +1123,24 @@ router.patch("/appointments/:id/pay", requireInHouseAdmin, async (req, res) => {
           paymentThrough: mode === "cash" ? "Cash" : "UPI",
           paymentAmount: resolvedAmount,
           paidAt: nowTs,
+          status: preservedStatus,
+          arrivedAt: appt.arrivedAt ?? nowTs,
           tokenNumber,
-          status: initialPaidStatus,
-          ...(canQueueNow
-            ? {
-                arrivedAt: appt.arrivedAt ?? nowTs,
-                tokenStatus: "waiting",
-              }
-            : {
-                arrivedAt: null,
-                queueEnteredAt: null,
-                queuePosition: null,
-                tokenStatus: "waiting",
-              }),
+          tokenStatus: appt.tokenStatus || "waiting",
           notes: JSON.stringify(notesObj),
         })
         .where(and(eq(appointmentsTable.id, id), eq(appointmentsTable.deleteColumn, 0)))
         .returning();
 
       let updated = paidRow;
+      let promoted: any[] = [];
       if (canQueueNow && paidRow) {
-        const promoted = await promoteNextInSessionQueue(tx, appt.date, sessionKey);
+        promoted = await promoteInhouseQueue(tx, appt.date);
         const match = promoted.find((p) => p.id === paidRow.id);
         if (match) updated = match;
       }
 
-      return { alreadyPaid: false, updated };
+      return { alreadyPaid: false, updated, promoted };
     });
 
     if ("errorStatus" in result && result.errorStatus) {
@@ -870,6 +1149,20 @@ router.patch("/appointments/:id/pay", requireInHouseAdmin, async (req, res) => {
     }
 
     if (!result.alreadyPaid && result.updated) {
+      if (result.updated.isCompanion) {
+        await logAuditEvent({
+          action: "COMPANION_PAYMENT_RECORDED",
+          targetType: "appointment",
+          targetId: result.updated.id,
+          status: "success",
+          details: {
+            paymentMode: mode,
+            paymentAmount: result.updated.paymentAmount,
+            consultationStatus: result.updated.status,
+          },
+          ipAddress: req.ip || null,
+        });
+      }
       if (result.updated.patientId) {
         notifyPatientAppointmentUpdated(result.updated.patientId);
       }
@@ -884,6 +1177,7 @@ router.patch("/appointments/:id/pay", requireInHouseAdmin, async (req, res) => {
         paymentStatus: result.updated.paymentStatus,
       });
     }
+    await broadcastInhousePromotions(result.promoted || []);
 
     const serialized = await getFullAppointment(id, req);
     res.json(serialized);
@@ -951,6 +1245,8 @@ router.patch("/appointments/:id/add-to-queue", requireInHouseAdmin, async (req, 
 
   const today = todayIST();
   const result = await db.transaction(async (tx) => {
+    const scheduledDate = await lockAppointmentQueue(tx, id);
+    if (!scheduledDate) return { errorStatus: 404 as const, error: "not_found", message: "Appointment not found." };
     await tx.execute(sql`SELECT id FROM public.appointments WHERE id = ${id} AND delete_column = 0 FOR UPDATE`);
     const [appt] = await tx
       .select()
@@ -960,8 +1256,11 @@ router.patch("/appointments/:id/add-to-queue", requireInHouseAdmin, async (req, 
     if (!appt) {
       return { errorStatus: 404 as const, error: "not_found", message: "Appointment not found." };
     }
-    if (appt.date > today) {
-      return { errorStatus: 400 as const, error: "future_appointment", message: "Future appointments cannot be added to today's queue before their appointment date." };
+    if (appt.date !== scheduledDate) {
+      return { errorStatus: 409 as const, error: "schedule_changed", message: "The appointment was rescheduled. Refresh and try again." };
+    }
+    if (appt.date !== today) {
+      return { errorStatus: 400 as const, error: "not_today", message: "Only today's arrived appointments can enter the queue." };
     }
     if (appt.status === "cancelled" || appt.status === "completed") {
       return { errorStatus: 400 as const, error: "invalid_status", message: `Cannot add a ${appt.status} appointment to the queue.` };
@@ -972,72 +1271,18 @@ router.patch("/appointments/:id/add-to-queue", requireInHouseAdmin, async (req, 
     if (appt.paymentStatus !== "paid") {
       return { errorStatus: 400 as const, error: "payment_required", message: "Payment must be completed before adding the patient to the queue." };
     }
+    if (!appt.arrivedAt) {
+      return { errorStatus: 400 as const, error: "arrival_required", message: "Confirm the patient's arrival before queue entry." };
+    }
     if (appt.status === "in_queue") {
       return { alreadyQueued: true, updated: appt };
     }
-
-    const nowTs = new Date();
-    const sessionKey = resolveSessionKey(appt) as "morning" | "evening";
-
-    // Lock date queue and enforce Morning-first priority + max 3 active patients in queue
-    const lockKey = `queue_date_${appt.date}`;
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`);
-    const sameDateRows = await tx
-      .select()
-      .from(appointmentsTable)
-      .where(and(eq(appointmentsTable.date, appt.date), eq(appointmentsTable.deleteColumn, 0)));
-
-    if (sessionKey === "evening" && !(await isMorningSessionEnded(tx, appt.date))) {
-      return {
-        errorStatus: 409 as const,
-        error: "morning_session_active",
-        message: "Evening session queue activates automatically after the Morning session end time.",
-      };
+    const promoted = await promoteInhouseQueue(tx, appt.date);
+    const updated = promoted.find((row: any) => row.id === id);
+    if (!updated) {
+      return { errorStatus: 409 as const, error: "queue_full", message: "Queue is full. Maximum 3 patients are allowed in the queue. Please wait for an available position." };
     }
-
-    const activeInSessionQueue = sameDateRows.filter(
-      (r) => resolveSessionKey(r) === sessionKey && r.status === "in_queue"
-    ).length;
-
-    if (activeInSessionQueue >= MAX_ACTIVE_QUEUE_PER_SESSION) {
-      return {
-        errorStatus: 409 as const,
-        error: "queue_full",
-        message: `Maximum ${MAX_ACTIVE_QUEUE_PER_SESSION} patients are already In Queue for the ${sessionKey} session. Send a patient to the doctor first.`,
-      };
-    }
-
-    const queuePos = appt.queuePosition ?? (await allocateQueuePosition(tx, appt.date, sessionKey));
-
-    let notesObj: any = {};
-    if (appt.notes) {
-      try {
-        notesObj = JSON.parse(appt.notes);
-      } catch {}
-    }
-    let tokenNumber = appt.tokenNumber ?? null;
-    if (!tokenNumber) {
-      const allocated = await allocateSessionToken(tx, appt.date, sessionKey, 999);
-      tokenNumber = allocated.tokenNumber;
-      notesObj.token = allocated.tokenStr;
-      notesObj.tokenNumber = allocated.tokenNumber;
-    }
-
-    const [updated] = await tx
-      .update(appointmentsTable)
-      .set({
-        status: "in_queue",
-        tokenStatus: "waiting",
-        tokenNumber,
-        notes: JSON.stringify(notesObj),
-        arrivedAt: appt.arrivedAt ?? nowTs,
-        queueEnteredAt: appt.queueEnteredAt ?? nowTs,
-        queuePosition: queuePos,
-      })
-      .where(eq(appointmentsTable.id, id))
-      .returning();
-
-    return { alreadyQueued: false, updated };
+    return { alreadyQueued: false, updated, promoted };
   });
 
   if ("errorStatus" in result && result.errorStatus) {
@@ -1048,6 +1293,7 @@ router.patch("/appointments/:id/add-to-queue", requireInHouseAdmin, async (req, 
   if (!result.alreadyQueued && result.updated) {
     if (result.updated.patientId) notifyPatientAppointmentUpdated(result.updated.patientId);
     broadcastInHouseQueueUpdated({ id: result.updated.id, status: result.updated.status });
+    await broadcastInhousePromotions(result.promoted || []);
   }
   const serialized = await getFullAppointment(id, req);
   res.json(serialized);
@@ -1063,6 +1309,9 @@ router.patch("/appointments/:id/send-to-doctor", requireInHouseAdmin, async (req
 
   const today = todayIST();
   const result = await db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('inhouse_doctor_slot'))`);
+    const scheduledDate = await lockAppointmentQueue(tx, id);
+    if (!scheduledDate) return { errorStatus: 404 as const, error: "not_found", message: "Appointment not found." };
     await tx.execute(sql`SELECT id FROM public.appointments WHERE id = ${id} AND delete_column = 0 FOR UPDATE`);
     const [appt] = await tx
       .select()
@@ -1072,8 +1321,11 @@ router.patch("/appointments/:id/send-to-doctor", requireInHouseAdmin, async (req
     if (!appt) {
       return { errorStatus: 404 as const, error: "not_found", message: "Appointment not found." };
     }
-    if (appt.date > today) {
-      return { errorStatus: 400 as const, error: "future_appointment", message: "Cannot send a future appointment to the doctor before its appointment date." };
+    if (appt.date !== scheduledDate) {
+      return { errorStatus: 409 as const, error: "schedule_changed", message: "The appointment was rescheduled. Refresh and try again." };
+    }
+    if (appt.date !== today) {
+      return { errorStatus: 400 as const, error: "not_today", message: "Only today's appointments can be sent to the doctor." };
     }
     if (appt.paymentStatus !== "paid") {
       return { errorStatus: 400 as const, error: "payment_required", message: "Payment must be completed before sending the patient to the doctor." };
@@ -1083,6 +1335,33 @@ router.patch("/appointments/:id/send-to-doctor", requireInHouseAdmin, async (req
     }
     if (appt.status !== "in_queue") {
       return { errorStatus: 400 as const, error: "not_in_queue", message: "Patient must be In Queue before sending to the doctor." };
+    }
+    if (!appt.arrivedAt) {
+      return { errorStatus: 400 as const, error: "arrival_required", message: "Confirm arrival before sending the patient to the doctor." };
+    }
+    const activeSession = (await isMorningSessionEnded(tx, today)) ? "evening" : "morning";
+    if (resolveSessionKey(appt) !== activeSession) {
+      return { errorStatus: 409 as const, error: "session_inactive", message: "This appointment's session is not currently active." };
+    }
+
+    const activeInProgress = await tx
+      .select({ id: appointmentsTable.id })
+      .from(appointmentsTable)
+      .where(
+        and(
+          eq(appointmentsTable.date, today),
+          eq(appointmentsTable.status, "in_progress"),
+          eq(appointmentsTable.isCompanion, false),
+          eq(appointmentsTable.deleteColumn, 0)
+        )
+      );
+    const hasOtherInProgress = activeInProgress.some((row) => row.id !== id);
+    if (hasOtherInProgress && !canStartInhouseConsultation(activeInProgress.length)) {
+      return {
+        errorStatus: 409 as const,
+        error: "doctor_busy",
+        message: "Another patient is currently In Progress. Complete that consultation before sending the next patient.",
+      };
     }
 
     const nowTs = new Date();
@@ -1096,8 +1375,7 @@ router.patch("/appointments/:id/send-to-doctor", requireInHouseAdmin, async (req
       .where(eq(appointmentsTable.id, id))
       .returning();
 
-    const sessionKey = resolveSessionKey(appt) as "morning" | "evening";
-    const promoted = await promoteNextInSessionQueue(tx, appt.date, sessionKey);
+    const promoted = await promoteInhouseQueue(tx, appt.date);
 
     return { updated, promoted };
   });
@@ -1119,11 +1397,7 @@ router.patch("/appointments/:id/send-to-doctor", requireInHouseAdmin, async (req
       sessionName: result.updated.sessionName,
       schedulingType: result.updated.schedulingType,
     });
-    for (const p of result.promoted || []) {
-      if (p.patientId) notifyPatientAppointmentUpdated(p.patientId);
-      broadcastInHouseQueueUpdated({ id: p.id, status: p.status });
-      notifyAdminAppointmentUpdated({ id: p.id, status: p.status });
-    }
+    await broadcastInhousePromotions(result.promoted || []);
   }
   const serialized = await getFullAppointment(id, req);
   res.json(serialized);
@@ -1138,6 +1412,8 @@ router.patch("/appointments/:id/cancel", requireInHouseAdmin, async (req, res) =
   }
 
   const result = await db.transaction(async (tx) => {
+    const scheduledDate = await lockAppointmentQueue(tx, id);
+    if (!scheduledDate) return { errorStatus: 404 as const, error: "not_found", message: "Appointment not found." };
     await tx.execute(sql`SELECT id FROM public.appointments WHERE id = ${id} AND delete_column = 0 FOR UPDATE`);
     const [appt] = await tx
       .select()
@@ -1147,8 +1423,14 @@ router.patch("/appointments/:id/cancel", requireInHouseAdmin, async (req, res) =
     if (!appt) {
       return { errorStatus: 404 as const, error: "not_found", message: "Appointment not found." };
     }
+    if (appt.date !== scheduledDate) {
+      return { errorStatus: 409 as const, error: "schedule_changed", message: "The appointment was rescheduled. Refresh and try again." };
+    }
     if (appt.status === "completed") {
       return { errorStatus: 400 as const, error: "invalid_status", message: "Completed appointments cannot be cancelled." };
+    }
+    if (appt.status === "in_progress") {
+      return { errorStatus: 409 as const, error: "consultation_in_progress", message: "Complete the consultation before changing this appointment." };
     }
     if (appt.status === "cancelled") {
       return { alreadyCancelled: true, updated: appt };
@@ -1163,9 +1445,7 @@ router.patch("/appointments/:id/cancel", requireInHouseAdmin, async (req, res) =
       .where(eq(appointmentsTable.id, id))
       .returning();
 
-    const promotedMorning = await promoteNextInSessionQueue(tx, appt.date, "morning");
-    const promotedEvening = await promoteNextInSessionQueue(tx, appt.date, "evening");
-    const promoted = [...promotedMorning, ...promotedEvening];
+    const promoted = await promoteInhouseQueue(tx, appt.date);
 
     return { alreadyCancelled: false, updated, promoted };
   });
@@ -1180,11 +1460,7 @@ router.patch("/appointments/:id/cancel", requireInHouseAdmin, async (req, res) =
     broadcastInHouseQueueUpdated({ id: result.updated.id, status: "cancelled" });
     notifyAdminAppointmentUpdated({ id: result.updated.id, status: "cancelled" });
     broadcastAppointmentUpdated({ id: result.updated.id, status: "cancelled" });
-    for (const p of result.promoted || []) {
-      if (p.patientId) notifyPatientAppointmentUpdated(p.patientId);
-      broadcastInHouseQueueUpdated({ id: p.id, status: p.status });
-      notifyAdminAppointmentUpdated({ id: p.id, status: p.status });
-    }
+    await broadcastInhousePromotions(result.promoted || []);
   }
   const serialized = await getFullAppointment(id, req);
   res.json(serialized);

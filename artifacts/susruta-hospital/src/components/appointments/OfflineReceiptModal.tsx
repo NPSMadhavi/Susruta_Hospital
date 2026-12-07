@@ -55,7 +55,7 @@ export function OfflineReceiptModal({
     notesObj.tokenNumber ??
     notesObj.token ??
     null;
-  const token = rawToken !== null && rawToken !== undefined && rawToken !== "" ? formatToken(rawToken) : "001";
+  const token = rawToken !== null && rawToken !== undefined && rawToken !== "" ? formatToken(rawToken) : "—";
   const patientCode = appt.patientCode || notesObj.patientCode || "—";
   const amount = appt.amount || notesObj.amount || 200;
   const paymentThrough = (appt.paymentThrough || notesObj.paymentThrough || appt.paymentMode || "UPI").toUpperCase();

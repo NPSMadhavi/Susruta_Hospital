@@ -1368,5 +1368,19 @@ ALTER TABLE ONLY public.prescriptions
 -- PostgreSQL database dump complete
 --
 
+-- Active appointment and document-list query indexes.
+CREATE INDEX IF NOT EXISTS idx_appointments_active_date_queue
+  ON public.appointments (date, queue_position, queue_entered_at, token_number)
+  WHERE delete_column = 0;
+CREATE INDEX IF NOT EXISTS idx_appointments_active_created
+  ON public.appointments (created_at)
+  WHERE delete_column = 0;
+CREATE INDEX IF NOT EXISTS idx_appointments_active_status
+  ON public.appointments (status)
+  WHERE delete_column = 0;
+CREATE INDEX IF NOT EXISTS idx_patient_documents_active_patient
+  ON public.patient_documents (patient_id, created_at)
+  WHERE delete_column = 0;
+
 \unrestrict Xem6nCcdBS7846xX9VTlNt5vnObiQFL4FrzA7WI7efzwuAczrTSegMF4WMyId0y
 

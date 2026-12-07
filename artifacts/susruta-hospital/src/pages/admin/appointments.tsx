@@ -5,7 +5,7 @@ import { useAdminNotifications } from "@/hooks/useAdminNotifications";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   CheckCircle2, XCircle, Clock, Banknote, Smartphone,
-  Calendar, RefreshCw, Bell, BellOff, UserCheck, ChevronDown, ChevronUp, X,
+  Calendar, RefreshCw, Bell, CalendarClock, UserCheck, ChevronDown, ChevronUp, X,
   Video, Loader2, Camera, Upload, ImageIcon, Play, Square,
   AlertCircle, FileText, MapPin, User, Mic, Eye, RotateCcw, Trash2, Users, Printer, Ticket, Sun, Moon
 } from "lucide-react";
@@ -13,7 +13,6 @@ import QRCode from "qrcode";
 import logoImg from "@assets/logo_1773840200056.png";
 import { format, parseISO } from "date-fns";
 
-import { AdminVideoRoom } from "@/components/VideoCall";
 import { cn } from "@/lib/utils";
 import { todayIST, fmtTimestamp, fmtTimeIST, isAppointmentDatePassed, getDefaultOfflineSession } from "@/lib/ist";
 import { AdminPagination } from "@/components/admin/AdminPagination";
@@ -22,6 +21,7 @@ import { formatToken } from "@/lib/token-utils";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 const API = `${BASE}/api`;
+const AdminVideoRoom = React.lazy(() => import("@/components/VideoCall").then((module) => ({ default: module.AdminVideoRoom })));
 
 type ParticipantPerm = {
   name: string;
@@ -108,6 +108,7 @@ type Appt = {
   rescheduleDates?: string; rescheduleChosen?: string; followUpDate?: string;
   followUpConfirmed: boolean; createdAt: string;
   schedulingType?: string; sessionName?: string; tokenNumber?: number; tokenStatus?: string;
+  isCompanion?: boolean; parentAppointmentId?: number | null; parentOnlineAppointmentId?: number | null;
 };
 type DocFile = { name: string; objectPath: string; contentType: string; size: number };
 type Prescription = { photoObjectPath: string | null; notes: string | null; updatedAt: string };
@@ -1371,7 +1372,9 @@ function AdminCallOverlay({ apptId, patientName, onLeave }: { apptId: number; pa
       )}
       {creds && (
         <div className="flex-1 min-h-0">
-          <AdminVideoRoom token={creds.token} serverUrl={creds.serverUrl} onLeave={onLeave} />
+          <React.Suspense fallback={<div className="h-full grid place-items-center text-white/70 text-sm">Loading call…</div>}>
+            <AdminVideoRoom token={creds.token} serverUrl={creds.serverUrl} onLeave={onLeave} />
+          </React.Suspense>
         </div>
       )}
     </div>
@@ -1619,7 +1622,7 @@ function OnlineAppointmentsTable({
                                   onClick={() => onReschedule(appt)}
                                   className="flex items-center gap-1.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer"
                                 >
-                                  <RefreshCw size={12} /> Reschedule
+                                  <CalendarClock size={12} /> Reschedule
                                 </button>
                               )}
                               <button
@@ -1636,7 +1639,7 @@ function OnlineAppointmentsTable({
                                   onClick={() => onReschedule(appt)}
                                   className="flex items-center gap-1.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer"
                                 >
-                                  <RefreshCw size={12} /> Reschedule
+                                  <CalendarClock size={12} /> Reschedule
                                 </button>
                               )}
                               <button
@@ -1908,7 +1911,7 @@ function OfflineAppointmentsTable({
                                 onClick={() => onReschedule(appt)}
                                 className="flex items-center gap-1.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer"
                               >
-                                <RefreshCw size={12} /> Reschedule
+                                <CalendarClock size={12} /> Reschedule
                               </button>
                               <button
                                 onClick={() => onCancel(appt)}
@@ -1923,7 +1926,7 @@ function OfflineAppointmentsTable({
                                 onClick={() => onReschedule(appt)}
                                 className="flex items-center gap-1.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer"
                               >
-                                <RefreshCw size={12} /> Reschedule
+                                <CalendarClock size={12} /> Reschedule
                               </button>
                               <button
                                 onClick={() => onCancel(appt)}
@@ -1946,7 +1949,7 @@ function OfflineAppointmentsTable({
                                     onClick={() => onReschedule(appt)}
                                     className="flex items-center gap-1.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer"
                                   >
-                                    <RefreshCw size={12} /> Reschedule
+                                    <CalendarClock size={12} /> Reschedule
                                   </button>
                                   <button
                                     onClick={() => onCancel(appt)}
@@ -1956,7 +1959,7 @@ function OfflineAppointmentsTable({
                                   </button>
                                 </>
                               )}
-                              {appt.status === "arrived" && appt.paymentStatus === "unpaid" && (
+                              {(appt.status === "arrived" || (appt.isCompanion && appt.status !== "cancelled")) && appt.paymentStatus === "unpaid" && (
                                 <button
                                   onClick={() => onPay(appt)}
                                   className="flex items-center gap-1.5 bg-primary hover:bg-primary/90 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer"
@@ -1964,7 +1967,7 @@ function OfflineAppointmentsTable({
                                   <Banknote size={12} /> Mark Paid
                                 </button>
                               )}
-                              {(appt.status === "completed" || (appt.paymentStatus === "paid" && ["in_queue", "in_progress", "arrived"].includes(appt.status))) && (
+                              {appt.paymentStatus === "paid" && ["completed", "in_queue", "in_progress", "arrived"].includes(appt.status) && (
                                 <button
                                   onClick={() => onPrintReceipt(appt)}
                                   className="flex items-center gap-1.5 bg-[#1a3d2b] hover:bg-[#15322a] text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer"
@@ -2259,7 +2262,12 @@ export default function AdminAppointments() {
     es.addEventListener("new_online_appointment", () => {
       loadOnline();
     });
-    return () => es.close();
+    const closeEs = () => es.close();
+    window.addEventListener("pagehide", closeEs);
+    return () => {
+      window.removeEventListener("pagehide", closeEs);
+      es.close();
+    };
   }, [loadOnline]);
 
   // Real-time sync for offline appointments updated in In-House Admin or Doctor Portal
@@ -2451,8 +2459,17 @@ export default function AdminAppointments() {
     if (offlineSessionFilter !== "all") {
       list = list.filter(a => getSessionForAppointment(a) === offlineSessionFilter);
     }
-    return filter === "all" ? list : list.filter(a => matchesStatusFilter(a.status, filter));
-  }, [typeFilteredOffline, filter, offlineSessionFilter, offlineDateFilter]);
+    const statusFiltered = filter === "all" ? list : list.filter(a => matchesStatusFilter(a.status, filter));
+    if (offlineDateFilter !== todayStr) {
+      return statusFiltered;
+    }
+    const getTodayStatusRank = (status?: string | null) => {
+      if (status === "in_progress") return 0;
+      if (status === "in_queue") return 1;
+      return 2;
+    };
+    return [...statusFiltered].sort((a, b) => getTodayStatusRank(a.status) - getTodayStatusRank(b.status));
+  }, [typeFilteredOffline, filter, offlineSessionFilter, offlineDateFilter, todayStr]);
 
   const sortedOnlineAppts = useMemo(() => {
     return [...onlineAppts].sort((a, b) => {

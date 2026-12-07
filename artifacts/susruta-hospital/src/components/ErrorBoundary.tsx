@@ -22,7 +22,7 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    console.error("Uncaught error caught by ErrorBoundary:", error, errorInfo);
+    console.error("Uncaught UI error caught by ErrorBoundary:", { name: error.name, componentStackAvailable: Boolean(errorInfo.componentStack) });
   }
 
   public handleReset = () => {
@@ -45,11 +45,6 @@ export class ErrorBoundary extends Component<Props, State> {
             <p className="text-xs text-[#64748B] mb-4">
               An unexpected error occurred while rendering this section.
             </p>
-            {this.state.error && (
-              <div className="p-3 bg-red-50/50 rounded-xl border border-red-100 text-[11px] font-mono text-red-600 mb-4 text-left overflow-auto max-h-32">
-                {this.state.error.message}
-              </div>
-            )}
             <div className="flex items-center justify-center gap-3">
               <button
                 type="button"

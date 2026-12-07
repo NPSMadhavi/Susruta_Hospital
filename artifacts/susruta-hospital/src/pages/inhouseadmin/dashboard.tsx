@@ -1,11 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import {
   AlertCircle,
   Banknote,
   Calendar,
   CalendarClock,
-  CheckCircle2,
   Loader2,
   Moon,
   Plus,
@@ -17,7 +16,6 @@ import {
   Sun,
   Trash2,
   UserCheck,
-  UserPlus,
   X,
   XCircle,
 } from "lucide-react";
@@ -44,12 +42,16 @@ interface TodayAppointment extends ReceiptAppointment {
   tokenStatus?: string | null;
   queueEnteredAt?: string | null;
   queuePosition?: number | null;
+  rescheduleChosen?: string | null;
   sentToDoctorAt?: string | null;
   completedAt?: string | null;
   paidAt?: string | null;
   paymentAmount?: number | null;
   followUpDate?: string | null;
   followUpConfirmed?: boolean;
+  isCompanion?: boolean;
+  parentAppointmentId?: number | null;
+  parentOnlineAppointmentId?: number | null;
   createdAt?: string | null;
 }
 
@@ -150,7 +152,7 @@ function getSessionForAppointment(appt: TodayAppointment): "morning" | "evening"
 }
 
 function getDisplayToken(appt: TodayAppointment): string | null {
-  if (appt.paymentStatus !== "paid") return null;
+  if (appt.paymentStatus !== "paid" && appt.rescheduleChosen !== "priority" && !appt.isCompanion) return null;
   let raw: string | number | null | undefined = appt.tokenNumber ?? appt.token;
   if ((raw === null || raw === undefined || raw === "") && appt.notes) {
     try {
@@ -184,6 +186,7 @@ export default function InHouseAdminDashboard() {
   const [todayDate, setTodayDate] = useState<string>(() => todayIST());
   const [selectedDate, setSelectedDate] = useState<string>(() => todayIST());
   const [eveningQueueActive, setEveningQueueActive] = useState<boolean>(false);
+  const [sessionCapacity, setSessionCapacity] = useState<{ morning: number; evening: number } | null>(null);
   const [appointments, setAppointments] = useState<TodayAppointment[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
@@ -216,17 +219,40 @@ export default function InHouseAdminDashboard() {
 
   const [cancelTarget, setCancelTarget] = useState<TodayAppointment | null>(null);
 
+  const fetchAbortRef = useRef<AbortController | null>(null);
+
   const fetchAppointments = useCallback(async (isBackground = false, dateParam: string = selectedDate) => {
+    if (fetchAbortRef.current) {
+      fetchAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    fetchAbortRef.current = controller;
+
     if (isBackground) setRefreshing(true);
     else setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`${API}/appointments?date=${encodeURIComponent(dateParam)}`, {
-        credentials: "include",
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
+      const [apptRes, slotsRes] = await Promise.all([
+        fetch(`${API}/appointments?date=${encodeURIComponent(dateParam)}`, {
+          credentials: "include",
+          signal: controller.signal,
+        }),
+        fetch(`${BASE}/api/appointments/offline/slots-status?date=${encodeURIComponent(dateParam)}`, {
+          credentials: "include",
+          signal: controller.signal,
+        }).catch(() => null),
+      ]);
+      const data = await apptRes.json().catch(() => ({}));
+      if (!apptRes.ok) {
         throw new Error(data?.message || "Failed to load appointments.");
+      }
+      if (slotsRes && slotsRes.ok) {
+        const slotsData = await slotsRes.json().catch(() => null);
+        if (slotsData) {
+          const mTotal = Number(slotsData.morning?.total ?? slotsData.morning?.maxTokens ?? 0) || 0;
+          const eTotal = Number(slotsData.evening?.total ?? slotsData.evening?.maxTokens ?? 0) || 0;
+          setSessionCapacity({ morning: mTotal, evening: eTotal });
+        }
       }
       if (data?.today) setTodayDate(data.today);
       if (typeof data?.eveningQueueActive === "boolean") {
@@ -240,15 +266,29 @@ export default function InHouseAdminDashboard() {
         }))
       );
     } catch (err: any) {
-      setError(err?.message || "Failed to load appointments.");
+      if (err?.name === "AbortError") return;
+      setError(
+        err?.name === "TimeoutError"
+          ? "Request timed out while loading appointments. Please retry."
+          : err?.message || "Failed to load appointments."
+      );
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (fetchAbortRef.current === controller) {
+        fetchAbortRef.current = null;
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, [selectedDate]);
 
   useEffect(() => {
     fetchAppointments(false, selectedDate);
+    return () => {
+      if (fetchAbortRef.current) {
+        fetchAbortRef.current.abort();
+        fetchAbortRef.current = null;
+      }
+    };
   }, [fetchAppointments, selectedDate]);
 
   // Real-time SSE sync with Doctor Portal & other admin tabs
@@ -328,17 +368,18 @@ export default function InHouseAdminDashboard() {
   const sessionCounts = useMemo(() => {
     let morning = 0;
     let evening = 0;
-    for (const a of searchMatched) {
+    for (const a of appointments) {
+      if (a.status === "cancelled") continue;
       const s = getSessionForAppointment(a);
       if (s === "morning") morning += 1;
       else if (s === "evening") evening += 1;
     }
     return {
-      all: searchMatched.length,
+      all: morning + evening,
       morning,
       evening,
     };
-  }, [searchMatched]);
+  }, [appointments]);
 
   // Appointments matching search + session (used for status counts)
   const sessionAndSearchMatched = useMemo(() => {
@@ -365,21 +406,10 @@ export default function InHouseAdminDashboard() {
     return counts;
   }, [sessionAndSearchMatched]);
 
-  const sessionQueueCounts = useMemo(() => {
-    let morning = 0;
-    let evening = 0;
-    for (const a of appointments) {
-      if (a.status === "in_queue") {
-        const s = getSessionForAppointment(a);
-        if (s === "morning") morning += 1;
-        else if (s === "evening") evening += 1;
-      }
-    }
-    return { morning, evening };
-  }, [appointments]);
-
   const sortByTokenNumber = useCallback((list: TodayAppointment[]) => {
     return [...list].sort((a, b) => {
+      const priority = Number(b.rescheduleChosen === "priority") - Number(a.rescheduleChosen === "priority");
+      if (priority) return priority;
       const tokA = a.tokenNumber ?? (getDisplayToken(a) ? parseInt(getDisplayToken(a)!, 10) : 999999);
       const tokB = b.tokenNumber ?? (getDisplayToken(b) ? parseInt(getDisplayToken(b)!, 10) : 999999);
       if (!isNaN(tokA) && !isNaN(tokB) && tokA !== tokB) return tokA - tokB;
@@ -418,8 +448,29 @@ export default function InHouseAdminDashboard() {
     [appointments]
   );
 
+  const getISTMinutes = useCallback(() => {
+    const [hh, mm] = new Date()
+      .toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata", hour12: false, hour: "2-digit", minute: "2-digit" })
+      .split(":")
+      .map(Number);
+    return (hh || 0) * 60 + (mm || 0);
+  }, []);
+
+  const isMorningEndedForDate = useCallback(
+    (dateStr: string) => dateStr === todayDate && getISTMinutes() >= 13 * 60 + 30,
+    [todayDate, getISTMinutes]
+  );
+
+  const isEveningEndedForDate = useCallback(
+    (dateStr: string) => dateStr === todayDate && getISTMinutes() >= 22 * 60,
+    [todayDate, getISTMinutes]
+  );
+
   const loadRescheduleSlots = useCallback(async (dateStr: string) => {
+    if (!dateStr) return;
     setLoadingRescheduleSlots(true);
+    const morningEnded = isMorningEndedForDate(dateStr);
+    const eveningEnded = isEveningEndedForDate(dateStr);
     try {
       const res = await fetch(`${BASE}/api/appointments/offline/slots-status?date=${encodeURIComponent(dateStr)}`, {
         credentials: "include",
@@ -430,31 +481,42 @@ export default function InHouseAdminDashboard() {
         const defE = getDefaultOfflineSession(dateStr, "evening");
         const m = data.morning ?? defM;
         const e = data.evening ?? defE;
+        const morningAvailable = !morningEnded && Boolean(m.isAvailable && !m.isExceeded && (m.remaining ?? 0) > 0 && m.label !== "Closed" && m.label !== "Closed on Sunday");
+        const eveningAvailable = !eveningEnded && Boolean(e.isAvailable && !e.isExceeded && (e.remaining ?? 0) > 0 && e.label !== "Closed" && e.label !== "Closed on Sunday");
         setRescheduleSlots({
           morning: {
             label: (m.label || defM.label).replace(/\s*-\s*/g, " – "),
-            isAvailable: Boolean(m.isAvailable && !m.isExceeded && (m.remaining ?? 0) > 0 && m.label !== "Closed" && m.label !== "Closed on Sunday"),
+            isAvailable: morningAvailable,
           },
           evening: {
             label: (e.label || defE.label).replace(/\s*-\s*/g, " – "),
-            isAvailable: Boolean(e.isAvailable && !e.isExceeded && (e.remaining ?? 0) > 0 && e.label !== "Closed" && e.label !== "Closed on Sunday"),
+            isAvailable: eveningAvailable,
           },
         });
+        if (!morningAvailable && eveningAvailable) {
+          setRescheduleTargetSession("evening");
+        }
       } else {
         setRescheduleSlots(null);
+        if (morningEnded && !eveningEnded) {
+          setRescheduleTargetSession("evening");
+        }
       }
     } catch {
       setRescheduleSlots(null);
+      if (morningEnded && !eveningEnded) {
+        setRescheduleTargetSession("evening");
+      }
     } finally {
       setLoadingRescheduleSlots(false);
     }
-  }, []);
+  }, [isMorningEndedForDate, isEveningEndedForDate]);
 
   const openBulkRescheduleModal = () => {
     const defaultTarget = selectedDate >= todayDate ? selectedDate : todayDate;
     setSelectedRescheduleIds(pendingAppointments.map((a) => a.id));
     setRescheduleTargetDate(defaultTarget);
-    setRescheduleTargetSession("morning");
+    setRescheduleTargetSession(isMorningEndedForDate(defaultTarget) ? "evening" : "morning");
     setRescheduleError("");
     setBulkRescheduleOpen(true);
     loadRescheduleSlots(defaultTarget);
@@ -474,6 +536,14 @@ export default function InHouseAdminDashboard() {
     }
     if (!rescheduleTargetDate || rescheduleTargetDate < todayDate) {
       setRescheduleError("Please select today or an upcoming date.");
+      return;
+    }
+    if (rescheduleTargetSession === "morning" && isMorningEndedForDate(rescheduleTargetDate)) {
+      setRescheduleError("Morning session (10:00 AM – 1:30 PM) has already ended for today. Please select Evening or a future date.");
+      return;
+    }
+    if (rescheduleTargetSession === "evening" && isEveningEndedForDate(rescheduleTargetDate)) {
+      setRescheduleError("Evening session (6:00 PM – 10:00 PM) has already ended for today. Please select a future date.");
       return;
     }
 
@@ -511,6 +581,24 @@ export default function InHouseAdminDashboard() {
     }
   };
 
+  const showErrorToast = useCallback(
+    (title: string, description: string) => {
+      toast({
+        variant: "default",
+        className:
+          "bg-[#FFFFFF] text-[#222222] border border-[#E5E7EB] rounded-[11px] shadow-[0_6px_20px_rgba(15,23,42,0.08)] p-4 pr-8",
+        title,
+        description: (
+          <span className="inline-flex items-start gap-2 text-xs text-[#222222]/85">
+            <AlertCircle size={14} className="text-[#DC2626] shrink-0 mt-0.5" />
+            <span>{description}</span>
+          </span>
+        ),
+      });
+    },
+    [toast]
+  );
+
   const handleMarkArrived = async (apptId: number) => {
     if (updatingId === apptId) return;
     setUpdatingId(apptId);
@@ -524,14 +612,10 @@ export default function InHouseAdminDashboard() {
       await fetchAppointments(true, selectedDate);
       toast({
         title: "Marked as Arrived",
-        description: "Patient is marked as Arrived. Collect payment to generate token and add to queue.",
+        description: "Arrival confirmed. The patient will enter the queue automatically when paid and a slot is available.",
       });
     } catch (err: any) {
-      toast({
-        title: "Action failed",
-        description: err?.message || "Could not mark appointment as arrived.",
-        variant: "destructive",
-      });
+      showErrorToast("Action failed", err?.message || "Could not mark appointment as arrived.");
     } finally {
       setUpdatingId(null);
     }
@@ -554,11 +638,7 @@ export default function InHouseAdminDashboard() {
         description: `${cancelTarget.patientName}'s appointment has been cancelled.`,
       });
     } catch (err: any) {
-      toast({
-        title: "Cancel failed",
-        description: err?.message || "Could not cancel appointment.",
-        variant: "destructive",
-      });
+      showErrorToast("Cancel failed", err?.message || "Could not cancel appointment.");
     } finally {
       setUpdatingId(null);
     }
@@ -580,40 +660,10 @@ export default function InHouseAdminDashboard() {
       await fetchAppointments(true, selectedDate);
       toast({
         title: "Payment recorded",
-        description: `Marked as Paid via ${mode.toUpperCase()}. Token generated and added to queue.`,
+        description: `Marked as Paid via ${mode.toUpperCase()}. Queue entry happens automatically when a slot is available.`,
       });
     } catch (err: any) {
-      toast({
-        title: "Payment failed",
-        description: err?.message || "Could not record payment.",
-        variant: "destructive",
-      });
-    } finally {
-      setUpdatingId(null);
-    }
-  };
-
-  const handleAddToQueue = async (apptId: number) => {
-    if (updatingId === apptId) return;
-    setUpdatingId(apptId);
-    try {
-      const res = await fetch(`${API}/appointments/${apptId}/add-to-queue`, {
-        method: "PATCH",
-        credentials: "include",
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.message || "Failed to add patient to queue.");
-      await fetchAppointments(true, selectedDate);
-      toast({
-        title: "Added to Queue",
-        description: "Patient is now In Queue and eligible to be sent to the doctor.",
-      });
-    } catch (err: any) {
-      toast({
-        title: "Action failed",
-        description: err?.message || "Could not add patient to queue.",
-        variant: "destructive",
-      });
+      showErrorToast("Payment failed", err?.message || "Could not record payment.");
     } finally {
       setUpdatingId(null);
     }
@@ -635,11 +685,7 @@ export default function InHouseAdminDashboard() {
         description: "Patient is now In Progress in the Doctor Portal.",
       });
     } catch (err: any) {
-      toast({
-        title: "Action failed",
-        description: err?.message || "Could not send patient to doctor.",
-        variant: "destructive",
-      });
+      showErrorToast("Action failed", err?.message || "Could not send patient to doctor.");
     } finally {
       setUpdatingId(null);
     }
@@ -661,11 +707,7 @@ export default function InHouseAdminDashboard() {
       await fetchAppointments(true, selectedDate);
       toast({ title: "Appointment deleted" });
     } catch (err: any) {
-      toast({
-        title: "Delete failed",
-        description: err?.message || "Could not delete appointment.",
-        variant: "destructive",
-      });
+      showErrorToast("Delete failed", err?.message || "Could not delete appointment.");
     } finally {
       setDeleting(false);
     }
@@ -791,7 +833,7 @@ export default function InHouseAdminDashboard() {
                     : "bg-white/70 text-[#64748B]"
                 )}
               >
-                {sessionCounts.all}
+                {sessionCapacity ? `${sessionCounts.all}/${sessionCapacity.morning + sessionCapacity.evening}` : sessionCounts.all}
               </span>
             </button>
 
@@ -815,7 +857,7 @@ export default function InHouseAdminDashboard() {
                     : "bg-white/70 text-[#64748B]"
                 )}
               >
-                {sessionCounts.morning}
+                {sessionCapacity ? `${sessionCounts.morning}/${sessionCapacity.morning}` : sessionCounts.morning}
               </span>
             </button>
 
@@ -839,7 +881,7 @@ export default function InHouseAdminDashboard() {
                     : "bg-white/70 text-[#64748B]"
                 )}
               >
-                {sessionCounts.evening}
+                {sessionCapacity ? `${sessionCounts.evening}/${sessionCapacity.evening}` : sessionCounts.evening}
               </span>
             </button>
           </div>
@@ -884,7 +926,7 @@ export default function InHouseAdminDashboard() {
             onClick={openBulkRescheduleModal}
             className="inline-flex items-center gap-1.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold px-4 py-2 rounded-full shadow-xs transition-colors cursor-pointer"
           >
-            <RefreshCw size={13} />
+            <CalendarClock size={13} />
             <span>Reschedule</span>
             {pendingAppointments.length > 0 && (
               <span className="bg-white/25 text-white text-[11px] px-1.5 py-0.5 rounded-full leading-none">
@@ -896,22 +938,25 @@ export default function InHouseAdminDashboard() {
 
         {/* Error State */}
         {error && (
-          <div className="bg-red-50 border border-red-200 rounded-2xl p-4 flex items-center justify-between gap-4 text-sm text-red-700">
+          <div className="bg-[#FFFFFF] border border-[#E5E7EB] rounded-[11px] shadow-[0_6px_20px_rgba(15,23,42,0.06)] p-4 flex items-center justify-between gap-4 text-sm text-[#222222]">
             <div className="flex items-center gap-2.5">
-              <AlertCircle size={18} className="shrink-0" />
+              <AlertCircle size={16} className="text-[#DC2626] shrink-0" />
               <span>{error}</span>
             </div>
             <button
               type="button"
+              disabled={loading || refreshing}
               onClick={() => fetchAppointments(false, selectedDate)}
-              className="px-3.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer shrink-0"
+              className="px-3.5 py-1.5 rounded-lg bg-[#1E293B] hover:bg-[#0F172A] text-white text-xs font-semibold cursor-pointer shrink-0 disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5"
             >
+              {(loading || refreshing) && <Loader2 size={12} className="animate-spin" />}
               Retry
             </button>
           </div>
         )}
 
         {/* Table Card */}
+        {!error && (
         <div className="bg-white rounded-2xl border border-[#EAE6DF] shadow-xs overflow-hidden">
           {loading ? (
             <div className="py-20 flex flex-col items-center justify-center gap-3 text-[#64748B]">
@@ -969,17 +1014,8 @@ export default function InHouseAdminDashboard() {
                     const stStyle = STATUS_PILL_STYLES[appt.status] || {
                       bg: "bg-slate-100 text-slate-700 border-slate-200",
                     };
-                    const statusLabel =
-                      appt.status === "arrived" && isPaid
-                        ? "Pending"
-                        : STATUS_LABELS[appt.status] || appt.status;
+                    const statusLabel = STATUS_LABELS[appt.status] || appt.status;
                     const isUpdating = updatingId === appt.id;
-                    const isFutureAppt = appt.date > todayDate;
-                    const sessionActiveQueueCount =
-                      session === "evening" ? sessionQueueCounts.evening : sessionQueueCounts.morning;
-                    const canEnterQueueNow =
-                      !(session === "evening" && !eveningQueueActive) && sessionActiveQueueCount < 3;
-
                     return (
                       <tr
                         key={appt.id}
@@ -1008,6 +1044,16 @@ export default function InHouseAdminDashboard() {
                           <span className="font-semibold text-[#1E293B] text-sm">
                             {appt.patientName}
                           </span>
+                          {appt.rescheduleChosen === "priority" && (
+                            <span className="ml-2 inline-flex items-center rounded-full bg-orange-50 px-2 py-0.5 text-[10px] font-semibold text-orange-700 border border-orange-200">
+                              Rescheduled
+                            </span>
+                          )}
+                          {appt.isCompanion && (
+                            <span className="ml-2 inline-flex items-center rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 border border-indigo-200">
+                              Companion
+                            </span>
+                          )}
                         </td>
 
                         {/* Session */}
@@ -1059,7 +1105,7 @@ export default function InHouseAdminDashboard() {
                         {/* Actions (Dynamic workflow buttons) */}
                         <td className="py-3.5 px-5 whitespace-nowrap text-left">
                           <div className="inline-flex items-center justify-start gap-2">
-                            {appt.status === "pending" && !isPaid && (
+                            {appt.status === "pending" && !appt.arrivedAt && appt.date === todayDate && (
                               <>
                                 <button
                                   type="button"
@@ -1086,18 +1132,7 @@ export default function InHouseAdminDashboard() {
                               </>
                             )}
 
-                            {appt.status === "pending" && isPaid && (
-                              <button
-                                type="button"
-                                onClick={() => setReceiptAppt(appt)}
-                                className="inline-flex items-center gap-1.5 bg-[#16382B] hover:bg-[#10291F] text-white text-xs font-semibold px-3 py-1.5 rounded-full transition-colors cursor-pointer"
-                              >
-                                <Printer size={13} />
-                                Print Receipt
-                              </button>
-                            )}
-
-                            {appt.status === "arrived" && !isPaid && (
+                            {(appt.status === "arrived" || (appt.status === "pending" && Boolean(appt.arrivedAt))) && !isPaid && (
                               <button
                                 type="button"
                                 disabled={isUpdating}
@@ -1112,7 +1147,7 @@ export default function InHouseAdminDashboard() {
                               </button>
                             )}
 
-                            {appt.status === "arrived" && isPaid && !isFutureAppt && (
+                            {(appt.status === "arrived" || (appt.status === "pending" && Boolean(appt.arrivedAt))) && isPaid && (
                               <>
                                 <button
                                   type="button"
@@ -1122,28 +1157,7 @@ export default function InHouseAdminDashboard() {
                                   <Printer size={13} />
                                   Print Receipt
                                 </button>
-                                {canEnterQueueNow && (
-                                  <button
-                                    type="button"
-                                    disabled={isUpdating}
-                                    onClick={() => handleAddToQueue(appt.id)}
-                                    className="inline-flex items-center gap-1.5 bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-semibold px-3.5 py-1.5 rounded-full transition-colors cursor-pointer disabled:opacity-50"
-                                  >
-                                    {isUpdating ? (
-                                      <Loader2 size={13} className="animate-spin" />
-                                    ) : (
-                                      <UserPlus size={13} />
-                                    )}
-                                    Add to Queue
-                                  </button>
-                                )}
                               </>
-                            )}
-
-                            {appt.status === "arrived" && isPaid && isFutureAppt && (
-                              <span className="text-xs font-medium text-[#64748B]">
-                                Scheduled ({appt.date})
-                              </span>
                             )}
 
                             {appt.status === "in_queue" && isPaid && (
@@ -1173,9 +1187,35 @@ export default function InHouseAdminDashboard() {
                             )}
 
                             {appt.status === "in_progress" && (
-                              <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-orange-50 text-[#D95B2F] border border-orange-200">
-                                With Doctor
-                              </span>
+                              <>
+                                {appt.isCompanion && !isPaid && (
+                                  <button
+                                    type="button"
+                                    disabled={isUpdating}
+                                    onClick={() => {
+                                      setSelectedPayMode("cash");
+                                      setPayModalAppt(appt);
+                                    }}
+                                    className="inline-flex items-center gap-1.5 bg-primary hover:bg-primary/90 text-white text-xs font-bold px-3 py-1.5 rounded-full transition-colors shadow-sm cursor-pointer disabled:opacity-50"
+                                  >
+                                    <Banknote size={12} />
+                                    Mark as Paid
+                                  </button>
+                                )}
+                                {appt.isCompanion && isPaid && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setReceiptAppt(appt)}
+                                    className="inline-flex items-center gap-1.5 bg-[#16382B] hover:bg-[#10291F] text-white text-xs font-semibold px-3 py-1.5 rounded-full transition-colors cursor-pointer"
+                                  >
+                                    <Printer size={13} />
+                                    Print Receipt
+                                  </button>
+                                )}
+                                <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-orange-50 text-[#D95B2F] border border-orange-200">
+                                  With Doctor
+                                </span>
+                              </>
                             )}
 
                             {appt.status === "completed" && isPaid && (
@@ -1190,7 +1230,22 @@ export default function InHouseAdminDashboard() {
                             )}
 
                             {appt.status === "completed" && !isPaid && (
-                              <span className="text-xs text-[#64748B] font-medium">Completed</span>
+                              appt.isCompanion ? (
+                                <button
+                                  type="button"
+                                  disabled={isUpdating}
+                                  onClick={() => {
+                                    setSelectedPayMode("cash");
+                                    setPayModalAppt(appt);
+                                  }}
+                                  className="inline-flex items-center gap-1.5 bg-primary hover:bg-primary/90 text-white text-xs font-bold px-3 py-1.5 rounded-full transition-colors shadow-sm cursor-pointer disabled:opacity-50"
+                                >
+                                  <Banknote size={12} />
+                                  Mark as Paid
+                                </button>
+                              ) : (
+                                <span className="text-xs text-[#64748B] font-medium">Completed</span>
+                              )
                             )}
 
                             {appt.status === "cancelled" && (
@@ -1218,6 +1273,7 @@ export default function InHouseAdminDashboard() {
             </div>
           )}
         </div>
+        )}
       </div>
 
       {/* Record Payment Modal (Matches Admin Portal UI) */}
@@ -1493,7 +1549,7 @@ export default function InHouseAdminDashboard() {
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    disabled={rescheduleSlots ? !rescheduleSlots.morning.isAvailable : false}
+                    disabled={isMorningEndedForDate(rescheduleTargetDate) || (rescheduleSlots ? !rescheduleSlots.morning.isAvailable : false)}
                     onClick={() => setRescheduleTargetSession("morning")}
                     className={cn(
                       "h-10 px-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
@@ -1507,7 +1563,7 @@ export default function InHouseAdminDashboard() {
                   </button>
                   <button
                     type="button"
-                    disabled={rescheduleSlots ? !rescheduleSlots.evening.isAvailable : false}
+                    disabled={isEveningEndedForDate(rescheduleTargetDate) || (rescheduleSlots ? !rescheduleSlots.evening.isAvailable : false)}
                     onClick={() => setRescheduleTargetSession("evening")}
                     className={cn(
                       "h-10 px-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",

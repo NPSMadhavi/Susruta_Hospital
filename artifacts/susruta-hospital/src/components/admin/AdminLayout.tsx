@@ -177,7 +177,12 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
         }
       } catch { /* ignore parse errors */ }
     };
-    return () => es.close();
+    const closeEs = () => es.close();
+    window.addEventListener("pagehide", closeEs);
+    return () => {
+      window.removeEventListener("pagehide", closeEs);
+      es.close();
+    };
   }, [admin?.username, notify]);
 
   // Protect route

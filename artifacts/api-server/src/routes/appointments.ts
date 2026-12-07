@@ -1,16 +1,17 @@
 import { Router, Response } from "express";
 import { randomBytes } from "crypto";
 import { db, appointmentsTable, onlineAppointmentsTable, patientsTable, onlineSlotsTable, customDayTimingsTable, onlineSlotSessionsTable, offlineQrTokensTable, patientDocumentsTable, prescriptionsTable, siteSettingsTable, blockedDatesTable, openMonthsTable } from "@workspace/db";
-import { eq, and, desc, ne, sql, inArray } from "drizzle-orm";
+import { eq, and, desc, ne, sql, inArray, count } from "drizzle-orm";
 import { parseTimeString, generateTimeSlots } from "./availability";
 import { CreateAppointmentBody, UpdateAppointmentBody } from "@workspace/api-zod";
 import { validatePatientPhone, detectCountryFromPhone } from "@workspace/patient-contact";
 import { requireAdmin } from "../lib/auth";
 import { verifyPatientSession } from "../lib/patient-auth";
 import { sendAppointmentAckEmail, sendAppointmentRescheduleEmail } from "../lib/email";
-import { findOrRegisterPatient, findExistingPatientByPhoneOrEmail, registerNewPatientWithNextId } from "../lib/patient-id";
+import { findOrRegisterPatient, findExistingPatientByPhoneOrEmail, batchFindPatientsByPhoneOrEmail, registerNewPatientWithNextId } from "../lib/patient-id";
+import { logAuditEvent } from "../lib/audit-logger";
 import { notifyPatientAppointmentUpdated, getFrontendUrl } from "./patient";
-import { broadcastAppointmentUpdated, broadcastInHouseQueueUpdated } from "../lib/appointmentSse";
+import { broadcastAppointmentUpdated, broadcastInHouseQueueUpdated, addQueueDisplaySseClient } from "../lib/appointmentSse";
 import { verifyRecaptcha } from "../lib/recaptcha";
 import { formatToken, computeNextDailyToken } from "../lib/token-utils";
 
@@ -431,17 +432,20 @@ export function serializeAppt(a: any, uploadToken?: string | null, uploadUrl?: s
     paymentStatus: a.paymentStatus,
     paymentMode: a.paymentMode ?? null,
     paymentThrough: extra.paymentThrough,
-    token: a.paymentStatus === "paid"
+    token: (a.paymentStatus === "paid" || a.isCompanion)
       ? (a.tokenNumber ? formatToken(a.tokenNumber) : (extra.token ? formatToken(extra.token) : null))
       : null,
     schedulingType: a.schedulingType ?? extra.schedulingType ?? "TIME_BASED",
     sessionName: a.sessionName ?? extra.sessionName ?? null,
-    tokenNumber: a.paymentStatus === "paid"
+    tokenNumber: (a.paymentStatus === "paid" || a.isCompanion)
       ? (a.tokenNumber ?? extra.tokenNumber ?? null)
       : null,
-    tokenStatus: (a.schedulingType ?? extra.schedulingType) === "TIME_BASED" && a.paymentStatus !== "paid"
+    tokenStatus: (a.schedulingType ?? extra.schedulingType) === "TIME_BASED" && a.paymentStatus !== "paid" && !a.isCompanion
       ? null
       : (a.tokenStatus ?? extra.tokenStatus ?? "waiting"),
+    isCompanion: !!a.isCompanion,
+    parentAppointmentId: a.parentAppointmentId ?? null,
+    parentOnlineAppointmentId: a.parentOnlineAppointmentId ?? null,
     patientCode: extra.patientCode,
     amount: a.paymentAmount ?? extra.amount,
     paymentAmount: a.paymentAmount ?? extra.amount ?? null,
@@ -1541,7 +1545,7 @@ export async function handleOfflineRegister(req: any, res: Response) {
     paymentStatus: appointment.paymentStatus,
   });
 
-  console.log(`[appointment-email] source: admin_offline_registration type: offline email: skipped`);
+  console.log("[appointment-email] Offline notification skipped.");
 
   res.status(201).json(serialized);
 }
@@ -1823,7 +1827,7 @@ router.post("/", verifyRecaptcha("appointment_booking"), async (req, res) => {
 
   // Send acknowledgement email if patient provided email (fire and forget)
   if (data.patientEmail) {
-    console.log(`[appointment-email] source: patient_request type: offline email: sending to ${data.patientEmail}`);
+    console.log("[appointment-email] Sending offline appointment notification.");
     sendAppointmentAckEmail({
       to: data.patientEmail,
       patientName: data.patientName,
@@ -1838,6 +1842,41 @@ router.post("/", verifyRecaptcha("appointment_booking"), async (req, res) => {
 });
 
 // ── Admin: List ───────────────────────────────────────────────
+// Lightweight summary used by the admin dashboard. Keep the legacy list API
+// unchanged for clients that need full appointment records and upload links.
+router.get("/summary", requireAdmin, async (_req, res) => {
+  const [counts] = await db
+    .select({
+      totalCount: count(),
+      pendingCount: sql<number>`count(*) FILTER (WHERE ${appointmentsTable.status} IN ('pending', 'confirmed'))::int`,
+      completedCount: sql<number>`count(*) FILTER (WHERE ${appointmentsTable.status} = 'completed')::int`,
+    })
+    .from(appointmentsTable)
+    .where(eq(appointmentsTable.deleteColumn, 0));
+
+  const recentAppointments = await db
+    .select({
+      id: appointmentsTable.id,
+      patientName: appointmentsTable.patientName,
+      patientPhone: appointmentsTable.patientPhone,
+      date: appointmentsTable.date,
+      timeSlot: appointmentsTable.timeSlot,
+      status: appointmentsTable.status,
+      createdAt: appointmentsTable.createdAt,
+      patient: {
+        name: patientsTable.name,
+        phone: patientsTable.phone,
+      },
+    })
+    .from(appointmentsTable)
+    .leftJoin(patientsTable, eq(appointmentsTable.patientId, patientsTable.id))
+    .where(eq(appointmentsTable.deleteColumn, 0))
+    .orderBy(desc(appointmentsTable.createdAt))
+    .limit(10);
+
+  res.json({ ...counts, recentAppointments });
+});
+
 router.get("/", requireAdmin, async (req, res) => {
   const { status, date, month } = req.query as Record<string, string>;
 
@@ -1875,6 +1914,9 @@ router.get("/", requireAdmin, async (req, res) => {
       sessionName: appointmentsTable.sessionName,
       tokenNumber: appointmentsTable.tokenNumber,
       tokenStatus: appointmentsTable.tokenStatus,
+      isCompanion: appointmentsTable.isCompanion,
+      parentAppointmentId: appointmentsTable.parentAppointmentId,
+      parentOnlineAppointmentId: appointmentsTable.parentOnlineAppointmentId,
       patientCode: patientsTable.patientCode,
     })
     .from(appointmentsTable)
@@ -1882,12 +1924,19 @@ router.get("/", requireAdmin, async (req, res) => {
     .where(and(...conditions))
     .orderBy(desc(appointmentsTable.createdAt));
 
-  for (const a of appts) {
-    if (!a.patientCode) {
-      const existing = await findExistingPatientByPhoneOrEmail(a.patientPhone, a.patientEmail);
+  const missingCodeAppts = appts.filter((a) => !a.patientCode);
+  if (missingCodeAppts.length > 0) {
+    const { byPhone, byEmail } = await batchFindPatientsByPhoneOrEmail(
+      missingCodeAppts.map((a) => ({ phone: a.patientPhone, email: a.patientEmail }))
+    );
+    for (const a of missingCodeAppts) {
+      const digits = a.patientPhone ? a.patientPhone.replace(/\D/g, "").slice(-10) : "";
+      const email = a.patientEmail ? a.patientEmail.trim().toLowerCase() : "";
+      const existing = (digits.length === 10 ? byPhone.get(digits) : undefined) || (email ? byEmail.get(email) : undefined);
       if (existing) {
         a.patientCode = existing.patientCode;
         if (!a.patientId) {
+          a.patientId = existing.id;
           db.update(appointmentsTable).set({ patientId: existing.id }).where(eq(appointmentsTable.id, a.id)).catch(() => {});
         }
       }
@@ -1914,55 +1963,38 @@ router.get("/", requireAdmin, async (req, res) => {
   }
 
   const frontendUrl = getFrontendUrl(req);
-  const serializedList = await Promise.all(
-    filtered.map(async (a) => {
-      let uploadToken = tokenMap.get(a.id);
-      if (!uploadToken && a.notes && typeof a.notes === "string" && a.notes.includes("uploadToken")) {
-        try {
-          const parsed = JSON.parse(a.notes);
-          if (parsed.uploadToken && typeof parsed.uploadToken === "string") {
-            const tok: string = parsed.uploadToken;
-            uploadToken = tok;
-            if (a.patientId) {
-              const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
-              await db
-                .insert(offlineQrTokensTable)
-                .values({
-                  token: tok,
-                  patientId: a.patientId,
-                  appointmentId: a.id,
-                  expiresAt,
-                })
-                .onConflictDoNothing()
-                .catch(() => {});
-            }
+  const tokensToInsert: Array<{ token: string; patientId: number; appointmentId: number; expiresAt: Date }> = [];
+  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+
+  const serializedList = filtered.map((a) => {
+    let uploadToken = tokenMap.get(a.id);
+    if (!uploadToken && a.notes && typeof a.notes === "string" && a.notes.includes("uploadToken")) {
+      try {
+        const parsed = JSON.parse(a.notes);
+        if (parsed.uploadToken && typeof parsed.uploadToken === "string") {
+          uploadToken = parsed.uploadToken;
+          if (a.patientId) {
+            tokensToInsert.push({ token: parsed.uploadToken, patientId: a.patientId, appointmentId: a.id, expiresAt });
           }
-        } catch {}
-      }
+        }
+      } catch {}
+    }
 
-      if (!uploadToken && a.patientId) {
-        uploadToken = randomBytes(32).toString("hex");
-        const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
-        try {
-          await db
-            .insert(offlineQrTokensTable)
-            .values({
-              token: uploadToken,
-              patientId: a.patientId,
-              appointmentId: a.id,
-              expiresAt,
-            })
-            .onConflictDoNothing();
-        } catch {}
-      }
+    if (!uploadToken && a.patientId) {
+      uploadToken = randomBytes(32).toString("hex");
+      tokensToInsert.push({ token: uploadToken, patientId: a.patientId, appointmentId: a.id, expiresAt });
+    }
 
-      const uploadUrl = uploadToken
-        ? `${frontendUrl}/portal/document-upload?token=${uploadToken}`
-        : null;
+    const uploadUrl = uploadToken
+      ? `${frontendUrl}/portal/document-upload?token=${uploadToken}`
+      : null;
 
-      return serializeAppt(a, uploadToken, uploadUrl);
-    })
-  );
+    return serializeAppt(a, uploadToken, uploadUrl);
+  });
+
+  if (tokensToInsert.length > 0) {
+    db.insert(offlineQrTokensTable).values(tokensToInsert).onConflictDoNothing().catch(() => {});
+  }
 
   res.json(serializedList);
 });
@@ -1994,6 +2026,9 @@ export async function getFullAppointment(id: number, req?: any) {
       sessionName: appointmentsTable.sessionName,
       tokenNumber: appointmentsTable.tokenNumber,
       tokenStatus: appointmentsTable.tokenStatus,
+      isCompanion: appointmentsTable.isCompanion,
+      parentAppointmentId: appointmentsTable.parentAppointmentId,
+      parentOnlineAppointmentId: appointmentsTable.parentOnlineAppointmentId,
       patientCode: patientsTable.patientCode,
     })
     .from(appointmentsTable)
@@ -2356,6 +2391,12 @@ router.patch("/:id/pay", requireAdmin, async (req, res) => {
   const [appt] = await db.select().from(appointmentsTable).where(and(eq(appointmentsTable.id, id), eq(appointmentsTable.deleteColumn, 0)));
   if (!appt) { res.status(404).json({ error: "not_found" }); return; }
 
+  if (appt.paymentStatus === "paid") {
+    const serialized = await getFullAppointment(id, req);
+    res.json(serialized);
+    return;
+  }
+
   let notesObj: any = {};
   let token = "";
   if (appt.notes) {
@@ -2366,34 +2407,57 @@ router.patch("/:id/pay", requireAdmin, async (req, res) => {
   }
 
   if (!token) {
-    try {
-      token = await getNextDailyToken(appt.date);
-    } catch {
-      token = formatToken(appt.id);
+    if (appt.tokenNumber) {
+      token = formatToken(appt.tokenNumber);
+    } else {
+      try {
+        token = await getNextDailyToken(appt.date);
+      } catch {
+        token = formatToken(appt.id);
+      }
     }
   } else {
     token = formatToken(token);
   }
 
+  const resolvedAmount = Number(req.body?.amount) || appt.paymentAmount || Number(notesObj.amount) || 200;
   notesObj.token = token;
-  if (!notesObj.amount) {
-    notesObj.amount = 200;
-  }
+  notesObj.amount = resolvedAmount;
   notesObj.paymentMode = mode;
   notesObj.paymentThrough = mode === "cash" ? "Cash" : "UPI";
+
+  const nextStatus = appt.isCompanion || ["in_progress", "completed"].includes(appt.status)
+    ? appt.status
+    : "completed";
 
   const [updated] = await db.update(appointmentsTable)
     .set({
       paymentStatus: "paid",
       paymentMode: mode,
       paymentThrough: mode === "cash" ? "Cash" : "UPI",
-      status: "completed",
+      paymentAmount: resolvedAmount,
+      paidAt: new Date(),
+      status: nextStatus,
       notes: JSON.stringify(notesObj),
     })
     .where(and(eq(appointmentsTable.id, id), eq(appointmentsTable.deleteColumn, 0)))
     .returning();
 
   if (!updated) { res.status(404).json({ error: "not_found" }); return; }
+  if (updated.isCompanion) {
+    await logAuditEvent({
+      action: "COMPANION_PAYMENT_RECORDED",
+      targetType: "appointment",
+      targetId: updated.id,
+      status: "success",
+      details: {
+        paymentMode: mode,
+        paymentAmount: resolvedAmount,
+        consultationStatus: updated.status,
+      },
+      ipAddress: req.ip || null,
+    });
+  }
   if (updated.patientId) {
     notifyPatientAppointmentUpdated(updated.patientId);
   }
@@ -2871,6 +2935,86 @@ router.post("/tokens/recall", requireAdmin, async (req, res) => {
       tokenStatus: updated.tokenStatus,
     },
   });
+});
+
+// ── GET /api/queue-display  — public, no auth — returns today's in_queue snapshot ──
+// Returns: [ { patientCode, status }, ... ] — max 3 entries, no names or tokens
+router.get("/queue-display", async (_req, res) => {
+  try {
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+
+    // JOIN with patients to get the real patientCode stored in the database.
+    // Using a raw SQL join to avoid Drizzle's type gymnastics on a left join.
+    const rows = await db
+      .select({
+        id: appointmentsTable.id,
+        patientId: appointmentsTable.patientId,
+        patientPhone: appointmentsTable.patientPhone,
+        patientEmail: appointmentsTable.patientEmail,
+        status: appointmentsTable.status,
+        queuePosition: appointmentsTable.queuePosition,
+        queueEnteredAt: appointmentsTable.queueEnteredAt,
+        tokenNumber: appointmentsTable.tokenNumber,
+        realPatientCode: patientsTable.patientCode,
+      })
+      .from(appointmentsTable)
+      .leftJoin(patientsTable, eq(appointmentsTable.patientId, patientsTable.id))
+      .where(
+        and(
+          eq(appointmentsTable.date, today),
+          eq(appointmentsTable.status, "in_queue"),
+          eq(appointmentsTable.deleteColumn, 0)
+        )
+      );
+
+    const missingCodes = rows.filter((r) => !r.realPatientCode);
+    const { byPhone, byEmail } = missingCodes.length > 0
+      ? await batchFindPatientsByPhoneOrEmail(
+          missingCodes.map((r) => ({ phone: r.patientPhone, email: r.patientEmail }))
+        )
+      : { byPhone: new Map(), byEmail: new Map() };
+
+    const queue = rows
+      .sort((a, b) => {
+        const pa = a.queuePosition ?? 999999;
+        const pb = b.queuePosition ?? 999999;
+        if (pa !== pb) return pa - pb;
+        const ta = a.queueEnteredAt ? new Date(a.queueEnteredAt).getTime() : 0;
+        const tb = b.queueEnteredAt ? new Date(b.queueEnteredAt).getTime() : 0;
+        if (ta !== tb) return ta - tb;
+        const tokA = a.tokenNumber ?? 999999;
+        const tokB = b.tokenNumber ?? 999999;
+        if (tokA !== tokB) return tokA - tokB;
+        return a.id - b.id;
+      })
+      .slice(0, MAX_ACTIVE_QUEUE_PER_SESSION)
+      .map((r) => {
+        const digits = r.patientPhone ? r.patientPhone.replace(/\D/g, "").slice(-10) : "";
+        const email = r.patientEmail ? r.patientEmail.trim().toLowerCase() : "";
+        const fallbackPatient =
+          (digits.length === 10 ? byPhone.get(digits) : undefined) ||
+          (email ? byEmail.get(email) : undefined);
+        const resolvedCode =
+          r.realPatientCode ||
+          fallbackPatient?.patientCode ||
+          (r.patientId ? `P${String(r.patientId).padStart(3, "0")}` : null);
+        return {
+          patientCode: resolvedCode || "—",
+          status: r.status,
+        };
+      });
+
+    res.json({ queue, capacity: MAX_ACTIVE_QUEUE_PER_SESSION, count: queue.length });
+  } catch (err: any) {
+    console.error("[Queue Display Error]:", err);
+    res.status(500).json({ error: "fetch_error", message: "Failed to load queue." });
+  }
+});
+
+// ── GET /api/queue-display/stream — public SSE for live queue-display updates ──
+router.get("/queue-display/stream", (_req, res) => {
+  addQueueDisplaySseClient(res);
+  res.write(": connected\n\n");
 });
 
 export default router;
