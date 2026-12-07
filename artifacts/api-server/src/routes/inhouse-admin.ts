@@ -45,6 +45,7 @@ import {
   broadcastAppointmentUpdated,
   broadcastInHouseQueueUpdated,
 } from "../lib/appointmentSse";
+import { ensureSiteSettingsAndInhouseSchema } from "../migrations/ensure_site_settings_and_inhouse_schema";
 
 function todayIST(): string {
   return new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
@@ -104,6 +105,7 @@ router.post("/login", verifyRecaptcha("inhouse_admin_login"), async (req, res) =
       return;
     }
 
+    await ensureSiteSettingsAndInhouseSchema();
     const [settings] = await db.select().from(siteSettingsTable);
     if (!settings?.inhouseAdminPasswordHash) {
       res.json({
@@ -134,7 +136,7 @@ router.post("/login", verifyRecaptcha("inhouse_admin_login"), async (req, res) =
     console.error("[In-House Admin Login Error]:", err);
     res.status(500).json({
       error: "login_error",
-      message: err?.message || "An unexpected error occurred during login.",
+      message: "Unable to sign in right now. Please try again later.",
     });
   }
 });

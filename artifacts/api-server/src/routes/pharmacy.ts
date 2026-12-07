@@ -7,6 +7,7 @@ import { requirePharmacy, createPharmacySession, deletePharmacySession, verifyPh
 import { getSmtpConfig } from "../lib/email";
 import { verifyRecaptcha } from "../lib/recaptcha";
 import nodemailer from "nodemailer";
+import { ensureSiteSettingsAndInhouseSchema } from "../migrations/ensure_site_settings_and_inhouse_schema";
 
 const router = Router();
 
@@ -32,6 +33,7 @@ router.post("/login", verifyRecaptcha("pharmacy_login"), async (req, res) => {
     const { password } = body || {};
     if (!password) { res.status(400).json({ error: "password_required", message: "Password is required." }); return; }
 
+    await ensureSiteSettingsAndInhouseSchema();
     const [settings] = await db.select().from(siteSettingsTable);
     if (!settings?.pharmacyPasswordHash) {
       res.status(403).json({ error: "not_configured", message: "Pharmacy portal not yet configured. Contact admin." });
@@ -51,7 +53,7 @@ router.post("/login", verifyRecaptcha("pharmacy_login"), async (req, res) => {
     console.error("[Pharmacy Login Error]:", err);
     res.status(500).json({
       error: "login_error",
-      message: err?.message || "An unexpected error occurred during pharmacy login.",
+      message: "Unable to sign in right now. Please try again later.",
     });
   }
 });

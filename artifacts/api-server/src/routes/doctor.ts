@@ -25,6 +25,7 @@ import { formatToken } from "../lib/token-utils";
 import { addDonationSseClient, broadcastDonationUpdate } from "../lib/donationSse";
 import { streamPrescriptionDownload } from "../lib/prescription-service";
 import { verifyRecaptcha } from "../lib/recaptcha";
+import { ensureSiteSettingsAndInhouseSchema } from "../migrations/ensure_site_settings_and_inhouse_schema";
 import { resolvePrescriptionMedicines } from "../lib/prescription-medicine-resolver";
 import { registerNewPatientWithNextId } from "../lib/patient-id";
 import { logAuditEvent } from "../lib/audit-logger";
@@ -49,6 +50,7 @@ router.post("/login", verifyRecaptcha("doctor_login"), async (req, res) => {
       return;
     }
 
+    await ensureSiteSettingsAndInhouseSchema();
     const [settings] = await db.select().from(siteSettingsTable);
     if (!settings?.doctorPasswordHash) {
       res.json({
@@ -80,7 +82,7 @@ router.post("/login", verifyRecaptcha("doctor_login"), async (req, res) => {
     console.error("[Doctor Login Error]:", err);
     res.status(500).json({
       error: "login_error",
-      message: err?.message || "An unexpected error occurred during doctor login.",
+      message: "Unable to sign in right now. Please try again later.",
     });
   }
 });

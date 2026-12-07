@@ -22,6 +22,7 @@ import { ensureAccountDeletionRequestsTable } from "./migrations/ensure_account_
 import { runMigration as runSoftDeleteMigration } from "./migrations/add_soft_delete";
 import { ensureOnlineRescheduleColumns } from "./migrations/ensure_online_reschedule_columns";
 import { ensureAuditLogsTable } from "./migrations/ensure_audit_logs";
+import { ensureSiteSettingsAndInhouseSchema } from "./migrations/ensure_site_settings_and_inhouse_schema";
 
 /**
  * ------------------------------------------------------------
@@ -98,4 +99,5 @@ app.listen(port, "0.0.0.0", () => {
   runSoftDeleteMigration().catch((err) => console.error("runSoftDeleteMigration error:", err));
   ensureOnlineRescheduleColumns().catch((err) => console.error("ensureOnlineRescheduleColumns error:", err));
   ensureAuditLogsTable().catch((err) => console.error("ensureAuditLogsTable error:", err));
+  ensureSiteSettingsAndInhouseSchema().catch((err) => console.error("ensureSiteSettingsAndInhouseSchema error:", err));
 });

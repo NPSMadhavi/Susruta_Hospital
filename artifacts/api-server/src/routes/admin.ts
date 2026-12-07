@@ -7,6 +7,7 @@ import { randomBytes } from "crypto";
 import bcrypt from "bcryptjs";
 import { z } from "zod/v4";
 import { createAdminSession, deleteAdminSession, requireAdmin } from "../lib/auth";
+import { ensureSiteSettingsAndInhouseSchema } from "../migrations/ensure_site_settings_and_inhouse_schema";
 import { deleteAllInHouseAdminSessions } from "../lib/inhouse-admin-auth";
 import { sendMagicLink, sendPasswordResetEmail, testSmtpConnection, sendDonationThankYou, sendAccountDeletionConfirmationEmail, type SmtpConfig } from "../lib/email";
 import { addDonationSseClient, broadcastDonationUpdate } from "../lib/donationSse";
@@ -87,6 +88,7 @@ router.get("/me", async (req, res) => {
 });
 
 async function getOrCreateSettings() {
+  await ensureSiteSettingsAndInhouseSchema();
   let [settings] = await db.select().from(siteSettingsTable);
   if (!settings) {
     [settings] = await db
@@ -143,98 +145,114 @@ function serializeSettings(s: typeof siteSettingsTable.$inferSelect) {
 }
 
 router.get("/settings", async (_req, res) => {
-  const settings = await getOrCreateSettings();
-  res.json(serializeSettings(settings));
+  try {
+    const settings = await getOrCreateSettings();
+    res.json(serializeSettings(settings));
+  } catch (err: any) {
+    console.error("[Admin Settings GET Error]:", err);
+    res.status(500).json({
+      error: "settings_load_error",
+      message: "Unable to load hospital settings right now. Please try again.",
+    });
+  }
 });
 
 router.patch("/settings", requireAdmin, async (req, res) => {
-  const updates: Record<string, unknown> = {};
-  for (const key of SETTINGS_FIELDS) {
-    if (req.body[key] !== undefined) {
-      if (key === "smtpPass" && req.body[key] === "••••••••") continue;
-      updates[key] = req.body[key];
+  try {
+    const updates: Record<string, unknown> = {};
+    for (const key of SETTINGS_FIELDS) {
+      if (req.body[key] !== undefined) {
+        if (key === "smtpPass" && req.body[key] === "••••••••") continue;
+        updates[key] = req.body[key];
+      }
     }
-  }
-  // Handle doctor password separately — hash before storing
-  if (req.body.doctorPassword && req.body.doctorPassword.trim()) {
-    updates.doctorPasswordHash = await bcrypt.hash(req.body.doctorPassword, 12);
-  }
-  // Handle pharmacy password separately — hash before storing
-  if (req.body.pharmacyPassword && req.body.pharmacyPassword.trim()) {
-    updates.pharmacyPasswordHash = await bcrypt.hash(req.body.pharmacyPassword, 12);
-  }
-  // Handle In-House Admin password separately — hash before storing and invalidate active sessions
-  let inhouseAdminPasswordUpdated = false;
-  if (typeof req.body.inhouseAdminPassword === "string" && req.body.inhouseAdminPassword.trim()) {
-    updates.inhouseAdminPasswordHash = await bcrypt.hash(req.body.inhouseAdminPassword, 12);
-    inhouseAdminPasswordUpdated = true;
-  }
-  // Handle PhonePe QR object path
-  if (req.body.phonepeQrObjectPath !== undefined) {
-    updates.phonepeQrObjectPath = req.body.phonepeQrObjectPath;
-  }
-  // Patient ID counter — admin can manually set prefix (A-Z, AA-ZZ, or AAA-ZZZ) and current number
-  let targetPrefix: string | undefined = undefined;
-  let targetNumber: number | undefined = undefined;
-
-  if (req.body.patientIdPrefix !== undefined) {
-    const prefix = String(req.body.patientIdPrefix).toUpperCase().trim();
-    if (/^[A-Z]{1,3}$/.test(prefix)) {
-      targetPrefix = prefix;
-    } else {
-      res.status(400).json({
-        error: "invalid_prefix",
-        message: "Patient ID Prefix must be 1 to 3 uppercase letters (A-Z, AA-ZZ, AAA-ZZZ).",
-      });
-      return;
+    // Handle doctor password separately — hash before storing
+    if (req.body.doctorPassword && req.body.doctorPassword.trim()) {
+      updates.doctorPasswordHash = await bcrypt.hash(req.body.doctorPassword, 12);
     }
-  }
-
-  if (req.body.patientIdCurrentNumber !== undefined) {
-    const num = parseInt(String(req.body.patientIdCurrentNumber), 10);
-    if (isNaN(num) || num < 0) {
-      res.status(400).json({
-        error: "invalid_number",
-        message: "Current Number must be a valid non-negative integer.",
-      });
-      return;
+    // Handle pharmacy password separately — hash before storing
+    if (req.body.pharmacyPassword && req.body.pharmacyPassword.trim()) {
+      updates.pharmacyPasswordHash = await bcrypt.hash(req.body.pharmacyPassword, 12);
     }
-    targetNumber = num;
-  }
+    // Handle In-House Admin password separately — hash before storing and invalidate active sessions
+    let inhouseAdminPasswordUpdated = false;
+    if (typeof req.body.inhouseAdminPassword === "string" && req.body.inhouseAdminPassword.trim()) {
+      updates.inhouseAdminPasswordHash = await bcrypt.hash(req.body.inhouseAdminPassword, 12);
+      inhouseAdminPasswordUpdated = true;
+    }
+    // Handle PhonePe QR object path
+    if (req.body.phonepeQrObjectPath !== undefined) {
+      updates.phonepeQrObjectPath = req.body.phonepeQrObjectPath;
+    }
+    // Patient ID counter — admin can manually set prefix (A-Z, AA-ZZ, or AAA-ZZZ) and current number
+    let targetPrefix: string | undefined = undefined;
+    let targetNumber: number | undefined = undefined;
 
-  if (targetPrefix !== undefined || targetNumber !== undefined) {
+    if (req.body.patientIdPrefix !== undefined) {
+      const prefix = String(req.body.patientIdPrefix).toUpperCase().trim();
+      if (/^[A-Z]{1,3}$/.test(prefix)) {
+        targetPrefix = prefix;
+      } else {
+        res.status(400).json({
+          error: "invalid_prefix",
+          message: "Patient ID Prefix must be 1 to 3 uppercase letters (A-Z, AA-ZZ, AAA-ZZZ).",
+        });
+        return;
+      }
+    }
+
+    if (req.body.patientIdCurrentNumber !== undefined) {
+      const num = parseInt(String(req.body.patientIdCurrentNumber), 10);
+      if (isNaN(num) || num < 0) {
+        res.status(400).json({
+          error: "invalid_number",
+          message: "Current Number must be a valid non-negative integer.",
+        });
+        return;
+      }
+      targetNumber = num;
+    }
+
+    if (targetPrefix !== undefined || targetNumber !== undefined) {
+      const existing = await getOrCreateSettings();
+      const resolvedPrefix = targetPrefix ?? existing.patientIdPrefix ?? "A";
+      const resolvedNumber = targetNumber ?? existing.patientIdCurrentNumber ?? 0;
+
+      const validation = await validateManualCounterSetting(resolvedPrefix, resolvedNumber);
+      if (!validation.valid) {
+        res.status(400).json({
+          error: "counter_collision",
+          message: validation.error,
+          nextCode: validation.nextCode,
+        });
+        return;
+      }
+
+      updates.patientIdPrefix = resolvedPrefix;
+      updates.patientIdCurrentNumber = resolvedNumber;
+    }
+
+    updates.updatedAt = new Date();
+
     const existing = await getOrCreateSettings();
-    const resolvedPrefix = targetPrefix ?? existing.patientIdPrefix ?? "A";
-    const resolvedNumber = targetNumber ?? existing.patientIdCurrentNumber ?? 0;
+    const [updated] = await db
+      .update(siteSettingsTable)
+      .set(updates)
+      .where(eq(siteSettingsTable.id, existing.id))
+      .returning();
 
-    const validation = await validateManualCounterSetting(resolvedPrefix, resolvedNumber);
-    if (!validation.valid) {
-      res.status(400).json({
-        error: "counter_collision",
-        message: validation.error,
-        nextCode: validation.nextCode,
-      });
-      return;
+    if (inhouseAdminPasswordUpdated) {
+      await deleteAllInHouseAdminSessions();
     }
 
-    updates.patientIdPrefix = resolvedPrefix;
-    updates.patientIdCurrentNumber = resolvedNumber;
+    res.json(serializeSettings(updated));
+  } catch (err: any) {
+    console.error("[Admin Settings PATCH Error]:", err);
+    res.status(500).json({
+      error: "settings_save_error",
+      message: "Unable to save hospital settings right now. Please try again.",
+    });
   }
-
-  updates.updatedAt = new Date();
-
-  const existing = await getOrCreateSettings();
-  const [updated] = await db
-    .update(siteSettingsTable)
-    .set(updates)
-    .where(eq(siteSettingsTable.id, existing.id))
-    .returning();
-
-  if (inhouseAdminPasswordUpdated) {
-    await deleteAllInHouseAdminSessions();
-  }
-
-  res.json(serializeSettings(updated));
 });
 
 // ── SMTP Test ─────────────────────────────────────────────────

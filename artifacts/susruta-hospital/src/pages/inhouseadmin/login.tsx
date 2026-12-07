@@ -117,10 +117,15 @@ export default function InHouseAdminLogin() {
           err?.message ||
             "Security verification failed. Please try again."
         );
+      } else if (err?.error === "login_error" || err?.error === "internal_server_error") {
+        setError("Unable to sign in right now. Please try again later.");
       } else {
+        const rawMsg = typeof err?.message === "string" ? err.message : "";
+        const looksInternal = /failed query:|select\s+["\w]|from\s+"|\bpostgres|\berror:/i.test(rawMsg);
         setError(
-          err?.message ||
-            "Something went wrong. Please try again."
+          !looksInternal && rawMsg
+            ? rawMsg
+            : "Something went wrong. Please try again."
         );
       }
     } finally {

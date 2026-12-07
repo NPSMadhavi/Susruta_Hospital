@@ -3,11 +3,17 @@ import { db, blockedDatesTable, openMonthsTable, appointmentsTable, customDayTim
 import { eq, and, sql, ne, inArray, isNotNull } from "drizzle-orm";
 import { requireAdmin } from "../lib/auth";
 import { sendSlotAvailabilityUpdateBroadcastEmail, sendBlockedDateNotificationEmail } from "../lib/email";
+import { ensureSiteSettingsAndInhouseSchema } from "../migrations/ensure_site_settings_and_inhouse_schema";
 
 const router = Router();
 
 // Ensure custom_day_timings and offline scheduling tables/columns exist in PostgreSQL database
 async function ensureCustomDayTimingsTable() {
+  try {
+    await ensureSiteSettingsAndInhouseSchema();
+  } catch (err: any) {
+    console.error("⚠️ Failed to ensure site_settings schema:", err?.message || err);
+  }
   try {
     await db.execute(sql`
       CREATE TABLE IF NOT EXISTS public.custom_day_timings (
@@ -707,129 +713,139 @@ router.delete("/months/:id", requireAdmin, async (req, res) => {
 
 // ── OFFLINE CONSULTATION SCHEDULING CONFIG (TIME_BASED vs TOKEN_BASED) ──
 router.get("/offline-config", async (_req, res) => {
-  await ensureCustomDayTimingsTable();
-  let [settings] = await db.select().from(siteSettingsTable);
-  if (!settings) {
-    const [created] = await db.insert(siteSettingsTable).values({}).returning();
-    settings = created;
-  }
+  try {
+    await ensureCustomDayTimingsTable();
+    let [settings] = await db.select().from(siteSettingsTable);
+    if (!settings) {
+      const [created] = await db.insert(siteSettingsTable).values({}).returning();
+      settings = created;
+    }
 
-  res.json({
-    schedulingType: settings.offlineSchedulingType || "TIME_BASED",
-    tokenMorningEnabled: settings.tokenMorningEnabled ?? true,
-    tokenMorningStart: settings.tokenMorningStart || "10:00 AM",
-    tokenMorningEnd: settings.tokenMorningEnd || "01:30 PM",
-    tokenMorningMaxTokens: settings.tokenMorningMaxTokens || 30,
-    tokenEveningEnabled: settings.tokenEveningEnabled ?? true,
-    tokenEveningStart: settings.tokenEveningStart || "06:00 PM",
-    tokenEveningEnd: settings.tokenEveningEnd || "10:00 PM",
-    tokenEveningMaxTokens: settings.tokenEveningMaxTokens || 40,
-    timeMorningEnabled: settings.timeMorningEnabled ?? true,
-    timeMorningStart: settings.timeMorningStart || "10:00 AM",
-    timeMorningEnd: settings.timeMorningEnd || "01:30 PM",
-    timeEveningEnabled: settings.timeEveningEnabled ?? true,
-    timeEveningStart: settings.timeEveningStart || "06:00 PM",
-    timeEveningEnd: settings.timeEveningEnd || "10:00 PM",
-    timeSlotIntervalMinutes: settings.timeSlotIntervalMinutes || 15,
-  });
+    res.json({
+      schedulingType: settings.offlineSchedulingType || "TIME_BASED",
+      tokenMorningEnabled: settings.tokenMorningEnabled ?? true,
+      tokenMorningStart: settings.tokenMorningStart || "10:00 AM",
+      tokenMorningEnd: settings.tokenMorningEnd || "01:30 PM",
+      tokenMorningMaxTokens: settings.tokenMorningMaxTokens || 30,
+      tokenEveningEnabled: settings.tokenEveningEnabled ?? true,
+      tokenEveningStart: settings.tokenEveningStart || "06:00 PM",
+      tokenEveningEnd: settings.tokenEveningEnd || "10:00 PM",
+      tokenEveningMaxTokens: settings.tokenEveningMaxTokens || 40,
+      timeMorningEnabled: settings.timeMorningEnabled ?? true,
+      timeMorningStart: settings.timeMorningStart || "10:00 AM",
+      timeMorningEnd: settings.timeMorningEnd || "01:30 PM",
+      timeEveningEnabled: settings.timeEveningEnabled ?? true,
+      timeEveningStart: settings.timeEveningStart || "06:00 PM",
+      timeEveningEnd: settings.timeEveningEnd || "10:00 PM",
+      timeSlotIntervalMinutes: settings.timeSlotIntervalMinutes || 15,
+    });
+  } catch (err: any) {
+    console.error("GET /offline-config error:", err);
+    res.status(500).json({ error: "server_error", message: "Failed to fetch offline configuration." });
+  }
 });
 
 router.put("/offline-config", requireAdmin, async (req, res) => {
-  await ensureCustomDayTimingsTable();
-  const {
-    schedulingType,
-    tokenMorningEnabled,
-    tokenMorningStart,
-    tokenMorningEnd,
-    tokenMorningMaxTokens,
-    tokenEveningEnabled,
-    tokenEveningStart,
-    tokenEveningEnd,
-    tokenEveningMaxTokens,
-    timeMorningEnabled,
-    timeMorningStart,
-    timeMorningEnd,
-    timeEveningEnabled,
-    timeEveningStart,
-    timeEveningEnd,
-    timeSlotIntervalMinutes,
-  } = req.body;
+  try {
+    await ensureCustomDayTimingsTable();
+    const {
+      schedulingType,
+      tokenMorningEnabled,
+      tokenMorningStart,
+      tokenMorningEnd,
+      tokenMorningMaxTokens,
+      tokenEveningEnabled,
+      tokenEveningStart,
+      tokenEveningEnd,
+      tokenEveningMaxTokens,
+      timeMorningEnabled,
+      timeMorningStart,
+      timeMorningEnd,
+      timeEveningEnabled,
+      timeEveningStart,
+      timeEveningEnd,
+      timeSlotIntervalMinutes,
+    } = req.body;
 
-  let [existing] = await db.select().from(siteSettingsTable);
-  if (!existing) {
-    const [created] = await db.insert(siteSettingsTable).values({}).returning();
-    existing = created;
-  }
-
-  const updates: Record<string, any> = {};
-
-  if (schedulingType !== undefined) {
-    if (schedulingType !== "TIME_BASED" && schedulingType !== "TOKEN_BASED") {
-      res.status(400).json({ error: "invalid_scheduling_type", message: "Scheduling type must be TIME_BASED or TOKEN_BASED" });
-      return;
+    let [existing] = await db.select().from(siteSettingsTable);
+    if (!existing) {
+      const [created] = await db.insert(siteSettingsTable).values({}).returning();
+      existing = created;
     }
-    updates.offlineSchedulingType = schedulingType;
-  }
 
-  if (tokenMorningEnabled !== undefined) updates.tokenMorningEnabled = Boolean(tokenMorningEnabled);
-  if (tokenMorningStart !== undefined) updates.tokenMorningStart = String(tokenMorningStart).trim();
-  if (tokenMorningEnd !== undefined) updates.tokenMorningEnd = String(tokenMorningEnd).trim();
-  if (tokenMorningMaxTokens !== undefined) {
-    const num = Number(tokenMorningMaxTokens);
-    if (!Number.isInteger(num) || num <= 0) {
-      res.status(400).json({ error: "invalid_max_tokens", message: "Morning maximum tokens must be a positive integer" });
-      return;
+    const updates: Record<string, any> = {};
+
+    if (schedulingType !== undefined) {
+      if (schedulingType !== "TIME_BASED" && schedulingType !== "TOKEN_BASED") {
+        res.status(400).json({ error: "invalid_scheduling_type", message: "Scheduling type must be TIME_BASED or TOKEN_BASED" });
+        return;
+      }
+      updates.offlineSchedulingType = schedulingType;
     }
-    updates.tokenMorningMaxTokens = num;
-  }
 
-  if (tokenEveningEnabled !== undefined) updates.tokenEveningEnabled = Boolean(tokenEveningEnabled);
-  if (tokenEveningStart !== undefined) updates.tokenEveningStart = String(tokenEveningStart).trim();
-  if (tokenEveningEnd !== undefined) updates.tokenEveningEnd = String(tokenEveningEnd).trim();
-  if (tokenEveningMaxTokens !== undefined) {
-    const num = Number(tokenEveningMaxTokens);
-    if (!Number.isInteger(num) || num <= 0) {
-      res.status(400).json({ error: "invalid_max_tokens", message: "Evening maximum tokens must be a positive integer" });
-      return;
+    if (tokenMorningEnabled !== undefined) updates.tokenMorningEnabled = Boolean(tokenMorningEnabled);
+    if (tokenMorningStart !== undefined) updates.tokenMorningStart = String(tokenMorningStart).trim();
+    if (tokenMorningEnd !== undefined) updates.tokenMorningEnd = String(tokenMorningEnd).trim();
+    if (tokenMorningMaxTokens !== undefined) {
+      const num = Number(tokenMorningMaxTokens);
+      if (!Number.isInteger(num) || num <= 0) {
+        res.status(400).json({ error: "invalid_max_tokens", message: "Morning maximum tokens must be a positive integer" });
+        return;
+      }
+      updates.tokenMorningMaxTokens = num;
     }
-    updates.tokenEveningMaxTokens = num;
+
+    if (tokenEveningEnabled !== undefined) updates.tokenEveningEnabled = Boolean(tokenEveningEnabled);
+    if (tokenEveningStart !== undefined) updates.tokenEveningStart = String(tokenEveningStart).trim();
+    if (tokenEveningEnd !== undefined) updates.tokenEveningEnd = String(tokenEveningEnd).trim();
+    if (tokenEveningMaxTokens !== undefined) {
+      const num = Number(tokenEveningMaxTokens);
+      if (!Number.isInteger(num) || num <= 0) {
+        res.status(400).json({ error: "invalid_max_tokens", message: "Evening maximum tokens must be a positive integer" });
+        return;
+      }
+      updates.tokenEveningMaxTokens = num;
+    }
+
+    if (timeMorningEnabled !== undefined) updates.timeMorningEnabled = Boolean(timeMorningEnabled);
+    if (timeMorningStart !== undefined) updates.timeMorningStart = String(timeMorningStart).trim();
+    if (timeMorningEnd !== undefined) updates.timeMorningEnd = String(timeMorningEnd).trim();
+    if (timeEveningEnabled !== undefined) updates.timeEveningEnabled = Boolean(timeEveningEnabled);
+    if (timeEveningStart !== undefined) updates.timeEveningStart = String(timeEveningStart).trim();
+    if (timeEveningEnd !== undefined) updates.timeEveningEnd = String(timeEveningEnd).trim();
+    if (timeSlotIntervalMinutes !== undefined) {
+      const interval = Number(timeSlotIntervalMinutes);
+      if (interval > 0) updates.timeSlotIntervalMinutes = interval;
+    }
+
+    const [updated] = await db
+      .update(siteSettingsTable)
+      .set({ ...updates, updatedAt: new Date() })
+      .where(eq(siteSettingsTable.id, existing.id))
+      .returning();
+
+    res.json({
+      schedulingType: updated.offlineSchedulingType || "TIME_BASED",
+      tokenMorningEnabled: updated.tokenMorningEnabled ?? true,
+      tokenMorningStart: updated.tokenMorningStart || "10:00 AM",
+      tokenMorningEnd: updated.tokenMorningEnd || "01:30 PM",
+      tokenMorningMaxTokens: updated.tokenMorningMaxTokens || 30,
+      tokenEveningEnabled: updated.tokenEveningEnabled ?? true,
+      tokenEveningStart: updated.tokenEveningStart || "06:00 PM",
+      tokenEveningEnd: updated.tokenEveningEnd || "10:00 PM",
+      tokenEveningMaxTokens: updated.tokenEveningMaxTokens || 40,
+      timeMorningEnabled: updated.timeMorningEnabled ?? true,
+      timeMorningStart: updated.timeMorningStart || "10:00 AM",
+      timeMorningEnd: updated.timeMorningEnd || "01:30 PM",
+      timeEveningEnabled: updated.timeEveningEnabled ?? true,
+      timeEveningStart: updated.timeEveningStart || "06:00 PM",
+      timeEveningEnd: updated.timeEveningEnd || "10:00 PM",
+      timeSlotIntervalMinutes: updated.timeSlotIntervalMinutes || 15,
+    });
+  } catch (err: any) {
+    console.error("PUT /offline-config error:", err);
+    res.status(500).json({ error: "server_error", message: "Failed to update offline configuration." });
   }
-
-  if (timeMorningEnabled !== undefined) updates.timeMorningEnabled = Boolean(timeMorningEnabled);
-  if (timeMorningStart !== undefined) updates.timeMorningStart = String(timeMorningStart).trim();
-  if (timeMorningEnd !== undefined) updates.timeMorningEnd = String(timeMorningEnd).trim();
-  if (timeEveningEnabled !== undefined) updates.timeEveningEnabled = Boolean(timeEveningEnabled);
-  if (timeEveningStart !== undefined) updates.timeEveningStart = String(timeEveningStart).trim();
-  if (timeEveningEnd !== undefined) updates.timeEveningEnd = String(timeEveningEnd).trim();
-  if (timeSlotIntervalMinutes !== undefined) {
-    const interval = Number(timeSlotIntervalMinutes);
-    if (interval > 0) updates.timeSlotIntervalMinutes = interval;
-  }
-
-  const [updated] = await db
-    .update(siteSettingsTable)
-    .set({ ...updates, updatedAt: new Date() })
-    .where(eq(siteSettingsTable.id, existing.id))
-    .returning();
-
-  res.json({
-    schedulingType: updated.offlineSchedulingType || "TIME_BASED",
-    tokenMorningEnabled: updated.tokenMorningEnabled ?? true,
-    tokenMorningStart: updated.tokenMorningStart || "10:00 AM",
-    tokenMorningEnd: updated.tokenMorningEnd || "01:30 PM",
-    tokenMorningMaxTokens: updated.tokenMorningMaxTokens || 30,
-    tokenEveningEnabled: updated.tokenEveningEnabled ?? true,
-    tokenEveningStart: updated.tokenEveningStart || "06:00 PM",
-    tokenEveningEnd: updated.tokenEveningEnd || "10:00 PM",
-    tokenEveningMaxTokens: updated.tokenEveningMaxTokens || 40,
-    timeMorningEnabled: updated.timeMorningEnabled ?? true,
-    timeMorningStart: updated.timeMorningStart || "10:00 AM",
-    timeMorningEnd: updated.timeMorningEnd || "01:30 PM",
-    timeEveningEnabled: updated.timeEveningEnabled ?? true,
-    timeEveningStart: updated.timeEveningStart || "06:00 PM",
-    timeEveningEnd: updated.timeEveningEnd || "10:00 PM",
-    timeSlotIntervalMinutes: updated.timeSlotIntervalMinutes || 15,
-  });
 });
 
 router.get("/offline-config/active-appointments-check", requireAdmin, async (_req, res) => {
@@ -887,7 +903,7 @@ router.get("/online-config", async (_req, res) => {
     });
   } catch (err: any) {
     console.error("GET /online-config error:", err);
-    res.status(500).json({ error: "server_error", message: err.message || "Failed to fetch online configuration" });
+    res.status(500).json({ error: "server_error", message: "Failed to fetch online configuration." });
   }
 });
 
@@ -974,7 +990,7 @@ router.put("/online-config", requireAdmin, async (req, res) => {
     });
   } catch (err: any) {
     console.error("PUT /online-config error:", err);
-    res.status(500).json({ error: "server_error", message: err.message || "Failed to update online configuration" });
+    res.status(500).json({ error: "server_error", message: "Failed to update online configuration." });
   }
 });
 
