@@ -1104,7 +1104,11 @@ router.patch("/appointments/:id/pay", requireInHouseAdmin, async (req, res) => {
         sessionKey === activeSession &&
         Boolean(appt.arrivedAt);
 
-      let tokenNumber = appt.tokenNumber ?? (Number(notesObj.tokenNumber) || null);
+      const hasValidPreassignedToken =
+        appt.rescheduleChosen === "priority" || Boolean(appt.isCompanion);
+      let tokenNumber = hasValidPreassignedToken
+        ? (appt.tokenNumber ?? (Number(notesObj.tokenNumber) || null))
+        : null;
       if (!tokenNumber) {
         const allocated = await allocateSessionToken(tx, appt.date, sessionKey, 999);
         tokenNumber = allocated.tokenNumber;

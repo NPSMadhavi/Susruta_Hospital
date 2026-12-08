@@ -118,7 +118,7 @@ export function OfflineRegisterContent({
   ];
 
   const [amount, setAmount] = useState("200");
-  const [paymentStatus, setPaymentStatus] = useState<"paid" | "unpaid" | "">("");
+  const [paymentStatus, setPaymentStatus] = useState<"paid" | "unpaid">("unpaid");
   const [paymentThrough, setPaymentThrough] = useState<"UPI" | "Cash" | "">("");
   const [notes, setNotes] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -384,7 +384,7 @@ export function OfflineRegisterContent({
 
     setSelectedSessionId("morning");
     setAmount("200");
-    setPaymentStatus("");
+    setPaymentStatus("unpaid");
     setPaymentThrough("");
     setNotes("");
     setErrorMsg("");
@@ -442,6 +442,10 @@ export function OfflineRegisterContent({
       setErrorMsg("Please enter a valid email address, or leave it blank.");
       return;
     }
+    if (paymentStatus === "paid" && !paymentThrough) {
+      setErrorMsg("Please select Payment through (UPI or Cash).");
+      return;
+    }
 
     setIsSubmitting(true);
     const currentBooked = selectedSessionId === "morning" ? slotStatus.morning.booked : slotStatus.evening.booked;
@@ -469,8 +473,8 @@ export function OfflineRegisterContent({
           sessionName: selectedSessionId,
           amount: Number(amount) || 200,
           notes: notes.trim(),
-          paymentStatus: paymentStatus || "unpaid",
-          paymentThrough: paymentThrough || undefined,
+          paymentStatus,
+          paymentThrough: paymentStatus === "paid" ? paymentThrough || undefined : undefined,
         }),
       });
 
@@ -568,6 +572,9 @@ export function OfflineRegisterContent({
   const calendarLeadingEmpty = (calendarFirstDaySunday0 + 6) % 7;
   const calendarMonthStr = format(calendarMonth, "yyyy-MM");
   const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+  const currentMonthStr = format(startOfMonth(new Date()), "yyyy-MM");
+  const isCurrentOrPastMonth = calendarMonthStr <= currentMonthStr;
 
   return (
     <div className="w-full py-2">
@@ -668,33 +675,59 @@ export function OfflineRegisterContent({
             <div className={`h-[1px] w-8 sm:w-12 ${activeStep > 2 ? "bg-[#16A34A]/40" : "bg-[#E2E8F0]"}`} />
 
             {/* Step 3 */}
-            <div className="inline-flex items-center gap-2 text-xs">
-              <span
-                className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold transition-colors ${
-                  activeStep === 3
-                    ? "bg-[#D95B2F] text-white"
-                    : "bg-[#F1F5F9] text-[#94A3B8] border border-[#E2E8F0]"
-                }`}
-              >
-                3
-              </span>
-              <span className={activeStep === 3 ? "text-[#1E293B] font-bold" : "text-[#94A3B8] font-medium"}>
-                Token
-              </span>
-            </div>
+            {(() => {
+              const isTokenCompleted =
+                activeStep === 3 &&
+                bookingResult?.paymentStatus === "paid" &&
+                Boolean(bookingResult?.token);
+              const currentMonthStr = format(startOfMonth(new Date()), "yyyy-MM");
+  const isCurrentOrPastMonth = calendarMonthStr <= currentMonthStr;
+
+  return (
+                <div className="inline-flex items-center gap-2 text-xs">
+                  <span
+                    className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold transition-colors ${
+                      isTokenCompleted
+                        ? "bg-[#16A34A] text-white"
+                        : activeStep === 3
+                        ? "bg-[#D95B2F] text-white"
+                        : "bg-[#F1F5F9] text-[#94A3B8] border border-[#E2E8F0]"
+                    }`}
+                  >
+                    {isTokenCompleted ? <Check size={12} strokeWidth={3} /> : "3"}
+                  </span>
+                  <span
+                    className={
+                      isTokenCompleted
+                        ? "text-[#15803D] font-semibold"
+                        : activeStep === 3
+                        ? "text-[#1E293B] font-bold"
+                        : "text-[#94A3B8] font-medium"
+                    }
+                  >
+                    Token
+                  </span>
+                </div>
+              );
+            })()}
           </div>
 
           {!bookingResult && currentStep === 1 ? (
             /* =================== STEP 1: SELECT DATE CALENDAR =================== */
-            <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-6 items-start">
+            <div className="max-w-3xl mx-auto">
               {/* Calendar Card */}
               <div className="bg-white rounded-2xl border border-[#EDEFEB] p-5 sm:p-7 shadow-sm">
                 {/* Month Navigation */}
                 <div className="flex items-center justify-between mb-6">
                   <button
                     type="button"
-                    onClick={() => setCalendarMonth((prev) => subMonths(prev, 1))}
-                    className="w-9 h-9 rounded-full border border-[#EDEFEB] bg-white hover:bg-slate-50 flex items-center justify-center text-[#64748B] hover:text-[#1E293B] transition-colors cursor-pointer"
+                    disabled={isCurrentOrPastMonth}
+                    onClick={() => {
+                      if (!isCurrentOrPastMonth) {
+                        setCalendarMonth((prev) => subMonths(prev, 1));
+                      }
+                    }}
+                    className="w-9 h-9 rounded-full border border-[#EDEFEB] bg-white hover:bg-slate-50 flex items-center justify-center text-[#64748B] hover:text-[#1E293B] transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-white disabled:hover:text-[#64748B]"
                     aria-label="Previous month"
                   >
                     <ChevronLeft size={16} />
@@ -744,7 +777,10 @@ export function OfflineRegisterContent({
                       const isAvailable = status === "available";
                       const isUnavailableOrBlocked = status === "unavailable" || status === "blocked";
 
-                      return (
+                      const currentMonthStr = format(startOfMonth(new Date()), "yyyy-MM");
+  const isCurrentOrPastMonth = calendarMonthStr <= currentMonthStr;
+
+  return (
                         <button
                           key={dateStr}
                           type="button"
@@ -778,8 +814,6 @@ export function OfflineRegisterContent({
                           }`}
                         >
                           <span className="text-xs sm:text-sm leading-none">{dayNum}</span>
-                          {isAvailable && <span className="w-1.5 h-1.5 rounded-full bg-[#16A34A]" />}
-                          {isUnavailableOrBlocked && <span className="w-1.5 h-1.5 rounded-full bg-[#EF4444]" />}
                         </button>
                       );
                     })}
@@ -807,61 +841,7 @@ export function OfflineRegisterContent({
                 </div>
               </div>
 
-              {/* Right Sidebar: Next Available Date */}
-              <div className="bg-white rounded-2xl border border-[#EDEFEB] p-5 shadow-sm">
-                <h3 className="text-sm font-bold text-[#1E293B]">Next available date</h3>
-                <p className="text-xs text-[#64748B] mt-0.5 mb-4">
-                  Jump straight to the earliest open day.
-                </p>
-
-                {isLoadingMonth && !monthStatus ? (
-                  <div className="w-full rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-[#64748B] flex items-center gap-2 mb-5">
-                    <Loader2 size={14} className="animate-spin text-[#D95B2F]" />
-                    Checking earliest open date...
-                  </div>
-                ) : monthStatus?.earliestAvailableDate ? (
-                  <button
-                    type="button"
-                    onClick={() => handleSelectCalendarDate(monthStatus.earliestAvailableDate!)}
-                    className="w-full rounded-xl bg-[#D8F3E2] hover:bg-[#C6EBD4] p-3.5 flex items-center justify-between text-left transition-colors cursor-pointer mb-5"
-                  >
-                    <div>
-                      <div className="text-[10px] font-extrabold tracking-wider text-[#15803D] uppercase">
-                        Earliest
-                      </div>
-                      <div className="text-sm font-bold text-[#14532D] mt-0.5">
-                        {format(parseISO(monthStatus.earliestAvailableDate), "EEE d MMM yyyy")}
-                      </div>
-                    </div>
-                    <ArrowRight size={16} className="text-[#15803D] shrink-0" />
-                  </button>
-                ) : (
-                  <div className="w-full rounded-xl bg-[#FEE2E2]/70 border border-red-200 p-3.5 text-xs font-medium text-[#DC2626] mb-5">
-                    No open dates remaining in {format(calendarMonth, "MMMM yyyy")}.
-                  </div>
-                )}
-
-                <div className="space-y-3 pt-1 border-t border-[#EDEFEB]">
-                  <div className="flex items-start gap-2.5 pt-2">
-                    <Sun size={15} className="text-[#D95B2F] mt-0.5 shrink-0" />
-                    <div>
-                      <div className="text-xs font-bold text-[#1E293B]">Morning session</div>
-                      <div className="text-[11px] text-[#64748B]">
-                        {monthStatus?.morningLabel || defaultMorning.label}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-2.5">
-                    <Moon size={15} className="text-[#D95B2F] mt-0.5 shrink-0" />
-                    <div>
-                      <div className="text-xs font-bold text-[#1E293B]">Evening session</div>
-                      <div className="text-[11px] text-[#64748B]">
-                        {monthStatus?.eveningLabel || defaultEvening.label}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
+              
             </div>
           ) : !bookingResult && currentStep === 2 ? (
             /* =================== STEP 2: PATIENT DETAILS & APPOINTMENT =================== */
@@ -1283,7 +1263,10 @@ export function OfflineRegisterContent({
                               const remaining = isClosed || isExceeded ? 0 : status.remaining;
                               const isAvailable = !isClosed && !isExceeded && (status.isAvailable ?? true) && remaining > 0;
 
-                              return (
+                              const currentMonthStr = format(startOfMonth(new Date()), "yyyy-MM");
+  const isCurrentOrPastMonth = calendarMonthStr <= currentMonthStr;
+
+  return (
                                 <button
                                   key={s.id}
                                   type="button"
@@ -1349,7 +1332,10 @@ export function OfflineRegisterContent({
                               const remaining = isClosed || isExceeded ? 0 : status.remaining;
                               const isAvailable = !isClosed && !isExceeded && (status.isAvailable ?? true) && remaining > 0;
 
-                              return (
+                              const currentMonthStr = format(startOfMonth(new Date()), "yyyy-MM");
+  const isCurrentOrPastMonth = calendarMonthStr <= currentMonthStr;
+
+  return (
                                 <button
                                   key={s.id}
                                   type="button"
@@ -1426,16 +1412,31 @@ export function OfflineRegisterContent({
 
                       <div>
                         <label className="block text-xs font-bold text-[#475569] mb-1.5">
-                          Payment through <span className="text-[11px] font-normal text-[#94A3B8]">(Optional)</span>
+                          Payment through{" "}
+                          {paymentStatus === "paid" ? (
+                            <span className="text-red-500">*</span>
+                          ) : (
+                            <span className="text-[11px] font-normal text-[#94A3B8]">(Optional)</span>
+                          )}
                         </label>
-                        <div className="h-[38px] rounded-xl border border-[#CBD5E1] flex items-center bg-white overflow-hidden">
+                        <div
+                          className={`h-[38px] rounded-xl border border-[#CBD5E1] flex items-center overflow-hidden ${
+                            paymentStatus !== "paid" ? "bg-slate-50 opacity-55" : "bg-white"
+                          }`}
+                        >
                           <button
                             type="button"
-                            onClick={() => setPaymentThrough((prev) => (prev === "UPI" ? "" : "UPI"))}
-                            className={`flex-1 h-full flex items-center justify-center text-xs font-bold transition-colors cursor-pointer ${
-                              paymentThrough === "UPI"
-                                ? "bg-[#D95B2F] text-white font-extrabold"
-                                : "text-[#94A3B8] hover:text-[#475569] hover:bg-slate-50"
+                            disabled={paymentStatus !== "paid"}
+                            onClick={() => {
+                              setErrorMsg("");
+                              setPaymentThrough((prev) => (prev === "UPI" ? "" : "UPI"));
+                            }}
+                            className={`flex-1 h-full flex items-center justify-center text-xs font-bold transition-colors ${
+                              paymentStatus !== "paid"
+                                ? "cursor-not-allowed text-[#94A3B8]"
+                                : paymentThrough === "UPI"
+                                ? "bg-[#D95B2F] text-white font-extrabold cursor-pointer"
+                                : "text-[#94A3B8] hover:text-[#475569] hover:bg-slate-50 cursor-pointer"
                             }`}
                           >
                             UPI
@@ -1443,11 +1444,17 @@ export function OfflineRegisterContent({
                           <div className="w-[1px] h-5 bg-[#CBD5E1]" />
                           <button
                             type="button"
-                            onClick={() => setPaymentThrough((prev) => (prev === "Cash" ? "" : "Cash"))}
-                            className={`flex-1 h-full flex items-center justify-center text-xs font-bold transition-colors cursor-pointer ${
-                              paymentThrough === "Cash"
-                                ? "bg-[#D95B2F] text-white font-extrabold"
-                                : "text-[#94A3B8] hover:text-[#475569] hover:bg-slate-50"
+                            disabled={paymentStatus !== "paid"}
+                            onClick={() => {
+                              setErrorMsg("");
+                              setPaymentThrough((prev) => (prev === "Cash" ? "" : "Cash"));
+                            }}
+                            className={`flex-1 h-full flex items-center justify-center text-xs font-bold transition-colors ${
+                              paymentStatus !== "paid"
+                                ? "cursor-not-allowed text-[#94A3B8]"
+                                : paymentThrough === "Cash"
+                                ? "bg-[#D95B2F] text-white font-extrabold cursor-pointer"
+                                : "text-[#94A3B8] hover:text-[#475569] hover:bg-slate-50 cursor-pointer"
                             }`}
                           >
                             Cash
@@ -1457,12 +1464,16 @@ export function OfflineRegisterContent({
 
                       <div>
                         <label className="block text-xs font-bold text-[#475569] mb-1.5">
-                          Payment Status <span className="text-[11px] font-normal text-[#94A3B8]">(Optional)</span>
+                          Payment Status
                         </label>
                         <div className="h-[38px] rounded-xl border border-[#CBD5E1] flex items-center bg-white overflow-hidden">
                           <button
                             type="button"
-                            onClick={() => setPaymentStatus((prev) => (prev === "unpaid" ? "" : "unpaid"))}
+                            onClick={() => {
+                              setErrorMsg("");
+                              setPaymentStatus("unpaid");
+                              setPaymentThrough("");
+                            }}
                             className={`flex-1 h-full flex items-center justify-center text-xs font-bold transition-colors cursor-pointer ${
                               paymentStatus === "unpaid"
                                 ? "bg-slate-200 text-[#334155] font-extrabold"
@@ -1474,7 +1485,10 @@ export function OfflineRegisterContent({
                           <div className="w-[1px] h-5 bg-[#CBD5E1]" />
                           <button
                             type="button"
-                            onClick={() => setPaymentStatus((prev) => (prev === "paid" ? "" : "paid"))}
+                            onClick={() => {
+                              setErrorMsg("");
+                              setPaymentStatus("paid");
+                            }}
                             className={`flex-1 h-full flex items-center justify-center text-xs font-bold transition-colors cursor-pointer ${
                               paymentStatus === "paid"
                                 ? "bg-[#16A34A] text-white font-extrabold"
@@ -1533,6 +1547,7 @@ export function OfflineRegisterContent({
                         !validatePatientPhone(patientPhone, patientCountryCode).valid ||
                         !age.trim() ||
                         !gender.trim() ||
+                        (paymentStatus === "paid" && !paymentThrough) ||
                         isSubmitting ||
                         Boolean(errorMsg)
                       }

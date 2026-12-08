@@ -15,7 +15,7 @@ import { broadcastNewDonation } from "../lib/donationSse";
 import { broadcastAppointmentUpdated } from "../lib/appointmentSse";
 import { randomBytes, randomInt, createHash, timingSafeEqual } from "crypto";
 import { z } from "zod/v4";
-import { notifyNewAppointment, notifyAdminNewDonation, notifyAdminNewAccountDeletionRequest, notifyAdminAccountDeletionRequestCancelled, allocateSessionToken } from "./appointments";
+import { notifyNewAppointment, notifyAdminNewDonation, notifyAdminNewAccountDeletionRequest, notifyAdminAccountDeletionRequestCancelled, assertSessionCapacity } from "./appointments";
 import { extractClinicalNotes } from "./doctor";
 import { normalizePatientEmail, validatePatientPhone, detectCountryFromPhone, validatePatientPassword } from "@workspace/patient-contact";
 import { normalizeVerificationEmail } from "../lib/verification";
@@ -1662,9 +1662,9 @@ router.post("/appointments", requirePatient, async (req, res) => {
   let eveningEnabled = isSunday ? false : (settings?.timeEveningEnabled ?? true);
 
   if (schedulingType === "TOKEN_BASED") {
-    morningEnabled = customTiming ? customTiming.morningEnabled : (isSunday ? false : (settings?.tokenMorningEnabled ?? true));
+    morningEnabled = customTiming ? customTiming.morningEnabled : (settings?.tokenMorningEnabled ?? true);
     morningCutoffMins = parseTimeString(customTiming ? customTiming.morningEnd : (settings?.tokenMorningEnd || "01:30 PM"));
-    eveningEnabled = customTiming ? customTiming.eveningEnabled : (isSunday ? false : (settings?.tokenEveningEnabled ?? true));
+    eveningEnabled = customTiming ? customTiming.eveningEnabled : (settings?.tokenEveningEnabled ?? true);
     eveningCutoffMins = parseTimeString(customTiming ? customTiming.eveningEnd : (settings?.tokenEveningEnd || "10:00 PM"));
   } else if (customTiming) {
     morningEnabled = customTiming.morningEnabled;
@@ -1708,11 +1708,9 @@ router.post("/appointments", requirePatient, async (req, res) => {
       : (customTiming?.eveningMaxTokens ?? settings?.tokenEveningMaxTokens ?? 40);
 
     try {
-      const allocated = await db.transaction(async (tx) => {
-        return await allocateSessionToken(tx, date, sessionNameForBooking, maxTokens);
+      await db.transaction(async (tx) => {
+        await assertSessionCapacity(tx, date, sessionNameForBooking, maxTokens);
       });
-      generatedToken = allocated.tokenStr;
-      allocatedTokenNum = allocated.tokenNumber;
     } catch (err: any) {
       res.status(409).json({ error: "slot_unavailable", message: err.message || "Maximum capacity reached for this session." });
       return;
@@ -1778,19 +1776,6 @@ router.post("/appointments", requirePatient, async (req, res) => {
       res.status(409).json({ error: "slot_unavailable", message: `No slots available for ${timeSlot} on this date.` });
       return;
     }
-
-    // Allocate sequential token for the day
-    const effectiveSession = sessionNameForBooking || (isMorning ? "morning" : "evening");
-    try {
-      const allocated = await db.transaction(async (tx) => {
-        return await allocateSessionToken(tx, date, effectiveSession, maxSlots);
-      });
-      generatedToken = allocated.tokenStr;
-      allocatedTokenNum = allocated.tokenNumber;
-    } catch (err: any) {
-      res.status(409).json({ error: "slot_unavailable", message: err.message || "Maximum capacity reached for this session." });
-      return;
-    }
   } else {
     const existing = await db.select().from(appointmentsTable).where(
       and(
@@ -1804,24 +1789,13 @@ router.post("/appointments", requirePatient, async (req, res) => {
       res.status(409).json({ error: "slot_unavailable", message: "This time slot is already taken" });
       return;
     }
-
-    try {
-      const allocated = await db.transaction(async (tx) => {
-        return await allocateSessionToken(tx, date, sessionNameForBooking || "morning", 999);
-      });
-      generatedToken = allocated.tokenStr;
-      allocatedTokenNum = allocated.tokenNumber;
-    } catch (err: any) {
-      res.status(409).json({ error: "slot_unavailable", message: err.message || "Maximum capacity reached for this date." });
-      return;
-    }
   }
 
   const uploadToken = randomBytes(32).toString("hex");
 
   const notesObj: any = {
-    token: generatedToken,
-    tokenNumber: allocatedTokenNum,
+    ...(generatedToken ? { token: generatedToken } : {}),
+    ...(allocatedTokenNum !== null ? { tokenNumber: allocatedTokenNum } : {}),
     sessionName: sessionNameForBooking,
     schedulingType: (isMorning || isEvening) ? schedulingType : "TIME_BASED",
     isOfflineRegister: true,

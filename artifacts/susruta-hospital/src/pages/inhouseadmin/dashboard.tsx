@@ -408,6 +408,8 @@ export default function InHouseAdminDashboard() {
 
   const sortByTokenNumber = useCallback((list: TodayAppointment[]) => {
     return [...list].sort((a, b) => {
+      const completedOrder = Number(a.status === "completed") - Number(b.status === "completed");
+      if (completedOrder) return completedOrder;
       const priority = Number(b.rescheduleChosen === "priority") - Number(a.rescheduleChosen === "priority");
       if (priority) return priority;
       const tokA = a.tokenNumber ?? (getDisplayToken(a) ? parseInt(getDisplayToken(a)!, 10) : 999999);
@@ -432,13 +434,18 @@ export default function InHouseAdminDashboard() {
         ? sessionAndSearchMatched
         : sessionAndSearchMatched.filter((a) => a.status === statusFilter);
     if (sessionFilter === "all") {
-      const morning = sortByTokenNumber(
-        base.filter((a) => getSessionForAppointment(a) !== "evening")
-      );
-      const evening = sortByTokenNumber(
-        base.filter((a) => getSessionForAppointment(a) === "evening")
-      );
-      return [...morning, ...evening];
+      const sortBySession = (items: TodayAppointment[]) => {
+        const morning = sortByTokenNumber(
+          items.filter((a) => getSessionForAppointment(a) !== "evening")
+        );
+        const evening = sortByTokenNumber(
+          items.filter((a) => getSessionForAppointment(a) === "evening")
+        );
+        return [...morning, ...evening];
+      };
+      const active = base.filter((a) => a.status !== "completed");
+      const completed = base.filter((a) => a.status === "completed");
+      return [...sortBySession(active), ...sortBySession(completed)];
     }
     return sortByTokenNumber(base);
   }, [sessionAndSearchMatched, statusFilter, sessionFilter, sortByTokenNumber]);

@@ -608,20 +608,20 @@ router.get("/offline/slots-status", async (req, res) => {
 
   if (schedulingType === "TOKEN_BASED") {
     // ── TOKEN-BASED CONFIGURATION ──
-    morningEnabled = customTiming ? customTiming.morningEnabled : (isSunday ? false : (settings?.tokenMorningEnabled ?? true));
+    morningEnabled = customTiming ? customTiming.morningEnabled : (settings?.tokenMorningEnabled ?? true);
     morningStart = customTiming ? customTiming.morningStart : (settings?.tokenMorningStart || "10:00 AM");
     morningEnd = customTiming ? customTiming.morningEnd : (settings?.tokenMorningEnd || "01:30 PM");
     const morningMaxTokens = customTiming ? customTiming.morningMaxTokens : (settings?.tokenMorningMaxTokens || 30);
     morningTotal = morningEnabled ? morningMaxTokens : 0;
-    morningLabel = morningEnabled ? formatSessionTimingLabel(morningStart, morningEnd) : (isSunday ? "Closed on Sunday" : "Closed");
+    morningLabel = morningEnabled ? formatSessionTimingLabel(morningStart, morningEnd) : "Closed";
     morningCutoffMins = parseTimeString(morningEnd);
 
-    eveningEnabled = customTiming ? customTiming.eveningEnabled : (isSunday ? false : (settings?.tokenEveningEnabled ?? true));
+    eveningEnabled = customTiming ? customTiming.eveningEnabled : (settings?.tokenEveningEnabled ?? true);
     eveningStart = customTiming ? customTiming.eveningStart : (settings?.tokenEveningStart || "06:00 PM");
     eveningEnd = customTiming ? customTiming.eveningEnd : (settings?.tokenEveningEnd || "10:00 PM");
     const eveningMaxTokens = customTiming ? customTiming.eveningMaxTokens : (settings?.tokenEveningMaxTokens || 40);
     eveningTotal = eveningEnabled ? eveningMaxTokens : 0;
-    eveningLabel = eveningEnabled ? formatSessionTimingLabel(eveningStart, eveningEnd) : (isSunday ? "Closed on Sunday" : "Closed");
+    eveningLabel = eveningEnabled ? formatSessionTimingLabel(eveningStart, eveningEnd) : "Closed";
     eveningCutoffMins = parseTimeString(eveningEnd);
   } else {
     // ── TIME-BASED CONFIGURATION ──
@@ -983,13 +983,13 @@ router.get("/offline/month-status", async (req, res) => {
     let eveningCutoffMins = parseTimeString(defaultEveningEnd);
 
     if (schedulingType === "TOKEN_BASED") {
-      morningEnabled = customTiming ? customTiming.morningEnabled : (isSunday ? false : (settings?.tokenMorningEnabled ?? true));
+      morningEnabled = customTiming ? customTiming.morningEnabled : (settings?.tokenMorningEnabled ?? true);
       const mEnd = customTiming ? customTiming.morningEnd : defaultMorningEnd;
       const mMax = customTiming ? customTiming.morningMaxTokens : (settings?.tokenMorningMaxTokens || 30);
       morningTotal = morningEnabled ? mMax : 0;
       morningCutoffMins = parseTimeString(mEnd);
 
-      eveningEnabled = customTiming ? customTiming.eveningEnabled : (isSunday ? false : (settings?.tokenEveningEnabled ?? true));
+      eveningEnabled = customTiming ? customTiming.eveningEnabled : (settings?.tokenEveningEnabled ?? true);
       const eEnd = customTiming ? customTiming.eveningEnd : defaultEveningEnd;
       const eMax = customTiming ? customTiming.eveningMaxTokens : (settings?.tokenEveningMaxTokens || 40);
       eveningTotal = eveningEnabled ? eMax : 0;
@@ -1073,6 +1073,67 @@ router.get("/offline/month-status", async (req, res) => {
  * Evening session tokens are prefixed with "E" (e.g. E2, E5)
  * Session capacity limits (maxTokens) are enforced per session.
  */
+function isAppointmentInSession(
+  a: { sessionName?: string | null; timeSlot?: string | null },
+  sessionName: "morning" | "evening"
+): boolean {
+  if (a.sessionName) return a.sessionName === sessionName;
+  const ts = (a.timeSlot || "").toLowerCase();
+  if (sessionName === "morning") {
+    return ts.includes("10 am") || ts.includes("morning") || ts.includes("1:30 pm") || ts.includes("1 pm");
+  }
+  return ts.includes("6 pm") || ts.includes("evening") || ts.includes("4 pm") || ts.includes("10 pm");
+}
+
+function hasAllocatedTokenOwnership(a: {
+  tokenNumber?: number | null;
+  status?: string | null;
+  paymentStatus?: string | null;
+  rescheduleChosen?: string | null;
+  isCompanion?: boolean | null;
+}): boolean {
+  if (!a.tokenNumber) return false;
+  if (a.paymentStatus === "paid" || a.rescheduleChosen === "priority" || a.isCompanion) return true;
+  // Unpaid pending/confirmed online bookings must not reserve a token number before arrival/payment.
+  return !["pending", "confirmed"].includes(a.status || "");
+}
+
+/**
+ * Checks session capacity under the date advisory lock without allocating a token.
+ * Used for unpaid advance/online bookings where the token is issued on arrival/payment.
+ */
+export async function assertSessionCapacity(
+  tx: any,
+  date: string,
+  sessionName: "morning" | "evening",
+  maxTokens: number
+): Promise<void> {
+  const lockKey = `token_alloc_${date}`;
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`);
+
+  const existingOnDate = await tx
+    .select({
+      status: appointmentsTable.status,
+      timeSlot: appointmentsTable.timeSlot,
+      sessionName: appointmentsTable.sessionName,
+    })
+    .from(appointmentsTable)
+    .where(
+      and(
+        eq(appointmentsTable.date, date),
+        eq(appointmentsTable.deleteColumn, 0)
+      )
+    );
+
+  const activeBookedInSession = existingOnDate.filter(
+    (a: any) => a.status !== "cancelled" && isAppointmentInSession(a, sessionName)
+  ).length;
+
+  if (activeBookedInSession >= maxTokens) {
+    throw new Error(`Maximum token capacity (${maxTokens}) has been reached for the ${sessionName === "morning" ? "Morning" : "Evening"} session on ${date}.`);
+  }
+}
+
 export async function allocateSessionToken(
   tx: any,
   date: string,
@@ -1088,6 +1149,9 @@ export async function allocateSessionToken(
       id: appointmentsTable.id,
       tokenNumber: appointmentsTable.tokenNumber,
       status: appointmentsTable.status,
+      paymentStatus: appointmentsTable.paymentStatus,
+      rescheduleChosen: appointmentsTable.rescheduleChosen,
+      isCompanion: appointmentsTable.isCompanion,
       deleteColumn: appointmentsTable.deleteColumn,
       timeSlot: appointmentsTable.timeSlot,
       sessionName: appointmentsTable.sessionName,
@@ -1100,29 +1164,19 @@ export async function allocateSessionToken(
       )
     );
 
-  // Check capacity specifically for the target session
-  const isThisSession = (a: any) => {
-    if (a.sessionName) return a.sessionName === sessionName;
-    const ts = (a.timeSlot || "").toLowerCase();
-    if (sessionName === "morning") {
-      return ts.includes("10 am") || ts.includes("morning") || ts.includes("1:30 pm") || ts.includes("1 pm");
-    }
-    return ts.includes("6 pm") || ts.includes("evening") || ts.includes("4 pm") || ts.includes("10 pm");
-  };
-
   const activeBookedInSession = existingOnDate.filter(
-    (a: any) => a.status !== "cancelled" && isThisSession(a)
+    (a: any) => a.status !== "cancelled" && isAppointmentInSession(a, sessionName)
   ).length;
 
   if (activeBookedInSession >= maxTokens) {
     throw new Error(`Maximum token capacity (${maxTokens}) has been reached for the ${sessionName === "morning" ? "Morning" : "Evening"} session on ${date}.`);
   }
 
-  // Find maximum token number allocated across ALL sessions on this date (including cancelled to avoid duplicate tokens)
+  // Find maximum token number actually issued across ALL sessions on this date
   let maxTokenNum = 0;
   for (const a of existingOnDate) {
-    if (a.tokenNumber && a.tokenNumber > maxTokenNum) {
-      maxTokenNum = a.tokenNumber;
+    if (hasAllocatedTokenOwnership(a) && a.tokenNumber! > maxTokenNum) {
+      maxTokenNum = a.tokenNumber!;
     }
   }
 
@@ -1600,8 +1654,8 @@ router.post("/", verifyRecaptcha("appointment_booking"), async (req, res) => {
       .where(and(eq(customDayTimingsTable.date, data.date), eq(customDayTimingsTable.deleteColumn, 0)));
 
     const isEnabled = sessionNameForBooking === "morning"
-      ? (customTiming ? customTiming.morningEnabled : (isSunday ? false : (settings?.tokenMorningEnabled ?? true)))
-      : (customTiming ? customTiming.eveningEnabled : (isSunday ? false : (settings?.tokenEveningEnabled ?? true)));
+      ? (customTiming ? customTiming.morningEnabled : (settings?.tokenMorningEnabled ?? true))
+      : (customTiming ? customTiming.eveningEnabled : (settings?.tokenEveningEnabled ?? true));
 
     if (!isEnabled) {
       res.status(400).json({ error: "session_disabled", message: `${sessionNameForBooking === "morning" ? "Morning" : "Evening"} session is closed on this date.` });
@@ -1613,11 +1667,9 @@ router.post("/", verifyRecaptcha("appointment_booking"), async (req, res) => {
       : (customTiming?.eveningMaxTokens ?? settings?.tokenEveningMaxTokens ?? 40);
 
     try {
-      const allocated = await db.transaction(async (tx) => {
-        return await allocateSessionToken(tx, data.date, sessionNameForBooking, maxTokens);
+      await db.transaction(async (tx) => {
+        await assertSessionCapacity(tx, data.date, sessionNameForBooking, maxTokens);
       });
-      generatedToken = allocated.tokenStr;
-      allocatedTokenNum = allocated.tokenNumber;
     } catch (err: any) {
       res.status(409).json({ error: "slot_unavailable", message: err.message || "Maximum capacity reached for this session." });
       return;
@@ -1696,19 +1748,6 @@ router.post("/", verifyRecaptcha("appointment_booking"), async (req, res) => {
       res.status(409).json({ error: "slot_unavailable", message: `No slots available for ${data.timeSlot} on this date.` });
       return;
     }
-
-    // Allocate sequential token for the day
-    const effectiveSession = sessionNameForBooking || (isMorningSession ? "morning" : "evening");
-    try {
-      const allocated = await db.transaction(async (tx) => {
-        return await allocateSessionToken(tx, data.date, effectiveSession, maxSlots);
-      });
-      generatedToken = allocated.tokenStr;
-      allocatedTokenNum = allocated.tokenNumber;
-    } catch (err: any) {
-      res.status(409).json({ error: "slot_unavailable", message: err.message || "Maximum capacity reached for this session." });
-      return;
-    }
   } else {
     const existing = await db
       .select()
@@ -1724,17 +1763,6 @@ router.post("/", verifyRecaptcha("appointment_booking"), async (req, res) => {
 
     if (existing.length > 0) {
       res.status(409).json({ error: "slot_unavailable", message: "This time slot is already booked" });
-      return;
-    }
-
-    try {
-      const allocated = await db.transaction(async (tx) => {
-        return await allocateSessionToken(tx, data.date, sessionNameForBooking || "morning", 999);
-      });
-      generatedToken = allocated.tokenStr;
-      allocatedTokenNum = allocated.tokenNumber;
-    } catch (err: any) {
-      res.status(409).json({ error: "slot_unavailable", message: err.message || "Maximum capacity reached for this date." });
       return;
     }
   }
@@ -1771,8 +1799,8 @@ router.post("/", verifyRecaptcha("appointment_booking"), async (req, res) => {
   const uploadToken = randomBytes(32).toString("hex");
 
   const notesObj: any = {
-    token: generatedToken,
-    tokenNumber: allocatedTokenNum,
+    ...(generatedToken ? { token: generatedToken } : {}),
+    ...(allocatedTokenNum !== null ? { tokenNumber: allocatedTokenNum } : {}),
     sessionName: sessionNameForBooking,
     schedulingType: (isMorningSession || isEveningSession) ? schedulingType : "TIME_BASED",
     isOfflineRegister: true,
