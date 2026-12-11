@@ -4078,6 +4078,7 @@ export default function DoctorPortal() {
                       visibleOnline.map(appt => {
                       const isSelected = selectedApptId === appt.id;
                       const isPending = appt.status === "pending";
+                      const isInProgress = appt.status === "in_progress" || activeCall?.apptId === appt.id;
                       const pCode = appt.patient?.patientCode || (appt.patient?.id ? `P${String(appt.patient.id).padStart(3, "0")}` : `P${String(appt.id).padStart(3, "0")}`);
                       return (
                         <div
@@ -4085,9 +4086,11 @@ export default function DoctorPortal() {
                           onClick={() => setSelectedApptId(appt.id)}
                           className={cn(
                             "rounded-xl p-3.5 transition-all cursor-pointer select-none relative border border-transparent shadow-2xs",
-                            isPending
-                              ? "bg-[#FFFBF5]"
-                              : "bg-[#F0F5FF]",
+                            isInProgress
+                              ? "bg-[#FFF8F5]"
+                              : isPending
+                                ? "bg-[#FFFBF5]"
+                                : "bg-[#F0F5FF]",
                             isSelected && "ring-2 ring-[#D95B2F]/40 shadow-sm"
                           )}
                         >
@@ -4095,11 +4098,13 @@ export default function DoctorPortal() {
                             <h3 className="font-bold text-[#1E293B] text-[15px] truncate mr-2">{appt.patient.name}</h3>
                             <span className={cn(
                               "text-[10px] px-2.5 py-0.5 rounded-md font-semibold shrink-0",
-                              isPending
-                                ? "bg-[#FEF3C7] text-[#D97706]"
-                                : "bg-[#DBEAFE] text-[#1D4ED8] border border-[#BFDBFE]"
+                              isInProgress
+                                ? "bg-orange-100 text-[#D95B2F]"
+                                : isPending
+                                  ? "bg-[#FEF3C7] text-[#D97706]"
+                                  : "bg-[#DBEAFE] text-[#1D4ED8] border border-[#BFDBFE]"
                             )}>
-                              {isPending ? "Pending" : "Upcoming"}
+                              {isInProgress ? "In Progress" : isPending ? "Pending" : "Upcoming"}
                             </span>
                           </div>
                           <p className="text-sm font-extrabold text-[#1E293B] font-mono tracking-wide mb-1">
@@ -5168,8 +5173,13 @@ export default function DoctorPortal() {
 
                   <div className="bg-[#f8fafc] border border-gray-100 rounded-xl p-4">
                     <p className="text-[10px] font-bold text-gray-400">Booking Status</p>
-                    <p className="text-sm font-bold text-[#d97706] mt-1 flex items-center gap-1.5">
-                      {selectedAppt.status === "in_progress"
+                    <p className={cn(
+                      "text-sm font-bold mt-1 flex items-center gap-1.5",
+                      selectedAppt.status === "in_progress" || (selectedAppt.type === "online" && activeCall?.apptId === selectedAppt.id)
+                        ? "text-[#D95B2F]"
+                        : "text-[#d97706]"
+                    )}>
+                      {selectedAppt.status === "in_progress" || (selectedAppt.type === "online" && activeCall?.apptId === selectedAppt.id)
                         ? "In Progress (With Doctor)"
                         : selectedAppt.status === "in_queue"
                         ? "In Queue"

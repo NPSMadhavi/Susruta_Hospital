@@ -43,6 +43,110 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
   const activeCallRef = useRef<ActiveCallConfig | null>(null);
   activeCallRef.current = activeCall;
 
+  // Draggable minimized floating window state & refs
+  const miniWrapperRef = useRef<HTMLDivElement | null>(null);
+  const [miniPos, setMiniPos] = useState<{ x: number; y: number } | null>(null);
+  const [isDraggingMini, setIsDraggingMini] = useState(false);
+  const miniDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+    moved: boolean;
+  } | null>(null);
+  const suppressMiniClickRef = useRef(false);
+
+  const clampMiniPosition = useCallback((x: number, y: number) => {
+    const el = miniWrapperRef.current;
+    if (!el || typeof window === "undefined") return { x, y };
+    const edgePad = window.innerWidth < 640 ? 8 : 16;
+    const maxX = Math.max(edgePad, window.innerWidth - el.offsetWidth - edgePad);
+    const maxY = Math.max(edgePad, window.innerHeight - el.offsetHeight - edgePad);
+    return {
+      x: Math.min(Math.max(edgePad, x), maxX),
+      y: Math.min(Math.max(edgePad, y), maxY),
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!activeCall || !isCallMinimized) return;
+    const handleReclamp = () => {
+      setMiniPos((prev) => (prev ? clampMiniPosition(prev.x, prev.y) : prev));
+    };
+    window.addEventListener("resize", handleReclamp);
+    window.addEventListener("orientationchange", handleReclamp);
+    return () => {
+      window.removeEventListener("resize", handleReclamp);
+      window.removeEventListener("orientationchange", handleReclamp);
+    };
+  }, [activeCall, isCallMinimized, clampMiniPosition]);
+
+  const handleMiniPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isCallMinimized) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const el = miniWrapperRef.current;
+    if (!el) return;
+
+    const rect = el.getBoundingClientRect();
+    const originX = miniPos ? miniPos.x : rect.left;
+    const originY = miniPos ? miniPos.y : rect.top;
+
+    miniDragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      originX,
+      originY,
+      moved: false,
+    };
+
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {}
+  }, [isCallMinimized, miniPos]);
+
+  const handleMiniPointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = miniDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    if (!drag.moved && Math.hypot(dx, dy) > 6) {
+      drag.moved = true;
+      setIsDraggingMini(true);
+    }
+    if (drag.moved) {
+      e.preventDefault();
+      setMiniPos(clampMiniPosition(drag.originX + dx, drag.originY + dy));
+    }
+  }, [clampMiniPosition]);
+
+  const handleMiniPointerUpOrCancel = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = miniDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+
+    if (drag.moved) {
+      suppressMiniClickRef.current = true;
+    }
+    miniDragRef.current = null;
+    setIsDraggingMini(false);
+
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {}
+  }, []);
+
+  const handleMiniClickCapture = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+    if (suppressMiniClickRef.current) {
+      suppressMiniClickRef.current = false;
+      e.stopPropagation();
+      e.preventDefault();
+    }
+  }, []);
+
   const startCall = useCallback((config: ActiveCallConfig) => {
     isEndingRef.current = false;
     setActiveCall(config);
@@ -73,6 +177,7 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
     }
     setActiveCall(null);
     setIsCallMinimized(false);
+    setMiniPos(null);
   }, []);
 
   // Handle browser Back button (popstate):
@@ -121,11 +226,29 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
       {/* Persistent Video Call Session — stays mounted across route changes */}
       {activeCall && (
         <div
-          className={cn(
-            "transition-all duration-300",
+          ref={miniWrapperRef}
+          onPointerDown={isCallMinimized ? handleMiniPointerDown : undefined}
+          onPointerMove={isCallMinimized ? handleMiniPointerMove : undefined}
+          onPointerUp={isCallMinimized ? handleMiniPointerUpOrCancel : undefined}
+          onPointerCancel={isCallMinimized ? handleMiniPointerUpOrCancel : undefined}
+          onClickCapture={isCallMinimized ? handleMiniClickCapture : undefined}
+          style={
             isCallMinimized
-              ? "fixed bottom-5 right-5 z-[250] w-72 sm:w-80 h-44 sm:h-50 rounded-2xl shadow-2xl border-2 border-white/20 bg-[#141416] ring-1 ring-black/50 overflow-hidden animate-in zoom-in-95 duration-200"
-              : "fixed inset-0 z-[200] bg-black flex flex-col animate-in fade-in duration-200"
+              ? {
+                  touchAction: "none",
+                  ...(miniPos
+                    ? { left: `${miniPos.x}px`, top: `${miniPos.y}px`, right: "auto", bottom: "auto" }
+                    : {}),
+                }
+              : undefined
+          }
+          className={cn(
+            isCallMinimized
+              ? cn(
+                  "fixed bottom-5 right-5 z-[250] w-64 sm:w-80 aspect-video rounded-none shadow-lg border bg-[#FAF9F6] overflow-hidden select-none",
+                  isDraggingMini ? "cursor-grabbing border-emerald-500" : "cursor-grab border-[#E5E2DC]"
+                )
+              : "fixed inset-0 z-[200] bg-black flex flex-col animate-in fade-in duration-200 transition-all duration-300"
           )}
         >
           <Suspense fallback={<div className="min-h-screen bg-black" role="status" aria-label="Loading call" />}>

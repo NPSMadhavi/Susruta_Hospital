@@ -307,7 +307,7 @@ export function DigitalPrescriptionPages({ data }: { data: PrintPrescriptionData
                       {/* Patient ID */}
                       <div className="min-w-0">
                         <p className="text-[10px] font-bold text-[#8C7E72] tracking-wider mb-0.5">
-                          Patient ID/IPD
+                          Patient ID
                         </p>
                         <p className="font-extrabold text-sm text-[#D95B2F] font-mono truncate">
                           {patientCode}
