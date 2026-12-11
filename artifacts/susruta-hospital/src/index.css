@@ -116,6 +116,12 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
 input[type="time"]::-webkit-calendar-picker-indicator {
   display: none !important;
 }
+
+/* Hide browser native password reveal/clear controls on Admin Login — replaced by custom eye toggle */
+#admin-password::-ms-reveal,
+#admin-password::-ms-clear {
+  display: none !important;
+}
 .font-dm-serif-display {
   font-family: "DM Serif Display", serif;
 }

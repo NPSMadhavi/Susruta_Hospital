@@ -26,6 +26,9 @@ import { MedicalDocumentUploader } from "@/components/MedicalDocumentUploader";
 import { AdminPagination } from "@/components/admin/AdminPagination";
 import { PrintPrescriptionModal, extractDigitalPrescriptionData, parseMedicinesFromNotes } from "@/pages/doctor/appointments";
 import { downloadFileDirectly, downloadPrescriptionPdf, type PrintPrescriptionData } from "@/lib/prescription-download";
+import { MAX_DONATION_INPUT_LENGTH, sanitizeDonationAmountInput, validateDonationAmount } from "@/lib/donation-validation";
+import { DocumentViewer } from "@/components/document-viewer/DocumentViewer";
+import type { ViewerDocument } from "@/components/document-viewer/types";
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import { useScrollLock } from "@/hooks/use-scroll-lock";
 
@@ -33,6 +36,43 @@ const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 const PORTAL_PAGE_SIZE = 10;
 const PORTAL_MOBILE_PAGE_SIZE = 5;
 const RECENT_PRESCRIPTIONS_PAGE_SIZE = 5;
+
+function resolvePortalStorageUrl(rawPath: string): string {
+  if (!rawPath) return "";
+  if (rawPath.startsWith("http")) return rawPath;
+  if (rawPath.startsWith("/api/storage")) return `${BASE}${rawPath}`;
+  return `${BASE}/api/storage${rawPath.startsWith("/") ? "" : "/"}${rawPath}`;
+}
+
+function inferContentTypeFromPath(pathOrName?: string): string | undefined {
+  const target = (pathOrName || "").split("?")[0].toLowerCase();
+  if (target.endsWith(".pdf")) return "application/pdf";
+  if (/\.(jpg|jpeg|png|webp|gif|bmp|svg)$/i.test(target)) return "image/jpeg";
+  return undefined;
+}
+
+function docToViewerDoc(
+  doc: { name?: string; objectPath: string; contentType?: string; size?: number },
+  id: string,
+  category?: string
+): ViewerDocument {
+  const url = resolvePortalStorageUrl(doc.objectPath || "");
+  const sep = url.includes("?") ? "&" : "?";
+  const fallbackName = doc.objectPath?.split("/").pop() || "Document";
+  const name = doc.name || fallbackName;
+  const downloadUrl = url.startsWith("http")
+    ? url
+    : `${url}${sep}download=1&filename=${encodeURIComponent(name)}`;
+  return {
+    id,
+    name,
+    url,
+    downloadUrl,
+    contentType: doc.contentType || inferContentTypeFromPath(doc.objectPath || name),
+    size: doc.size,
+    category,
+  };
+}
 
 // ── Types ───────────────────────────────────────────────────────
 type DocFile = { name: string; objectPath: string; contentType: string; size: number };
@@ -141,8 +181,8 @@ function playChime() {
 }
 
 const STATUS_CONFIG: Record<string, { label: string; cls: string; }> = {
-  pending:             { label: "Awaiting Approval",   cls: "bg-amber-100 text-amber-700 border-amber-200" },
-  confirmed:           { label: "Confirmed",           cls: "bg-blue-100 text-blue-700 border-blue-200" },
+  pending:             { label: "Pending",             cls: "bg-amber-100 text-amber-700 border-amber-200" },
+  confirmed:           { label: "Pending",             cls: "bg-amber-100 text-amber-700 border-amber-200" },
   completed:           { label: "Completed",           cls: "bg-emerald-100 text-emerald-700 border-emerald-200" },
   cancelled:           { label: "Cancelled",           cls: "bg-gray-100 text-gray-500 border-gray-200" },
   rescheduled:         { label: "Rescheduled",         cls: "bg-purple-100 text-purple-700 border-purple-200" },
@@ -190,13 +230,12 @@ function appointmentTime(item: AppointmentItem) {
 function AppointmentStatus({ status }: { status: string }) {
   return <span className={cn(
     "inline-flex min-w-[60px] items-center justify-center gap-1 rounded-full border px-3 py-1 text-[12px] font-medium leading-[13px] capitalize",
-    status === "pending" ? "border-[#ffda75] bg-[#fffbeb] text-[#bd5900]" :
-    status === "confirmed" ? "border-[#99ebc5] bg-[#ecfdf5] text-[#008568]" :
+    (status === "pending" || status === "confirmed") ? "border-[#ffda75] bg-[#fffbeb] text-[#bd5900]" :
     status === "completed" ? "border-[#cccfcc] bg-[#e4e6e3] text-[#505650]" :
     status === "reschedule_proposed" ? "border-orange-300 bg-orange-100 text-orange-800" :
     status === "reschedule_accepted" ? "border-purple-300 bg-purple-100 text-purple-800" :
     STATUS_CONFIG[status]?.cls || "border-gray-200 bg-gray-100 text-gray-600"
-  )}>{status === "reschedule_proposed" ? "Rescheduled" : status === "pending" ? "Pending" : STATUS_CONFIG[status]?.label || status}</span>;
+  )}>{status === "reschedule_proposed" ? "Rescheduled" : (status === "pending" || status === "confirmed") ? "Pending" : STATUS_CONFIG[status]?.label || status}</span>;
 }
 
 function parseRescheduleOptions(item: AppointmentItem): Array<{ date: string; time: string; slotId?: number }> {
@@ -326,13 +365,14 @@ function AppointmentActions({
   item,
   onJoin,
   onViewPrescription,
+  onOpenDocuments,
 }: {
   item: AppointmentItem;
   onJoin: (id: number) => void;
   onViewPrescription?: (item: AppointmentItem) => void;
+  onOpenDocuments?: (documents: ViewerDocument[], initialDocId: string) => void;
 }) {
   const [showDocsModal, setShowDocsModal] = useState(false);
-  const [previewDocument, setPreviewDocument] = useState<DocFile | null>(null);
   const online = item.type === "online" ? item.data : null;
   const hasRx = hasAppointmentPrescription(item.data.prescription);
 
@@ -402,7 +442,13 @@ function AppointmentActions({
                 <button
                   key={index}
                   type="button"
-                  onClick={() => setPreviewDocument(doc)}
+                  onClick={() => {
+                    if (online?.documents?.length && onOpenDocuments) {
+                      const docs = online.documents.map((d, i) => docToViewerDoc(d, String(i), "Medical Document"));
+                      setShowDocsModal(false);
+                      onOpenDocuments(docs, String(index));
+                    }
+                  }}
                   className="flex w-full text-left items-center gap-2 rounded-lg border border-[#eee8e3] p-3 text-[#d95b2f] hover:bg-orange-50 cursor-pointer transition-colors"
                 >
                   <FileText size={16} className="shrink-0" />
@@ -416,7 +462,6 @@ function AppointmentActions({
         </div>
       </div>
     )}
-    {previewDocument && <MedicalDocumentPreview key={previewDocument.objectPath} doc={previewDocument} onClose={() => setPreviewDocument(null)} />}
     </>
   );
 }
@@ -425,10 +470,12 @@ function AppointmentMobileCard({
   item,
   onJoin,
   onViewPrescription,
+  onOpenDocuments,
 }: {
   item: AppointmentItem;
   onJoin: (id: number) => void;
   onViewPrescription?: (item: AppointmentItem) => void;
+  onOpenDocuments?: (documents: ViewerDocument[], initialDocId: string) => void;
 }) {
   return (
     <div className="rounded-2xl border border-[#eee8e3] bg-white p-3.5 sm:p-4 space-y-2.5 shadow-2xs">
@@ -446,159 +493,8 @@ function AppointmentMobileCard({
 
       {/* Bottom row: Right-aligned Actions */}
       <div className="flex items-center justify-end pt-2 border-t border-gray-100/80">
-        <AppointmentActions item={item} onJoin={onJoin} onViewPrescription={onViewPrescription} />
+        <AppointmentActions item={item} onJoin={onJoin} onViewPrescription={onViewPrescription} onOpenDocuments={onOpenDocuments} />
       </div>
-    </div>
-  );
-}
-
-const MedicalPdfPreview = React.lazy(() => import("@/components/CleanPdfViewer").then(module => ({ default: module.CleanPdfViewer })));
-
-function MedicalDocumentPreview({ doc, onClose }: { doc: Pick<PatientDoc, "name" | "objectPath" | "contentType">; onClose: () => void }) {
-  const frameRef = useRef<HTMLIFrameElement>(null);
-  const [preview, setPreview] = useState<{ url: string; blob: Blob; kind: "pdf" | "image" | "docx" } | null>(null);
-  const [error, setError] = useState("");
-  const [wordLoading, setWordLoading] = useState(true);
-
-  // Close on Escape key
-  useEffect(() => {
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
-
-  // Lock body scroll while preview is open
-  useScrollLock(true);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    let objectUrl = "";
-    async function load() {
-      try {
-        const response = await fetch(BASE + "/api/storage" + doc.objectPath, { credentials: "include", signal: controller.signal });
-        if (!response.ok) throw new Error("Unable to load this document. Please try again.");
-        const blob = await response.blob();
-        const type = (doc.contentType || blob.type).toLowerCase();
-        const name = doc.name.toLowerCase();
-        const kind = type === "application/pdf" || name.endsWith(".pdf") ? "pdf" :
-          type.startsWith("image/") || /\.(png|jpe?g|gif|webp|bmp|svg)$/.test(name) ? "image" :
-          type === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" || name.endsWith(".docx") ? "docx" : null;
-        if (!kind) throw new Error("Preview is available for PDF, images, and DOCX documents. Please upload this document in one of these formats.");
-        if (controller.signal.aborted) return;
-        objectUrl = URL.createObjectURL(blob);
-        setPreview({ url: objectUrl, blob, kind });
-      } catch (err) {
-        if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "Unable to preview this document.");
-      }
-    }
-    void load();
-    return () => {
-      controller.abort();
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [doc]);
-
-  async function renderWord() {
-    const frameDocument = frameRef.current?.contentDocument;
-    if (!frameDocument || preview?.kind !== "docx") return;
-    try {
-      const { renderAsync } = await import("docx-preview");
-      if (!frameRef.current || frameRef.current.contentDocument !== frameDocument) return;
-      await renderAsync(preview.blob, frameDocument.body, frameDocument.head, {
-        ignoreWidth: true, ignoreHeight: true, useBase64URL: true, renderAltChunks: false,
-      });
-      frameDocument.addEventListener("click", event => event.preventDefault());
-      setWordLoading(false);
-    } catch {
-      setError("Unable to preview this Word document. The file may be damaged.");
-    }
-  }
-
-  const isImage = preview?.kind === "image";
-  const isDocOrPdf = preview?.kind === "pdf" || preview?.kind === "docx";
-
-  return (
-    <div
-      onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center p-3.5 sm:p-4 bg-black/60 backdrop-blur-sm font-sans overscroll-contain select-none"
-      style={{ touchAction: "none" }}
-      onTouchMove={e => { if (e.target === e.currentTarget) e.preventDefault(); }}
-      onWheel={e => { if (e.target === e.currentTarget) e.preventDefault(); }}
-    >
-      <motion.div
-        onClick={(e) => e.stopPropagation()}
-        initial={{ scale: 0.95, opacity: 0, y: 12 }}
-        animate={{ scale: 1, opacity: 1, y: 0 }}
-        exit={{ scale: 0.95, opacity: 0, y: 12 }}
-        transition={{ type: "spring", stiffness: 350, damping: 30 }}
-        className={`bg-white w-full rounded-none sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col my-auto overscroll-contain select-text ${
-          isImage
-            ? "max-w-md sm:max-w-5xl sm:h-[85vh]"
-            : isDocOrPdf
-            ? "max-w-5xl h-[88vh] sm:h-[85vh]"
-            : "max-w-md sm:max-w-5xl"
-        }`}
-        style={{ touchAction: "auto" }}
-      >
-        {/* Header */}
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-gray-100 px-4 py-3 sm:px-6 sm:py-4 bg-white">
-          <h2 className="truncate text-sm sm:text-base font-bold text-gray-900 leading-tight">{doc.name}</h2>
-          <button
-            autoFocus
-            type="button"
-            onClick={onClose}
-            aria-label="Close document preview"
-            className="rounded-full sm:rounded-xl p-1.5 sm:p-2 text-gray-500 hover:text-gray-800 hover:bg-gray-100 transition-colors cursor-pointer shrink-0"
-          >
-            <X size={18} className="sm:hidden" />
-            <X size={20} className="hidden sm:block" />
-          </button>
-        </div>
-
-        {/* Content Body */}
-        {error ? (
-          <div className="p-8 text-center">
-            <p role="alert" className="text-red-600 text-sm font-medium">{error}</p>
-          </div>
-        ) : !preview ? (
-          <div role="status" className="flex items-center justify-center gap-2 p-10 text-gray-500 text-sm">
-            <Loader2 size={20} className="animate-spin text-[#d95b2f]" /> Loading document...
-          </div>
-        ) : isImage ? (
-          <div className="w-full bg-white sm:bg-gray-50 flex items-center justify-center overflow-hidden sm:flex-1 sm:min-h-0 sm:p-6">
-            <img
-              src={preview.url}
-              alt={doc.name}
-              onError={() => setError("Unable to preview this image.")}
-              className="w-full h-auto max-h-[70vh] sm:max-h-full sm:max-w-full sm:w-auto sm:rounded-xl sm:shadow-lg object-contain block select-none"
-            />
-          </div>
-        ) : preview.kind === "pdf" ? (
-          <div className="relative min-h-0 flex-1 overflow-auto bg-gray-50">
-            <React.Suspense fallback={<div className="flex items-center justify-center gap-2 p-8 text-gray-500"><Loader2 size={20} className="animate-spin text-[#d95b2f]" /> Loading PDF...</div>}>
-              <MedicalPdfPreview url={preview.url} title={doc.name} className="h-full w-full" />
-            </React.Suspense>
-          </div>
-        ) : (
-          <div className="relative min-h-0 flex-1 overflow-auto bg-white">
-            {wordLoading && (
-              <div role="status" className="flex items-center justify-center gap-2 p-8 text-gray-500 text-sm">
-                <Loader2 size={20} className="animate-spin text-[#d95b2f]" /> Loading document...
-              </div>
-            )}
-            <iframe
-              ref={frameRef}
-              title={doc.name}
-              sandbox="allow-same-origin"
-              srcDoc={'<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0"></body></html>'}
-              onLoad={() => void renderWord()}
-              className="h-full w-full border-0 bg-white"
-            />
-          </div>
-        )}
-      </motion.div>
     </div>
   );
 }
@@ -742,13 +638,9 @@ function DonationPopup({
 
   async function handleDonate() {
     setError("");
-    const parsedAmount = parseFloat(amount.trim());
-    if (!amount.trim()) {
-      setError("Please enter the amount you donated.");
-      return;
-    }
-    if (isNaN(parsedAmount) || parsedAmount <= 0) {
-      setError("Donation amount must be greater than ₹0.");
+    const amountCheck = validateDonationAmount(amount);
+    if (!amountCheck.valid) {
+      setError(amountCheck.message);
       return;
     }
     if (lastSix.trim().length < 4) {
@@ -760,7 +652,7 @@ function DonationPopup({
       const res = await fetch(`${BASE}/api/patient/donations`, {
         method: "POST", credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ amount: amount.trim(), lastSixDigits: lastSix.trim(), appointmentId: apptId || null }),
+        body: JSON.stringify({ amount: amountCheck.normalizedAmount, lastSixDigits: lastSix.trim(), appointmentId: apptId || null }),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => null);
@@ -871,24 +763,31 @@ function DonationPopup({
                 </p>
               </div>
 
-              <div>
+              <div className="min-w-0">
                 <label className="text-xs sm:text-[13px] font-bold text-gray-700 block mb-1">
                   How much are you donating? (₹)
                 </label>
                 <input
                   type="text"
-                  inputMode="numeric"
+                  inputMode="decimal"
+                  maxLength={MAX_DONATION_INPUT_LENGTH}
                   placeholder="e.g. 500"
                   value={amount}
                   onChange={e => {
-                    const digits = e.target.value.replace(/[^0-9]/g, "");
-                    if (digits === "0") {
-                      setAmount("");
+                    const sanitized = sanitizeDonationAmountInput(e.target.value);
+                    setAmount(sanitized);
+                    if (!sanitized) {
+                      setError("");
+                      return;
+                    }
+                    const check = validateDonationAmount(sanitized);
+                    if (!check.valid && check.errorCode === "exceeds_limit") {
+                      setError(check.message);
                     } else {
-                      setAmount(digits);
+                      setError("");
                     }
                   }}
-                  className="w-full border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm sm:text-base font-semibold focus:outline-none focus:border-[#D95B2F] focus:ring-1 focus:ring-[#D95B2F] transition-all"
+                  className="w-full min-w-0 border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm sm:text-base font-semibold focus:outline-none focus:border-[#D95B2F] focus:ring-1 focus:ring-[#D95B2F] transition-all"
                 />
               </div>
 
@@ -907,9 +806,9 @@ function DonationPopup({
               </div>
 
               {error && (
-                <div className="flex items-center gap-2 text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2 text-xs sm:text-sm">
+                <div className="flex items-center gap-2 text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2 text-xs sm:text-sm break-words [overflow-wrap:anywhere]">
                   <AlertCircle size={14} className="shrink-0 text-red-500" />
-                  <span>{error}</span>
+                  <span className="min-w-0">{error}</span>
                 </div>
               )}
 
@@ -987,6 +886,7 @@ export default function PatientDashboard() {
     if (isCallActive) {
       minimizeCall();
     }
+    setViewerState(null);
     setSidebarTab(tab);
     setMobileNavOpen(false);
   };
@@ -1033,9 +933,35 @@ export default function PatientDashboard() {
   const [prescriptionPage, setPrescriptionPage] = useState(1);
   const [recentPrescriptionsPage, setRecentPrescriptionsPage] = useState(1);
   const [documentPage, setDocumentPage] = useState(1);
-  const [previewDoc, setPreviewDoc] = useState<PatientDoc | null>(null);
-  const [previewPrescription, setPreviewPrescription] = useState<Pick<PatientDoc, "name" | "objectPath" | "contentType"> | null>(null);
+  const [viewerState, setViewerState] = useState<{ documents: ViewerDocument[]; initialDocId: string } | null>(null);
   const [activeDigitalPrint, setActiveDigitalPrint] = useState<PrintPrescriptionData | null>(null);
+
+  const openPhotoPrescriptionViewer = useCallback(async (photoPath: string, label = "Prescription Document") => {
+    let detectedType = inferContentTypeFromPath(photoPath);
+    const url = resolvePortalStorageUrl(photoPath);
+    if (!detectedType && url) {
+      try {
+        const res = await fetch(url, { method: "HEAD", credentials: "include" });
+        const headerType = res.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+        if (headerType && (headerType === "application/pdf" || headerType.startsWith("image/"))) {
+          detectedType = headerType;
+        }
+      } catch {}
+    }
+    const viewerDoc = docToViewerDoc(
+      {
+        name: label,
+        objectPath: photoPath,
+        contentType: detectedType || "application/pdf",
+      },
+      `rx-${photoPath}`,
+      "Prescription"
+    );
+    setViewerState({
+      documents: [viewerDoc],
+      initialDocId: viewerDoc.id,
+    });
+  }, []);
 
   const buildDigitalPrintData = useCallback((apptItem: { date?: string; time?: string }, rx: { notes?: string | null; updatedAt?: string }): PrintPrescriptionData | null => {
     const rawNotes = rx.notes;
@@ -1087,11 +1013,7 @@ export default function PatientDashboard() {
 
     if (!rx) return;
     if (rx.photoObjectPath) {
-      setPreviewPrescription({
-        name: "Prescription Document",
-        objectPath: rx.photoObjectPath,
-        contentType: "",
-      });
+      void openPhotoPrescriptionViewer(rx.photoObjectPath, "Prescription Document");
       return;
     }
 
@@ -1099,7 +1021,7 @@ export default function PatientDashboard() {
     if (printData) {
       setActiveDigitalPrint(printData);
     }
-  }, [buildDigitalPrintData]);
+  }, [buildDigitalPrintData, openPhotoPrescriptionViewer]);
 
   const handleDownloadPhotoPrescription = useCallback((photoPath: string, fileName?: string) => {
     const defaultName = fileName || photoPath.split("/").pop() || "Prescription.pdf";
@@ -1438,8 +1360,17 @@ export default function PatientDashboard() {
           ...appt,
           documents: appt.documents.filter(doc => doc.objectPath !== objectPath),
         })));
-        setPreviewDoc(prev => prev?.objectPath === objectPath ? null : prev);
-        setPreviewPrescription(prev => prev?.objectPath === objectPath ? null : prev);
+        const deletedUrl = resolvePortalStorageUrl(objectPath);
+        setViewerState(prev => {
+          if (!prev) return null;
+          const remaining = prev.documents.filter(d => d.url !== deletedUrl);
+          if (remaining.length === 0) return null;
+          const stillHasInitial = remaining.some(d => d.id === prev.initialDocId);
+          return {
+            documents: remaining,
+            initialDocId: stillHasInitial ? prev.initialDocId : remaining[0].id,
+          };
+        });
         setConfirmDeleteDoc(null);
       }
     } finally {
@@ -1553,20 +1484,6 @@ export default function PatientDashboard() {
             call={directCallPopup}
             onJoin={handleJoinDirectCall}
             onClose={() => setDirectCallPopup(null)}
-          />
-        )}
-        {previewPrescription && (
-          <MedicalDocumentPreview
-            key={previewPrescription.objectPath}
-            doc={previewPrescription}
-            onClose={() => setPreviewPrescription(null)}
-          />
-        )}
-        {previewDoc && (
-          <MedicalDocumentPreview
-            key={previewDoc.id}
-            doc={previewDoc}
-            onClose={() => setPreviewDoc(null)}
           />
         )}
         {activeDigitalPrint && (
@@ -1762,7 +1679,29 @@ export default function PatientDashboard() {
       </aside>
 
       {/* ── MAIN CONTENT AREA ────────────────────────────────────── */}
-      <main className="flex-1 w-full min-w-0 md:h-screen md:overflow-y-auto overflow-x-hidden p-4 sm:p-6 md:p-8 xl:p-10">
+      <main
+        className={cn(
+          "flex-1 w-full min-w-0 md:h-screen overflow-x-hidden",
+          viewerState
+            ? "p-0 md:overflow-hidden flex flex-col"
+            : "md:overflow-y-auto p-4 sm:p-6 md:p-8 xl:p-10"
+        )}
+      >
+        {viewerState && (
+          <div className="flex-1 min-w-0 h-full overflow-hidden">
+            <DocumentViewer
+              key={viewerState.initialDocId}
+              documents={viewerState.documents}
+              initialDocId={viewerState.initialDocId}
+              isExpanded={false}
+              onClose={() => setViewerState(null)}
+              onDownload={async (doc) => {
+                await downloadFileDirectly(doc.downloadUrl || doc.url, doc.name);
+              }}
+            />
+          </div>
+        )}
+        <div className={cn(viewerState && "hidden")}>
 
         {/* Direct Call Alert Banner */}
         {directCall && !isCallActive && (
@@ -1990,14 +1929,12 @@ export default function PatientDashboard() {
                 <span
                   className={cn(
                     "text-xs font-bold font-sans px-3 py-1 rounded-full border capitalize shrink-0",
-                    status === "confirmed"
-                      ? "bg-emerald-100 text-emerald-800 border-emerald-200"
-                      : status === "reschedule_proposed"
+                    status === "reschedule_proposed"
                       ? "bg-orange-100 text-orange-800 border-orange-200"
                       : "bg-amber-100 text-amber-800 border-amber-200"
                   )}
                 >
-                  {status === "reschedule_proposed" ? "Rescheduled" : status === "pending" ? "Pending" : STATUS_CONFIG[status]?.label || status}
+                  {status === "reschedule_proposed" ? "Rescheduled" : (status === "pending" || status === "confirmed") ? "Pending" : STATUS_CONFIG[status]?.label || status}
                 </span>
               )}
             </div>
@@ -2054,7 +1991,7 @@ export default function PatientDashboard() {
                           <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto ml-auto sm:ml-0">
                             <button
                               type="button"
-                              onClick={() => setPreviewPrescription({ name: "Prescription Document", objectPath: photoPath, contentType: "" })}
+                              onClick={() => void openPhotoPrescriptionViewer(photoPath, "Prescription Document")}
                               className="inline-flex items-center gap-1 rounded-md border border-[#e3eaf3] bg-white px-2.5 py-1 text-[12px] font-medium text-[#d95b2f] transition-colors hover:bg-orange-50 shadow-2xs"
                             >
                               <Eye size={12} /> View
@@ -2157,6 +2094,7 @@ export default function PatientDashboard() {
                         item={item}
                         onJoin={handleJoinCall}
                         onViewPrescription={handleViewApptRx}
+                        onOpenDocuments={(documents, initialDocId) => setViewerState({ documents, initialDocId })}
                       />
                     )
                   ))}
@@ -2201,7 +2139,12 @@ export default function PatientDashboard() {
                         </div>
                         <div className="ml-auto flex items-center gap-1.5">
                           <AppointmentStatus status={item.data.status} />
-                          <AppointmentActions item={item} onJoin={handleJoinCall} onViewPrescription={handleViewApptRx} />
+                          <AppointmentActions
+                            item={item}
+                            onJoin={handleJoinCall}
+                            onViewPrescription={handleViewApptRx}
+                            onOpenDocuments={(documents, initialDocId) => setViewerState({ documents, initialDocId })}
+                          />
                         </div>
                       </div>
                     )
@@ -2229,6 +2172,7 @@ export default function PatientDashboard() {
                       item={item}
                       onJoin={handleJoinCall}
                       onViewPrescription={handleViewApptRx}
+                      onOpenDocuments={(documents, initialDocId) => setViewerState({ documents, initialDocId })}
                     />
                   ))}
                   {pastAppts.length === 0 && (
@@ -2269,7 +2213,7 @@ export default function PatientDashboard() {
                           <td className="whitespace-nowrap px-[18px] py-3.5">{appointmentTime(item)}</td>
                           <td className="px-[18px] py-3.5 text-[14px]">{item.type === "online" ? "Online Consultation" : "Offline Consultation"}</td>
                           <td className="px-[18px] py-3.5"><AppointmentStatus status={item.data.status} /></td>
-                          <td className="px-[18px] py-3.5 min-w-[176px] text-left"><AppointmentActions item={item} onJoin={handleJoinCall} onViewPrescription={handleViewApptRx} /></td>
+                          <td className="px-[18px] py-3.5 min-w-[176px] text-left"><AppointmentActions item={item} onJoin={handleJoinCall} onViewPrescription={handleViewApptRx} onOpenDocuments={(documents, initialDocId) => setViewerState({ documents, initialDocId })} /></td>
                         </tr>
                       ))}
                       {pastAppts.length === 0 && <tr><td colSpan={5} className="p-5 text-center text-sm text-gray-500">No past appointments</td></tr>}
@@ -2354,7 +2298,7 @@ export default function PatientDashboard() {
                             <>
                               <button
                                 type="button"
-                                onClick={() => setPreviewPrescription({ name: "Prescription Document", objectPath: photoPath, contentType: "" })}
+                                onClick={() => void openPhotoPrescriptionViewer(photoPath, "Prescription Document")}
                                 className="inline-flex items-center gap-1 rounded-md border border-[#e3eaf3] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#d95b2f] transition-colors hover:bg-orange-50 cursor-pointer shadow-2xs"
                               >
                                 <Eye size={12} /> View
@@ -2457,7 +2401,19 @@ export default function PatientDashboard() {
                       </div>
                     </div>
                     <div className="ml-auto flex shrink-0 items-center gap-2 self-end sm:self-auto pt-1 sm:pt-0">
-                      <button type="button" onClick={() => setPreviewDoc(doc)} className="inline-flex items-center gap-1 rounded-md border border-[#e3eaf3] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#d95b2f] transition-colors hover:bg-orange-50 shadow-2xs"><Eye size={12} /> View</button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const viewerDocs = patientDocs.map(d => docToViewerDoc(d, String(d.id), "Medical Document"));
+                          setViewerState({
+                            documents: viewerDocs,
+                            initialDocId: String(doc.id),
+                          });
+                        }}
+                        className="inline-flex items-center gap-1 rounded-md border border-[#e3eaf3] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#d95b2f] transition-colors hover:bg-orange-50 cursor-pointer shadow-2xs"
+                      >
+                        <Eye size={12} /> View
+                      </button>
                       <button type="button" onClick={() => downloadFileDirectly(BASE + "/api/storage" + doc.objectPath + "?download=1&filename=" + encodeURIComponent(doc.name), doc.name)} className="inline-flex items-center gap-1 rounded-md border border-[#e3eaf3] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#27364c] transition-colors hover:bg-gray-50 cursor-pointer shadow-2xs"><Download size={12} /> Download</button>
                       <button type="button" onClick={() => setConfirmDeleteDoc(doc)} aria-label={"Delete " + doc.name} title="Delete document" className="rounded p-1.5 text-[#9d9894] transition-colors hover:bg-red-50 hover:text-red-600"><Trash2 size={14} /></button>
                     </div>
@@ -2539,7 +2495,7 @@ export default function PatientDashboard() {
             if (!deletingDocId) setConfirmDeleteDoc(null);
           }}
         />
-
+        </div>
       </main>
     </div>
   );

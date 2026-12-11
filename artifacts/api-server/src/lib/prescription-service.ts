@@ -42,19 +42,88 @@ export function findExistingFile(filePathOrName: string): string | null {
   return null;
 }
 
-export function saveFileToUploads(fileName: string, buffer: Buffer, contentType = "application/pdf") {
+export function saveFileToUploads(
+  fileName: string,
+  buffer: Buffer,
+  contentType = "application/pdf",
+  extraMeta?: Record<string, unknown>
+) {
   const dirs = getUploadsDirs();
   for (const dir of dirs) {
     try {
       fs.writeFileSync(path.join(dir, fileName), buffer);
       fs.writeFileSync(
         path.join(dir, `${fileName}.json`),
-        JSON.stringify({ name: fileName, size: buffer.length, contentType }),
+        JSON.stringify({ name: fileName, size: buffer.length, contentType, ...(extraMeta || {}) }),
         "utf-8"
       );
     } catch (err) {
       console.warn("Could not save to upload dir", dir, err);
     }
+  }
+}
+
+export function isDigitalPreviewPdf(filePath: string): boolean {
+  const metaPath = `${filePath}.json`;
+  if (!fs.existsSync(metaPath)) return false;
+  try {
+    const meta = JSON.parse(fs.readFileSync(metaPath, "utf-8"));
+    return meta?.source === "digital-preview";
+  } catch {
+    return false;
+  }
+}
+
+export function invalidateCachedPrescriptionPdf({
+  rxId,
+  type,
+  appointmentId,
+}: {
+  rxId?: number | null;
+  type?: "online" | "offline";
+  appointmentId?: number | null;
+}) {
+  const keys: string[] = [];
+  if (rxId) keys.push(`prescription-${rxId}.pdf`);
+  if (type && appointmentId) keys.push(`prescription-appt-${type}-${appointmentId}.pdf`);
+  if (keys.length === 0) return;
+
+  const dirs = getUploadsDirs();
+  for (const dir of dirs) {
+    for (const key of keys) {
+      for (const target of [path.join(dir, key), path.join(dir, `${key}.json`)]) {
+        try {
+          if (fs.existsSync(target)) {
+            fs.unlinkSync(target);
+          }
+        } catch (err) {
+          console.warn("Could not remove cached prescription PDF", target, err);
+        }
+      }
+    }
+  }
+}
+
+export function saveDigitalPreviewPrescriptionPdf({
+  rxId,
+  type,
+  appointmentId,
+  buffer,
+  fileName,
+}: {
+  rxId?: number | null;
+  type: "online" | "offline";
+  appointmentId: number;
+  buffer: Buffer;
+  fileName?: string;
+}) {
+  const meta = { source: "digital-preview" };
+  if (rxId) {
+    saveFileToUploads(`prescription-${rxId}.pdf`, buffer, "application/pdf", meta);
+  }
+  saveFileToUploads(`prescription-appt-${type}-${appointmentId}.pdf`, buffer, "application/pdf", meta);
+  if (fileName && fileName.endsWith(".pdf") && !fileName.includes("/") && !fileName.includes("\\")) {
+    saveFileToUploads(path.basename(fileName), buffer, "application/pdf", meta);
   }
 }
 
@@ -307,7 +376,16 @@ export async function getPrescriptionBufferAndName({
 
   // CASE 2: Check if PDF already generated and stored on server disk
   const rxIdKey = rx?.id ? `prescription-${rx.id}.pdf` : `prescription-${rawParam}.pdf`;
-  const cachedFilePath = findExistingFile(rxIdKey);
+  const apptFallbackKey = onlineAppt?.id
+    ? `prescription-appt-online-${onlineAppt.id}.pdf`
+    : offlineAppt?.id
+      ? `prescription-appt-offline-${offlineAppt.id}.pdf`
+      : null;
+
+  const candidatePaths = [findExistingFile(rxIdKey), apptFallbackKey ? findExistingFile(apptFallbackKey) : null]
+    .filter((p): p is string => Boolean(p));
+  const previewMatchedPath = candidatePaths.find((p) => isDigitalPreviewPdf(p));
+  const cachedFilePath = previewMatchedPath || candidatePaths[0] || null;
 
   if (cachedFilePath) {
     const buffer = fs.readFileSync(cachedFilePath);

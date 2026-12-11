@@ -527,6 +527,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
 
   function handleTypeSelect(type: WizardType) {
     if (type === "online" && !onlineBookingEnabled) return;
+    resetWizard();
     setWizType(type);
     if (type === "online") {
       fetchOnlineSlots();
@@ -1499,7 +1500,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                   <>
                     <button
                       type="button"
-                      onClick={() => setWizType(null)}
+                      onClick={resetWizard}
                       className="flex items-center gap-1.5 px-3.5 py-2 sm:px-4 sm:py-2.5 border border-gray-200 rounded-xl text-xs sm:text-sm font-semibold text-gray-600 hover:bg-gray-50 transition-colors cursor-pointer"
                     >
                       <ArrowLeft size={14} /> Back
@@ -1567,7 +1568,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                   <>
                     <button
                       type="button"
-                      onClick={() => setWizType(null)}
+                      onClick={resetWizard}
                       className="flex items-center gap-1.5 px-3.5 py-2 sm:px-4 sm:py-2.5 border border-gray-200 rounded-xl text-xs sm:text-sm font-semibold text-gray-600 hover:bg-gray-50 transition-colors cursor-pointer"
                     >
                       <ArrowLeft size={14} /> Back

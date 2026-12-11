@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AdminLayout } from "@/components/admin/AdminLayout";
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import { useAdminNotifications } from "@/hooks/useAdminNotifications";
@@ -146,6 +147,7 @@ const labelCls = "block text-sm font-medium text-foreground mb-1.5";
 
 export default function AdminOnlineSlots() {
   const { notify, toasts, dismissToast } = useAdminNotifications();
+  const queryClient = useQueryClient();
   const [now, setNow] = useState(() => getNowIST());
 
   useEffect(() => {
@@ -154,8 +156,22 @@ export default function AdminOnlineSlots() {
   }, []);
 
   // ── Online Configuration State ──
-  const [config, setConfig] = useState<OnlineConfig | null>(null);
-  const [loadingConfig, setLoadingConfig] = useState(true);
+  const { data: config = null, isLoading: loadingConfig } = useQuery<OnlineConfig | null>({
+    queryKey: ["availability", "online-config"],
+    queryFn: async () => {
+      const res = await fetch(`${BASE}/api/availability/online-config`, { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to load online config");
+      const data = await res.json();
+      const effectiveType: "TIME_BASED" | "TOKEN_BASED" =
+        data.onlineSchedulingType || data.schedulingType || "TIME_BASED";
+      return {
+        ...data,
+        schedulingType: effectiveType,
+        onlineSchedulingType: effectiveType,
+      };
+    },
+    staleTime: 30_000,
+  });
   const [savingConfig, setSavingConfig] = useState(false);
 
   // ── Mode Switching & Confirmation Dialog ──
@@ -163,9 +179,9 @@ export default function AdminOnlineSlots() {
   const [isSwitchModalOpen, setIsSwitchModalOpen] = useState(false);
   const [futureAppointmentsCount, setFutureAppointmentsCount] = useState(0);
 
-  // Active scheduling type: derived safely with fallback
-  const activeSchedulingType: "TIME_BASED" | "TOKEN_BASED" =
-    config?.onlineSchedulingType || config?.schedulingType || "TIME_BASED";
+  // Active scheduling type: null while loading so we never flash Time-Based before config arrives
+  const activeSchedulingType: "TIME_BASED" | "TOKEN_BASED" | null =
+    config?.onlineSchedulingType || config?.schedulingType || null;
   const isTimeBased = activeSchedulingType === "TIME_BASED";
   const isTokenBased = activeSchedulingType === "TOKEN_BASED";
 
@@ -208,28 +224,6 @@ export default function AdminOnlineSlots() {
   const tokenStartTimeRef = useRef<HTMLInputElement>(null);
   const tokenEndTimeRef = useRef<HTMLInputElement>(null);
 
-  // ── Load Online Configuration ──
-  async function loadConfig() {
-    try {
-      setLoadingConfig(true);
-      const res = await fetch(`${BASE}/api/availability/online-config`, { credentials: "include" });
-      if (res.ok) {
-        const data = await res.json();
-        const effectiveType: "TIME_BASED" | "TOKEN_BASED" =
-          data.onlineSchedulingType || data.schedulingType || "TIME_BASED";
-        setConfig({
-          ...data,
-          schedulingType: effectiveType,
-          onlineSchedulingType: effectiveType,
-        });
-      }
-    } catch (e) {
-      console.error("Failed to load online config:", e);
-    } finally {
-      setLoadingConfig(false);
-    }
-  }
-
   // ── Load Sessions ──
   async function loadSessions() {
     try {
@@ -245,7 +239,6 @@ export default function AdminOnlineSlots() {
   }
 
   useEffect(() => {
-    loadConfig();
     loadSessions();
   }, []);
 
@@ -257,7 +250,7 @@ export default function AdminOnlineSlots() {
 
   // ── Mode Switch Selection Handlers ──
   async function handleSelectMode(targetMode: "TIME_BASED" | "TOKEN_BASED") {
-    if (targetMode === activeSchedulingType) return;
+    if (!activeSchedulingType || targetMode === activeSchedulingType) return;
     setPendingModeSwitch(targetMode);
     setIsSwitchModalOpen(true);
 
@@ -293,11 +286,12 @@ export default function AdminOnlineSlots() {
         const updated = await res.json();
         const effectiveMode: "TIME_BASED" | "TOKEN_BASED" =
           updated.onlineSchedulingType || updated.schedulingType || targetMode;
-        setConfig({
+        const nextConfig: OnlineConfig = {
           ...updated,
           schedulingType: effectiveMode,
           onlineSchedulingType: effectiveMode,
-        });
+        };
+        queryClient.setQueryData(["availability", "online-config"], nextConfig);
         setIsSwitchModalOpen(false);
         setPendingModeSwitch(null);
         notify(
@@ -591,7 +585,12 @@ export default function AdminOnlineSlots() {
         {/* ══════════════════════════════════════════════════════════════
             2. CONFIGURATION INTERFACE (Time-Based vs Token-Based)
         ══════════════════════════════════════════════════════════════ */}
-        {isTimeBased ? (
+        {!activeSchedulingType || loadingConfig ? (
+          <div className="bg-white rounded-2xl border border-border p-8 shadow-sm flex items-center justify-center gap-2 text-sm text-muted-foreground">
+            <Loader2 size={16} className="animate-spin text-[#D95B2F]" />
+            <span>Loading scheduling configuration…</span>
+          </div>
+        ) : isTimeBased ? (
           /* OPTION A: Time-Based Session Creation */
           <div className="bg-white rounded-2xl border border-border shadow-sm overflow-hidden">
             <div className="flex items-center gap-2.5 px-6 py-4 border-b border-border bg-muted/30">
@@ -899,7 +898,7 @@ export default function AdminOnlineSlots() {
             </span>
           </div>
 
-          {loadingSessions ? (
+          {loadingSessions || !activeSchedulingType || loadingConfig ? (
             <div className="flex items-center gap-2 text-muted-foreground text-sm py-8 justify-center">
               <Loader2 size={16} className="animate-spin" /> Loading sessions…
             </div>

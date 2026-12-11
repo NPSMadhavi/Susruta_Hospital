@@ -18,6 +18,14 @@ import { todayIST, fmtTimestamp, fmtTimeIST, isAppointmentDatePassed, getDefault
 import { AdminPagination } from "@/components/admin/AdminPagination";
 import { playAppointmentChime } from "@/lib/sound";
 import { formatToken } from "@/lib/token-utils";
+import {
+  readAdminAppointmentSeen,
+  saveAdminAppointmentSeen,
+  markAppointmentsSeen,
+  countUnseenAppointments,
+  emptyAdminAppointmentSeen,
+  type AdminAppointmentSeenState,
+} from "@/lib/admin-appointment-badges";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 const API = `${BASE}/api`;
@@ -1472,6 +1480,79 @@ function DeleteConfirmModal({
   );
 }
 
+function useVisibleAppointmentObserver<T extends { id: number }>(
+  containerRef: React.RefObject<HTMLDivElement | null>,
+  appts: T[],
+  onVisible?: (ids: number[]) => void,
+) {
+  const onVisibleRef = useRef(onVisible);
+  useEffect(() => {
+    onVisibleRef.current = onVisible;
+  }, [onVisible]);
+
+  useEffect(() => {
+    const callback = onVisibleRef.current;
+    if (!callback || appts.length === 0) return;
+    const container = containerRef.current;
+    if (!container) return;
+
+    if (typeof IntersectionObserver === "undefined") {
+      if (document.visibilityState === "visible") {
+        callback(appts.map((a) => a.id));
+      }
+      return;
+    }
+
+    const observed = new Set<number>();
+    const flushVisible = (entries: IntersectionObserverEntry[]) => {
+      if (document.visibilityState !== "visible") return;
+      const visibleIds: number[] = [];
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const rawId = (entry.target as HTMLElement).dataset.seenApptId;
+        const id = rawId ? Number(rawId) : NaN;
+        if (Number.isInteger(id) && id > 0 && !observed.has(id)) {
+          observed.add(id);
+          visibleIds.push(id);
+        }
+      }
+      if (visibleIds.length > 0) {
+        onVisibleRef.current?.(visibleIds);
+      }
+    };
+
+    const observer = new IntersectionObserver(flushVisible, { threshold: 0.1 });
+    const rows = Array.from(container.querySelectorAll<HTMLElement>("[data-seen-appt-id]"));
+    rows.forEach((row) => observer.observe(row));
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== "visible") return;
+      const vh = window.innerHeight || document.documentElement.clientHeight;
+      const visibleIds: number[] = [];
+      for (const row of rows) {
+        const rect = row.getBoundingClientRect();
+        if (rect.bottom > 0 && rect.top < vh) {
+          const rawId = row.dataset.seenApptId;
+          const id = rawId ? Number(rawId) : NaN;
+          if (Number.isInteger(id) && id > 0 && !observed.has(id)) {
+            observed.add(id);
+            visibleIds.push(id);
+          }
+        }
+      }
+      if (visibleIds.length > 0) {
+        onVisibleRef.current?.(visibleIds);
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [containerRef, appts]);
+}
+
 function OnlineAppointmentsTable({
   appts,
   onJoinToggle,
@@ -1488,6 +1569,7 @@ function OnlineAppointmentsTable({
   pageSize = 10,
   onPageChange,
   showTokenColumn = true,
+  onAppointmentsVisible,
 }: {
   appts: OnlineAppt[];
   showTokenColumn?: boolean;
@@ -1504,12 +1586,15 @@ function OnlineAppointmentsTable({
   totalItems?: number;
   pageSize?: number;
   onPageChange?: (page: number) => void;
+  onAppointmentsVisible?: (ids: number[]) => void;
 }) {
   const [deletingAppt, setDeletingAppt] = useState<OnlineAppt | null>(null);
   const [expanded, setExpanded] = useState<number | null>(null);
+  const tableContainerRef = useRef<HTMLDivElement | null>(null);
+  useVisibleAppointmentObserver(tableContainerRef, appts, onAppointmentsVisible);
 
   return (
-    <div className={cn("bg-white rounded-2xl border border-border shadow-sm overflow-hidden flex flex-col", (totalItems ?? 0) > (pageSize ?? 10) && "min-h-[580px]")}>
+    <div ref={tableContainerRef} className={cn("bg-white rounded-2xl border border-border shadow-sm overflow-hidden flex flex-col", (totalItems ?? 0) > (pageSize ?? 10) && "min-h-[580px]")}>
       {deletingAppt && (
         <DeleteConfirmModal
           appt={deletingAppt}
@@ -1544,7 +1629,7 @@ function OnlineAppointmentsTable({
 
               return (
                 <React.Fragment key={appt.id}>
-                  <tr className="hover:bg-muted/20 transition-colors">
+                  <tr data-seen-appt-id={appt.id} className="hover:bg-muted/20 transition-colors">
                     {/* 1. Patient ID */}
                     <td className="py-3.5 px-4 font-mono font-bold text-foreground">
                       <span className="inline-block bg-[#D95B2F1A] text-[#D95B2F] border border-[#1a3d2b]/15 px-2.5 py-1 rounded-lg text-xs">
@@ -1800,6 +1885,7 @@ function OfflineAppointmentsTable({
   pageSize = 10,
   onPageChange,
   showTokenColumn = true,
+  onAppointmentsVisible,
 }: {
   appts: Appt[];
   showTokenColumn?: boolean;
@@ -1815,11 +1901,14 @@ function OfflineAppointmentsTable({
   totalItems?: number;
   pageSize?: number;
   onPageChange?: (page: number) => void;
+  onAppointmentsVisible?: (ids: number[]) => void;
 }) {
   const [expanded, setExpanded] = useState<number | null>(null);
+  const tableContainerRef = useRef<HTMLDivElement | null>(null);
+  useVisibleAppointmentObserver(tableContainerRef, appts, onAppointmentsVisible);
 
   return (
-    <div className={cn("bg-white rounded-2xl border border-border shadow-sm overflow-hidden flex flex-col", (totalItems ?? 0) > (pageSize ?? 10) && "min-h-[580px]")}>
+    <div ref={tableContainerRef} className={cn("bg-white rounded-2xl border border-border shadow-sm overflow-hidden flex flex-col", (totalItems ?? 0) > (pageSize ?? 10) && "min-h-[580px]")}>
       <div className="flex-1 overflow-x-auto">
         <table className="w-full text-left text-sm border-collapse">
           <thead className="bg-muted/50 text-muted-foreground text-xs font-semibold tracking-wider border-b border-border">
@@ -1845,7 +1934,7 @@ function OfflineAppointmentsTable({
 
               return (
                 <React.Fragment key={appt.id}>
-                  <tr className="hover:bg-muted/20 transition-colors">
+                  <tr data-seen-appt-id={appt.id} className="hover:bg-muted/20 transition-colors">
                     {/* 1. Patient ID */}
                     <td className="py-3.5 px-4 font-mono font-bold text-foreground">
                       <span className="inline-block bg-[#D95B2F1A] text-[#D95B2F] border border-[#1a3d2b]/15 px-2.5 py-1 rounded-lg text-xs">
@@ -2162,6 +2251,24 @@ export default function AdminAppointments() {
   useEffect(() => { notifyRef.current = notify; }, [notify]);
   const queryClient = useQueryClient();
 
+  const [seenState, setSeenState] = useState<AdminAppointmentSeenState>(() => {
+    if (typeof window === "undefined") return emptyAdminAppointmentSeen();
+    return readAdminAppointmentSeen(window.localStorage);
+  });
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    saveAdminAppointmentSeen(window.localStorage, seenState);
+  }, [seenState]);
+
+  const markOfflineSeen = useCallback((ids: number[]) => {
+    setSeenState((prev) => markAppointmentsSeen(prev, "offline", ids));
+  }, []);
+
+  const markOnlineSeen = useCallback((ids: number[]) => {
+    setSeenState((prev) => markAppointmentsSeen(prev, "online", ids));
+  }, []);
+
   // Pagination states
   const PAGE_SIZE = 10;
   const [offlinePage, setOfflinePage] = useState(1);
@@ -2410,8 +2517,18 @@ export default function AdminAppointments() {
   }
 
   const today = todayIST();
-  const pendingCount = appts.filter(a => a.status === "pending").length;
-  const onlinePendingCount = onlineAppts.filter(a => ["pending", "confirmed"].includes(a.status) || a.joinEnabled).length;
+  const pendingCount = useMemo(
+    () => countUnseenAppointments(seenState.offline, appts, (a) => a.status === "pending"),
+    [seenState.offline, appts]
+  );
+  const onlinePendingCount = useMemo(
+    () => countUnseenAppointments(
+      seenState.online,
+      onlineAppts,
+      (a) => ["pending", "confirmed"].includes(a.status) || Boolean(a.joinEnabled)
+    ),
+    [seenState.online, onlineAppts]
+  );
   const onlineLiveCount = onlineAppts.filter(a => a.joinEnabled).length;
   const todayAppts = appts.filter(a => a.date === today);
 
@@ -2460,15 +2577,16 @@ export default function AdminAppointments() {
       list = list.filter(a => getSessionForAppointment(a) === offlineSessionFilter);
     }
     const statusFiltered = filter === "all" ? list : list.filter(a => matchesStatusFilter(a.status, filter));
-    if (offlineDateFilter !== todayStr) {
-      return statusFiltered;
-    }
-    const getTodayStatusRank = (status?: string | null) => {
-      if (status === "in_progress") return 0;
-      if (status === "in_queue") return 1;
-      return 2;
+    const getStatusRank = (status?: string | null) => {
+      if (offlineDateFilter === todayStr) {
+        if (status === "in_progress") return 0;
+        if (status === "in_queue") return 1;
+        if (status === "completed") return 3;
+        return 2;
+      }
+      return status === "completed" ? 1 : 0;
     };
-    return [...statusFiltered].sort((a, b) => getTodayStatusRank(a.status) - getTodayStatusRank(b.status));
+    return [...statusFiltered].sort((a, b) => getStatusRank(a.status) - getStatusRank(b.status));
   }, [typeFilteredOffline, filter, offlineSessionFilter, offlineDateFilter, todayStr]);
 
   const sortedOnlineAppts = useMemo(() => {
@@ -2505,7 +2623,10 @@ export default function AdminAppointments() {
     if (onlineDateFilter) {
       list = list.filter(a => a.slot?.date === onlineDateFilter);
     }
-    return filter === "all" ? list : list.filter(a => matchesStatusFilter(a.status, filter));
+    const statusFiltered = filter === "all" ? list : list.filter(a => matchesStatusFilter(a.status, filter));
+    return [...statusFiltered].sort(
+      (a, b) => (a.status === "completed" ? 1 : 0) - (b.status === "completed" ? 1 : 0)
+    );
   }, [typeFilteredOnline, filter, onlineDateFilter]);
 
   const paginatedOffline = shownOffline.slice((offlinePage - 1) * PAGE_SIZE, offlinePage * PAGE_SIZE);
@@ -2839,6 +2960,7 @@ export default function AdminAppointments() {
             <OnlineAppointmentsTable
               appts={paginatedOnline}
               showTokenColumn={consultationType !== "time"}
+              onAppointmentsVisible={markOnlineSeen}
               onJoinToggle={toggleJoin}
               onRenotify={renotify}
               onJoinCall={appt => setAdminCall({ apptId: appt.id, patientName: appt.patient.name })}
@@ -3123,6 +3245,7 @@ export default function AdminAppointments() {
               <OfflineAppointmentsTable
                 appts={paginatedOffline}
                 showTokenColumn={consultationType !== "time"}
+                onAppointmentsVisible={markOfflineSeen}
                 onApprove={approve}
                 onReschedule={setRescheduleModal}
                 onCancel={(appt) => setCancellingAppt({

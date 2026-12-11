@@ -18,6 +18,7 @@ import { setPermission, getPermissions } from "../lib/permissionStore";
 import { notifyAdminCallEnded, notifyAdminNewOnlineAppointment } from "./appointments";
 import { extractClinicalNotes } from "./doctor";
 import { resolvePrescriptionMedicines } from "../lib/prescription-medicine-resolver";
+import { invalidateCachedPrescriptionPdf } from "../lib/prescription-service";
 import { formatToken } from "../lib/token-utils";
 
 function fmtTime(t: string) {
@@ -1543,13 +1544,15 @@ async function upsertPrescriptionPhoto(apptId: number, photoObjectPath: string, 
       .set({ photoObjectPath, notes: notes ?? existing.notes, updatedAt: new Date() })
       .where(eq(prescriptionsTable.onlineAppointmentId, apptId))
       .returning();
-    res.json({ photoObjectPath: updated.photoObjectPath, notes: updated.notes, updatedAt: updated.updatedAt.toISOString() });
+    invalidateCachedPrescriptionPdf({ rxId: updated.id, type: "online", appointmentId: apptId });
+    res.json({ id: updated.id, photoObjectPath: updated.photoObjectPath, notes: updated.notes, updatedAt: updated.updatedAt.toISOString() });
   } else {
     const [created] = await db
       .insert(prescriptionsTable)
       .values({ onlineAppointmentId: apptId, photoObjectPath, notes: notes ?? null })
       .returning();
-    res.status(201).json({ photoObjectPath: created.photoObjectPath, notes: created.notes, updatedAt: created.updatedAt.toISOString() });
+    invalidateCachedPrescriptionPdf({ rxId: created.id, type: "online", appointmentId: apptId });
+    res.status(201).json({ id: created.id, photoObjectPath: created.photoObjectPath, notes: created.notes, updatedAt: created.updatedAt.toISOString() });
   }
 }
 
@@ -1586,13 +1589,15 @@ router.patch("/doctor/:id/notes", requireDoctor, async (req, res) => {
       .set({ notes, updatedAt: new Date() })
       .where(eq(prescriptionsTable.onlineAppointmentId, id))
       .returning();
-    res.json({ photoObjectPath: updated.photoObjectPath, notes: updated.notes, updatedAt: updated.updatedAt.toISOString() });
+    invalidateCachedPrescriptionPdf({ rxId: updated.id, type: "online", appointmentId: id });
+    res.json({ id: updated.id, photoObjectPath: updated.photoObjectPath, notes: updated.notes, updatedAt: updated.updatedAt.toISOString() });
   } else {
     const [created] = await db
       .insert(prescriptionsTable)
       .values({ onlineAppointmentId: id, photoObjectPath: null, notes })
       .returning();
-    res.status(201).json({ photoObjectPath: created.photoObjectPath, notes: created.notes, updatedAt: created.updatedAt.toISOString() });
+    invalidateCachedPrescriptionPdf({ rxId: created.id, type: "online", appointmentId: id });
+    res.status(201).json({ id: created.id, photoObjectPath: created.photoObjectPath, notes: created.notes, updatedAt: created.updatedAt.toISOString() });
   }
 });
 

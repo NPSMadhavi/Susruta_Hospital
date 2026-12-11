@@ -23,6 +23,7 @@ import { addDirectCallPatientClient } from "../lib/directCallSse";
 import { registerNewPatientWithNextId } from "../lib/patient-id";
 import { streamPrescriptionDownload, findExistingFile, getPrescriptionBufferAndName } from "../lib/prescription-service";
 import { verifyRecaptcha } from "../lib/recaptcha";
+import { validateDonationAmount } from "../lib/donation-validation";
 import { computeNextDailyToken, formatToken } from "../lib/token-utils";
 import { parseTimeString, generateTimeSlots } from "./availability";
 import { ObjectStorageService } from "../lib/objectStorage";
@@ -2236,9 +2237,9 @@ router.post("/donations", requirePatient, async (req: any, res) => {
   const patient = req.patient;
   const { amount, lastSixDigits, appointmentId } = req.body;
 
-  const numericAmount = parseFloat(typeof amount === "string" ? amount.trim() : String(amount || ""));
-  if (!amount || typeof amount !== "string" || amount.trim() === "" || isNaN(numericAmount) || numericAmount <= 0) {
-    res.status(400).json({ error: "invalid_amount", message: "Donation amount must be greater than ₹0." });
+  const amountCheck = validateDonationAmount(amount);
+  if (!amountCheck.valid) {
+    res.status(400).json({ error: amountCheck.errorCode, message: amountCheck.message });
     return;
   }
   if (!lastSixDigits || typeof lastSixDigits !== "string" || lastSixDigits.trim().length < 4) {
@@ -2272,7 +2273,7 @@ router.post("/donations", requirePatient, async (req: any, res) => {
       patientCode: patient.patientCode ?? null,
       patientName: patient.name,
       patientEmail: patient.email,
-      amount: amount.trim(),
+      amount: amountCheck.normalizedAmount,
       lastSixDigits: lastSixDigits.trim().slice(-6),
       status: "pending",
       thankYouSent: false,

@@ -2492,30 +2492,21 @@ function TestimonialsSection({ lang }: { lang: "en" | "te" }) {
     return null;
   }
 
-  // Static fallback testimonials used when DB has no data yet
-  const fallbackTestimonials = [
-    { id: -1, patientName: "R. K.", patientLocation: "Joint & Arthritis Care", content: "After years of knee discomfort, the treatment plan and therapies at Susruta helped me move with much greater ease. The doctor explained everything patiently.", rating: 5 },
-    { id: -2, patientName: "L. D.", patientLocation: "Digestive Health", content: "I had struggled with acidity and poor digestion for a long time. The personalised diet guidance and medicines made a real difference within a few months.", rating: 5 },
-    { id: -3, patientName: "S. P.", patientLocation: "Skin Health", content: "What I appreciated most was the honesty — no tall claims, just a clear plan and steady improvement with regular follow-ups.", rating: 5 },
-    { id: -4, patientName: "M. R.", patientLocation: "Wellness & Rejuvenation", content: "The Rasayana programme after my illness helped me regain my strength and sleep. The hospital is calm, clean and professionally run.", rating: 5 },
-    { id: -5, patientName: "A. V.", patientLocation: "Chronic Disease Care", content: "Dr. Murali Krishna took the time to understand my condition thoroughly before prescribing. I've seen real improvement in my diabetes management.", rating: 5 },
-    { id: -6, patientName: "P. S.", patientLocation: "Panchakarma Therapy", content: "The Panchakarma treatment was rejuvenating. The staff was attentive and the procedures were done with great care and expertise.", rating: 5 },
-    { id: -7, patientName: "N. K.", patientLocation: "Back Pain Relief", content: "After struggling with chronic back pain for years, two weeks of treatment at Susruta gave me relief I hadn't experienced in a long time.", rating: 5 },
-    { id: -8, patientName: "T. R.", patientLocation: "Respiratory Health", content: "My asthma episodes reduced significantly after following the treatment plan. I feel more confident and energetic now.", rating: 5 },
-  ] as Array<{ id: number; patientName: string; patientLocation: string; content: string; rating: number; contentTe?: string }>;
-
-  const displayTestimonials = (testimonials.length > 0 ? testimonials : fallbackTestimonials) as Array<{ id: number; patientName: string; patientLocation?: string | null; content: string; rating: number; contentTe?: string | null }>;
+  // Hide testimonials section when no testimonials are available from the API
+  if (!isLoading && testimonials.length === 0) {
+    return null;
+  }
 
   // Split into 4 columns
   const numColumns = 4;
-  const cols: typeof displayTestimonials[] = Array.from({ length: numColumns }, () => []);
-  
-  if (displayTestimonials.length > 0) {
+  const cols: (typeof testimonials)[] = Array.from({ length: numColumns }, () => []);
+
+  if (testimonials.length > 0) {
     // Distribute testimonials round-robin across all 4 columns.
     // Ensure we have at least 4 items per column (16 total) for the seamless loop animation.
-    const totalNeeded = Math.max(displayTestimonials.length, 16);
+    const totalNeeded = Math.max(testimonials.length, 16);
     for (let i = 0; i < totalNeeded; i++) {
-      cols[i % numColumns].push(displayTestimonials[i % displayTestimonials.length]);
+      cols[i % numColumns].push(testimonials[i % testimonials.length]);
     }
   }
 

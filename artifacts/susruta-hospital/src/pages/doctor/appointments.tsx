@@ -366,7 +366,7 @@ function isPdf(f: DocFile) {
 
 const STATUS_PILL: Record<string, string> = {
   pending:   "bg-[#fef3c7] text-[#b45309] border border-amber-200/80 font-bold",
-  confirmed: "bg-[#dbeafe] text-[#1d4ed8] border border-blue-200/80 font-bold",
+  confirmed: "bg-[#fef3c7] text-[#b45309] border border-amber-200/80 font-bold",
   arrived:   "bg-[#ccfbf1] text-[#0f766e] border border-teal-200/80 font-bold",
   reschedule_proposed: "bg-orange-100 text-orange-800 border border-orange-200/80 font-bold",
   reschedule_accepted: "bg-[#e0e7ff] text-[#4338ca] border border-indigo-200/80 font-bold",
@@ -375,10 +375,10 @@ const STATUS_PILL: Record<string, string> = {
 };
 const STATUS_LABEL: Record<string, string> = {
   pending:   "Pending",
-  confirmed: "Confirmed",
+  confirmed: "Pending",
   arrived:   "Arrived",
   reschedule_proposed: "Rescheduled",
-  reschedule_accepted: "Confirmed",
+  reschedule_accepted: "Reschedule Accepted",
   completed: "Completed",
   cancelled: "Cancelled",
 };
@@ -1768,13 +1768,7 @@ function DigitalPrescriptionForm({
   }, [formulationRows]);
 
 
-  const handlePreview = () => {
-    if (formulationRows.length > 0 && !hasValidDosageTiming) {
-      setErr("Dosage Timing & Food Association is mandatory. Please select Before or After for at least one meal slot per medicine.");
-      return;
-    }
-    setErr("");
-
+  const buildPrintData = (signedAt?: string): PrintPrescriptionData => {
     const diagClean = diagnosis.trim();
     const existingNotesWithoutDiag = doctorNotes.replace(/^Diagnosis:\s*[^\n]+\n*/i, "").trim();
 
@@ -1800,7 +1794,7 @@ function DigitalPrescriptionForm({
         }))
     );
 
-    setPrintData({
+    return {
       patientName: patientName || "-",
       patientCode: patientCode || "-",
       age: initAge || "",
@@ -1811,8 +1805,17 @@ function DigitalPrescriptionForm({
       formulationRows: normalizedFormulationRows,
       medicines: mappedMeds,
       doctorNotes: existingNotesWithoutDiag,
-      signedAt: new Date().toISOString(),
-    });
+      signedAt: signedAt || new Date().toISOString(),
+    };
+  };
+
+  const handlePreview = () => {
+    if (formulationRows.length > 0 && !hasValidDosageTiming) {
+      setErr("Dosage Timing & Food Association is mandatory. Please select Before or After for at least one meal slot per medicine.");
+      return;
+    }
+    setErr("");
+    setPrintData(buildPrintData());
   };
 
   const handleSave = async () => {
@@ -1843,7 +1846,8 @@ function DigitalPrescriptionForm({
         throw new Error("No consultation/appointment ID found to save this prescription against.");
       }
 
-      const endpoint = appt.type === "offline"
+      const apptType = appt.type === "offline" ? "offline" : "online";
+      const endpoint = apptType === "offline"
         ? `${BASE}/api/doctor/offline-appointments/${appt.id}/notes`
         : `${BASE}/api/online-appointments/doctor/${appt.id}/notes`;
 
@@ -1861,11 +1865,32 @@ function DigitalPrescriptionForm({
 
       const savedData = await res.json().catch(() => ({}));
       const finalNotes = savedData?.notes || notesToSave;
+      const savedTimestamp = savedData?.updatedAt || new Date().toISOString();
       const rxObj = {
+        ...(savedData?.id ? { id: savedData.id } : {}),
         photoObjectPath: null,
         notes: finalNotes,
-        updatedAt: savedData?.updatedAt || new Date().toISOString()
+        updatedAt: savedTimestamp,
       };
+
+      // Generate the exact Preview PDF and persist it on the server so View/Download always match Preview
+      try {
+        const { generatePrescriptionPdfBlob } = await import("@/lib/prescription-download");
+        const pdfBlob = await generatePrescriptionPdfBlob(buildPrintData(savedTimestamp));
+        const safePatName = (patientName || "Patient").replace(/\s+/g, "_");
+        const safeCode = (patientCode || "").replace(/[^a-zA-Z0-9_-]/g, "");
+        const pdfFileName = safeCode ? `Prescription_${safePatName}_${safeCode}.pdf` : `Prescription_${safePatName}.pdf`;
+        const formData = new FormData();
+        formData.append("file", pdfBlob, pdfFileName);
+        formData.append("fileName", pdfFileName);
+        await fetch(`${BASE}/api/doctor/appointments/${apptType}/${appt.id}/prescription/pdf`, {
+          method: "POST",
+          credentials: "include",
+          body: formData,
+        });
+      } catch (pdfErr) {
+        console.warn("Could not upload generated preview PDF:", pdfErr);
+      }
 
       // Refresh medicines from DB so newly created custom medicines immediately show in future dropdown lookups
       fetch(`${BASE}/api/medicines`, { credentials: "include" })
@@ -3713,6 +3738,9 @@ export default function DoctorPortal() {
 
   // Fetch documents for the newly selected patient in Registered Patients (with AbortController)
   useEffect(() => {
+    setViewerState(null);
+    setViewerExpanded(false);
+
     if (section !== "patients" || !selectedPatientId) {
       setSelectedPatientDocs(null);
       setSelectedPatientDocsLoading(false);
@@ -3722,8 +3750,6 @@ export default function DoctorPortal() {
     const controller = new AbortController();
     setSelectedPatientDocs([]);
     setSelectedPatientDocsLoading(true);
-    setViewerState(null);
-    setViewerExpanded(false);
 
     fetch(`${BASE}/api/doctor/patients/${selectedPatientId}/documents`, {
       credentials: "include",
@@ -3742,18 +3768,6 @@ export default function DoctorPortal() {
           return tB - tA;
         });
         setSelectedPatientDocs(sortedDocs);
-
-        if (sortedDocs.length > 0) {
-          const medDocs: ViewerDocument[] = sortedDocs.map((d: any, i: number) =>
-            docFileToViewerDoc(d, `med-${d.id ?? i}`, "Medical Document")
-          );
-          setViewerState({
-            documents: medDocs,
-            initialDocId: medDocs[0].id,
-          });
-        } else {
-          setViewerState(null);
-        }
       })
       .catch((err: any) => {
         if (err?.name === "AbortError" || controller.signal.aborted) return;
@@ -4216,7 +4230,14 @@ export default function DoctorPortal() {
                       return (
                         <div
                           key={patient.id}
-                          onClick={() => setSelectedPatientId(patient.id)}
+                          onClick={() => {
+                            if (patient.id !== selectedPatientId) {
+                              setViewerState(null);
+                              setViewerExpanded(false);
+                              setSelectedPatientDocs([]);
+                            }
+                            setSelectedPatientId(patient.id);
+                          }}
                           className={cn(
                             "rounded-xl p-3.5 transition-all cursor-pointer select-none relative bg-[#FFFBF5] border-l-4 border-l-[#E06D44] flex items-center justify-between border border-transparent shadow-2xs",
                             isSelected && "ring-2 ring-[#D95B2F]/40 shadow-sm"
@@ -4543,7 +4564,7 @@ export default function DoctorPortal() {
                         {sortedDocs.map((doc: any, idx) => {
                           const img = isImage(doc);
                           const sizeStr = doc.size ? (doc.size > 1000000 ? `${(doc.size / (1024 * 1024)).toFixed(1)} MB` : `${Math.round(doc.size / 1024)} KB`) : "Document";
-                          const category = doc.type || (doc.name.toLowerCase().includes("receipt") ? "Payment Receipt" : doc.name.toLowerCase().includes("payslip") ? "Income Verification" : img ? "Clinical Image / Investigation Photo" : "Medical Document");
+                          const category = doc.type || (doc.name.toLowerCase().includes("receipt") ? "Payment Receipt" : doc.name.toLowerCase().includes("payslip") ? "Income Verification" : img ? "Medical Image" : "Medical Document");
                           const dateStr = (doc.date && doc.date !== "Invalid Date") ? doc.date : (doc.createdAt && !isNaN(new Date(doc.createdAt).getTime())) ? fmtDateShort(doc.createdAt) : fmtDateShort(selectedPatient.createdAt);
 
                           const openMedDoc = () => {
@@ -4791,18 +4812,27 @@ export default function DoctorPortal() {
                       slotTime,
                       consultationType: consultType,
                       isImg: false,
-                      handleView: () => {
+                      handleView: async () => {
+                        let previewUrl = downloadUrl;
+                        try {
+                          const { generatePrescriptionPdfBlob } = await import("@/lib/prescription-download");
+                          const blob = await generatePrescriptionPdfBlob(printData);
+                          previewUrl = URL.createObjectURL(blob);
+                        } catch (err) {
+                          console.warn("Falling back to server PDF URL for viewer:", err);
+                        }
+                        const docId = `digital-${a.id || idx}`;
                         const rxViewerList: ViewerDocument[] = rxDocs.map((r) => ({
                           id: String(r.id),
                           name: r.name,
-                          url: r.objectPath ? resolveStorageUrl(r.objectPath) : (r.downloadUrl || ""),
-                          downloadUrl: r.downloadUrl || (r.objectPath ? resolveStorageUrl(r.objectPath) : ""),
+                          url: String(r.id) === docId ? previewUrl : (r.objectPath ? resolveStorageUrl(r.objectPath) : (r.downloadUrl || "")),
+                          downloadUrl: String(r.id) === docId ? previewUrl : (r.downloadUrl || (r.objectPath ? resolveStorageUrl(r.objectPath) : "")),
                           contentType: r.contentType || "application/pdf",
                           category: "Prescription",
                         }));
                         setViewerState({
                           documents: rxViewerList,
-                          initialDocId: `digital-${a.id || idx}`,
+                          initialDocId: docId,
                         });
                       },
                       handleDownload: () => {
@@ -4978,12 +5008,37 @@ export default function DoctorPortal() {
                               </div>
                             </div>
                             <div className="flex items-center gap-2.5 shrink-0 ml-3">
-                              <span className={cn(
-                                "text-[10px] font-bold px-3 py-1 rounded-full border tracking-wider uppercase",
-                                a.status === "completed" ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-amber-50 text-amber-700 border-amber-200"
-                              )}>
-                                {a.status === "completed" ? "COMPLETED" : a.status === "pending" ? "PENDING" : "CONFIRMED"}
-                              </span>
+                              {(() => {
+                                const st = a.status;
+                                const badgeCls =
+                                  st === "completed"
+                                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                    : st === "cancelled"
+                                    ? "bg-slate-100 text-slate-600 border-slate-200"
+                                    : st === "arrived"
+                                    ? "bg-teal-50 text-teal-700 border-teal-200"
+                                    : st === "reschedule_proposed" || st === "rescheduled"
+                                    ? "bg-orange-50 text-orange-700 border-orange-200"
+                                    : st === "reschedule_accepted"
+                                    ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                                    : "bg-amber-50 text-amber-700 border-amber-200";
+                                const badgeLabel =
+                                  st === "in_progress"
+                                    ? "IN PROGRESS"
+                                    : st === "in_queue"
+                                    ? "IN QUEUE"
+                                    : st === "rescheduled"
+                                    ? "RESCHEDULED"
+                                    : (STATUS_LABEL[st] || "Pending").toUpperCase();
+                                return (
+                                  <span className={cn(
+                                    "text-[10px] font-bold px-3 py-1 rounded-full border tracking-wider uppercase",
+                                    badgeCls
+                                  )}>
+                                    {badgeLabel}
+                                  </span>
+                                );
+                              })()}
                             </div>
                           </div>
                         ))}
@@ -5118,11 +5173,7 @@ export default function DoctorPortal() {
                         ? "In Progress (With Doctor)"
                         : selectedAppt.status === "in_queue"
                         ? "In Queue"
-                        : selectedAppt.status === "pending"
-                        ? "Pending"
-                        : selectedAppt.status === "completed"
-                        ? "Completed"
-                        : "Confirmed"}
+                        : STATUS_LABEL[selectedAppt.status] || "Pending"}
                     </p>
                     {selectedAppt.type === "offline" && (
                       <p className="text-xs text-[#64748B] font-medium mt-1">

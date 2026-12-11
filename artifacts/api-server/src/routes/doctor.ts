@@ -1,4 +1,5 @@
 import { Router } from "express";
+import multer from "multer";
 import { randomBytes } from "crypto";
 import bcrypt from "bcryptjs";
 import {
@@ -23,7 +24,11 @@ import { notifyPatientAppointmentUpdated } from "./patient";
 import { broadcastAppointmentUpdated, broadcastInHouseQueueUpdated, addAppointmentSseClient } from "../lib/appointmentSse";
 import { formatToken } from "../lib/token-utils";
 import { addDonationSseClient, broadcastDonationUpdate } from "../lib/donationSse";
-import { streamPrescriptionDownload } from "../lib/prescription-service";
+import {
+  streamPrescriptionDownload,
+  invalidateCachedPrescriptionPdf,
+  saveDigitalPreviewPrescriptionPdf,
+} from "../lib/prescription-service";
 import { verifyRecaptcha } from "../lib/recaptcha";
 import { ensureSiteSettingsAndInhouseSchema } from "../migrations/ensure_site_settings_and_inhouse_schema";
 import { resolvePrescriptionMedicines } from "../lib/prescription-medicine-resolver";
@@ -33,6 +38,7 @@ import { parsePhoneNumberWithError } from "libphonenumber-js";
 
 const router = Router();
 const COOKIE = "doctor_session";
+const pdfUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
 const SESSION_DAYS = 7;
 
 // ── POST /api/doctor/login ────────────────────────────────────
@@ -956,6 +962,8 @@ router.put("/offline-appointments/:id/prescription", requireDoctor, async (req, 
       .returning();
   }
 
+  invalidateCachedPrescriptionPdf({ rxId: rx.id, type: "offline", appointmentId: id });
+
   res.json({
     id: rx.id,
     photoObjectPath: rx.photoObjectPath ?? null,
@@ -982,13 +990,21 @@ router.patch("/offline-appointments/:id/notes", requireDoctor, async (req, res) 
 
   // Also update or insert in prescriptionsTable if present
   const [existingRx] = await db.select().from(prescriptionsTable).where(and(eq(prescriptionsTable.appointmentId, id), eq(prescriptionsTable.deleteColumn, 0)));
+  let savedRx;
   if (existingRx) {
-    await db.update(prescriptionsTable).set({ notes, updatedAt: new Date() }).where(eq(prescriptionsTable.appointmentId, id));
+    [savedRx] = await db.update(prescriptionsTable).set({ notes, updatedAt: new Date() }).where(eq(prescriptionsTable.id, existingRx.id)).returning();
   } else {
-    await db.insert(prescriptionsTable).values({ appointmentId: id, photoObjectPath: null, notes });
+    [savedRx] = await db.insert(prescriptionsTable).values({ appointmentId: id, photoObjectPath: null, notes }).returning();
   }
 
-  res.json({ ok: true, notes: updated.notes });
+  invalidateCachedPrescriptionPdf({ rxId: savedRx?.id, type: "offline", appointmentId: id });
+
+  res.json({
+    ok: true,
+    id: savedRx?.id ?? null,
+    notes: updated.notes,
+    updatedAt: savedRx?.updatedAt?.toISOString() ?? new Date().toISOString(),
+  });
 });
 
 // ── POST /api/doctor/online-appointments/:id/complete ─────────
@@ -1307,6 +1323,39 @@ router.get("/prescriptions/:id/download", requireDoctor, async (req, res) => {
     requestedFileName,
     res,
   });
+});
+
+// ── POST /api/doctor/appointments/:type/:id/prescription/pdf ──
+router.post("/appointments/:type/:id/prescription/pdf", requireDoctor, pdfUpload.single("file"), async (req, res) => {
+  const type = String(req.params.type) === "online" ? "online" : String(req.params.type) === "offline" ? "offline" : null;
+  const id = parseInt(String(req.params.id), 10);
+  if (!type || isNaN(id)) {
+    res.status(400).json({ error: "invalid_params", message: "Invalid appointment type or ID." });
+    return;
+  }
+  if (!req.file || !req.file.buffer || req.file.buffer.length === 0) {
+    res.status(400).json({ error: "no_file", message: "PDF file is required." });
+    return;
+  }
+
+  const [rx] = await db
+    .select()
+    .from(prescriptionsTable)
+    .where(and(
+      type === "online" ? eq(prescriptionsTable.onlineAppointmentId, id) : eq(prescriptionsTable.appointmentId, id),
+      eq(prescriptionsTable.deleteColumn, 0)
+    ));
+
+  const fileName = typeof req.body?.fileName === "string" ? req.body.fileName : undefined;
+  saveDigitalPreviewPrescriptionPdf({
+    rxId: rx?.id ?? null,
+    type,
+    appointmentId: id,
+    buffer: req.file.buffer,
+    fileName,
+  });
+
+  res.json({ ok: true, prescriptionId: rx?.id ?? null });
 });
 
 // ── GET /api/doctor/appointments/:type/:id/prescription/download 

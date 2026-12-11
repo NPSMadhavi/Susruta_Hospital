@@ -8,7 +8,7 @@ import {
   CustomDayTiming
 } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Calendar, Plus, X, Clock, Ticket, Check, AlertTriangle, Users,
   Phone, ArrowRight, CheckCircle, Loader2, Save, ShieldAlert, Sparkles, Hash
@@ -85,25 +85,18 @@ export default function AdminAvailability() {
   const todayStr = format(new Date(), "yyyy-MM-dd");
 
   // ── OFFLINE SCHEDULING CONFIG (TIME_BASED vs TOKEN_BASED) ──
-  const [config, setConfig] = useState<OfflineConfig>({
-    schedulingType: "TIME_BASED",
-    tokenMorningEnabled: true,
-    tokenMorningStart: "10:00 AM",
-    tokenMorningEnd: "01:30 PM",
-    tokenMorningMaxTokens: 30,
-    tokenEveningEnabled: true,
-    tokenEveningStart: "06:00 PM",
-    tokenEveningEnd: "10:00 PM",
-    tokenEveningMaxTokens: 40,
-    timeMorningEnabled: true,
-    timeMorningStart: "10:00 AM",
-    timeMorningEnd: "01:30 PM",
-    timeEveningEnabled: true,
-    timeEveningStart: "06:00 PM",
-    timeEveningEnd: "10:00 PM",
-    timeSlotIntervalMinutes: 15,
+  const { data: fetchedConfig, isLoading: loadingConfig } = useQuery<OfflineConfig>({
+    queryKey: ["availability", "offline-config"],
+    queryFn: async () => {
+      const res = await fetch("/api/availability/offline-config", { credentials: "include" });
+      if (!res.ok) throw new Error("Failed to load offline configuration");
+      return res.json();
+    },
+    staleTime: 30_000,
   });
-  const [loadingConfig, setLoadingConfig] = useState(true);
+  const [draftConfig, setDraftConfig] = useState<OfflineConfig | null>(null);
+  const config = draftConfig ?? fetchedConfig ?? null;
+  const setConfig = (next: OfflineConfig) => setDraftConfig(next);
   const [savingConfig, setSavingConfig] = useState(false);
   const [configSavedToast, setConfigSavedToast] = useState(false);
 
@@ -113,27 +106,8 @@ export default function AdminAvailability() {
   const [futureApptInfo, setFutureApptInfo] = useState<{ count: number; timeBased: number; tokenBased: number } | null>(null);
   const [checkingAppts, setCheckingAppts] = useState(false);
 
-  const fetchConfig = async () => {
-    try {
-      setLoadingConfig(true);
-      const res = await fetch("/api/availability/offline-config", { credentials: "include" });
-      if (res.ok) {
-        const data = await res.json();
-        setConfig(data);
-      }
-    } catch (err) {
-      console.error("Failed to load offline configuration:", err);
-    } finally {
-      setLoadingConfig(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchConfig();
-  }, []);
-
   const handleSelectMode = async (targetMode: "TIME_BASED" | "TOKEN_BASED") => {
-    if (targetMode === config.schedulingType) return;
+    if (!config || targetMode === config.schedulingType) return;
 
     // Check future appointments before switching
     setPendingModeSwitch(targetMode);
@@ -169,6 +143,7 @@ export default function AdminAvailability() {
       });
       if (res.ok) {
         const updated = await res.json();
+        queryClient.setQueryData(["availability", "offline-config"], updated);
         setConfig(updated);
         setIsSwitchModalOpen(false);
         setPendingModeSwitch(null);
@@ -184,6 +159,7 @@ export default function AdminAvailability() {
 
   const handleSaveTokenConfig = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!config) return;
     try {
       setSavingConfig(true);
       const res = await fetch("/api/availability/offline-config", {
@@ -203,6 +179,7 @@ export default function AdminAvailability() {
       });
       if (res.ok) {
         const updated = await res.json();
+        queryClient.setQueryData(["availability", "offline-config"], updated);
         setConfig(updated);
         setConfigSavedToast(true);
         setTimeout(() => setConfigSavedToast(false), 3000);
@@ -217,6 +194,7 @@ export default function AdminAvailability() {
 
   const handleSaveTimeConfig = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!config) return;
     try {
       setSavingConfig(true);
       const res = await fetch("/api/availability/offline-config", {
@@ -235,6 +213,7 @@ export default function AdminAvailability() {
       });
       if (res.ok) {
         const updated = await res.json();
+        queryClient.setQueryData(["availability", "offline-config"], updated);
         setConfig(updated);
         setConfigSavedToast(true);
         setTimeout(() => setConfigSavedToast(false), 3000);
@@ -298,8 +277,8 @@ export default function AdminAvailability() {
     setEveningStart("06:00 PM");
     setEveningEnd("10:00 PM");
     setSlotIntervalMinutes(30);
-    setMorningMaxTokens(Number(config.tokenMorningMaxTokens) || 30);
-    setEveningMaxTokens(Number(config.tokenEveningMaxTokens) || 40);
+    setMorningMaxTokens(Number(config?.tokenMorningMaxTokens) || 30);
+    setEveningMaxTokens(Number(config?.tokenEveningMaxTokens) || 40);
     setTimingNote("");
     setCustomTimingError("");
   };
@@ -457,8 +436,8 @@ export default function AdminAvailability() {
     );
   };
 
-  const isTimeBased = config.schedulingType === "TIME_BASED";
-  const isTokenBased = config.schedulingType === "TOKEN_BASED";
+  const isTimeBased = config?.schedulingType === "TIME_BASED";
+  const isTokenBased = config?.schedulingType === "TOKEN_BASED";
 
   return (
     <AdminLayout>
@@ -589,7 +568,12 @@ export default function AdminAvailability() {
       {/* ══════════════════════════════════════════════════════════════
           2. SELECTED MODE CONFIGURATION PANEL
       ══════════════════════════════════════════════════════════════ */}
-      {isTimeBased ? (
+      {!config || loadingConfig ? (
+        <div className="bg-white rounded-2xl border border-gray-200 p-8 shadow-sm mb-8 flex items-center justify-center gap-2 text-sm text-[#64748B]">
+          <Loader2 size={16} className="animate-spin text-[#D95B2F]" />
+          <span>Loading scheduling configuration…</span>
+        </div>
+      ) : isTimeBased ? (
         /* OPTION A: TIME-BASED SESSION CONFIGURATION */
         <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm mb-8 animate-in fade-in duration-200">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
