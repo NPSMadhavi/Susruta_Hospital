@@ -415,6 +415,11 @@ export default function AdminMedicines() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl md:text-3xl font-bold text-[#1B3227] tracking-tight">Medicines</h1>
+            <div className="flex items-center gap-2 mt-0.5">
+              <p className="text-muted-foreground text-sm">
+                {isLoading ? "Loading…" : `Total Medicines: ${medicines.length}`}
+              </p>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
@@ -526,18 +531,6 @@ export default function AdminMedicines() {
                 <X size={15} />
               </button>
             </div>
-          </div>
-        )}
-
-        {/* ── TOTAL MEDICINES STAT CARD (when medicines exist or loading) ────────────────── */}
-        {medicines.length > 0 && (
-          <div className="bg-white rounded-2xl border border-[#EDEFEB] p-4 w-full sm:w-48 shadow-sm">
-            <p className="text-sm font-bold text-[#8E938B] tracking-wider mb-1">
-              Total Medicines
-            </p>
-            <p className="text-2xl font-extrabold text-[#1B3227]">
-              {medicines.length}
-            </p>
           </div>
         )}
 
