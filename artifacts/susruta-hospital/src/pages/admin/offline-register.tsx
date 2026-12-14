@@ -1634,12 +1634,12 @@ export function OfflineRegisterContent({
                       Payment
                     </p>
                     {bookingResult.paymentStatus === "paid" ? (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-bold bg-emerald-50 text-emerald-700">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />✓ Paid
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-bold bg-emerald-50 text-emerald-700">
+                        Paid
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-bold bg-slate-100 text-slate-600">
-                        <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />Unpaid
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-bold bg-slate-100 text-slate-600">
+                        Unpaid
                       </span>
                     )}
                   </div>
@@ -1666,7 +1666,15 @@ export function OfflineRegisterContent({
                 </div>
               </div>
 
-              <div className="flex flex-col sm:flex-row items-center gap-3">
+              <div className="flex flex-col sm:flex-row items-center justify-end gap-3 w-full">
+                <button
+                  type="button"
+                  onClick={handleNewRegistration}
+                  className="w-full sm:w-auto px-5 py-2.5 rounded-xl border border-[#CBD5E1] hover:bg-slate-50 text-[#334155] text-xs font-bold tracking-wide transition-all cursor-pointer"
+                >
+                  New Registration
+                </button>
+
                 {bookingResult.paymentStatus === "paid" && bookingResult.token && (
                   <button
                     type="button"
@@ -1677,14 +1685,6 @@ export function OfflineRegisterContent({
                     Print Receipt
                   </button>
                 )}
-
-                <button
-                  type="button"
-                  onClick={handleNewRegistration}
-                  className="w-full sm:w-auto px-5 py-2.5 rounded-xl border border-[#CBD5E1] hover:bg-slate-50 text-[#334155] text-xs font-bold tracking-wide transition-all cursor-pointer"
-                >
-                  New Registration
-                </button>
               </div>
             </div>
           ) : null}
@@ -1860,7 +1860,7 @@ export function OfflineRegisterContent({
                     className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#D95B2F] hover:bg-[#c04e26] text-white text-xs font-bold tracking-wide shadow-xs transition-all cursor-pointer"
                   >
                     <Printer size={15} />
-                    Print Receipt
+                    Print
                   </button>
 
                   <button

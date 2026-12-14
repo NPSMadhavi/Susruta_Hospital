@@ -183,6 +183,7 @@ function playChime() {
 const STATUS_CONFIG: Record<string, { label: string; cls: string; }> = {
   pending:             { label: "Pending",             cls: "bg-amber-100 text-amber-700 border-amber-200" },
   confirmed:           { label: "Pending",             cls: "bg-amber-100 text-amber-700 border-amber-200" },
+  in_queue:            { label: "In Queue",            cls: "bg-indigo-50 text-indigo-800 border-indigo-200" },
   completed:           { label: "Completed",           cls: "bg-emerald-100 text-emerald-700 border-emerald-200" },
   cancelled:           { label: "Cancelled",           cls: "bg-gray-100 text-gray-500 border-gray-200" },
   rescheduled:         { label: "Rescheduled",         cls: "bg-purple-100 text-purple-700 border-purple-200" },
@@ -228,6 +229,13 @@ function appointmentTime(item: AppointmentItem) {
 }
 
 function AppointmentStatus({ status }: { status: string }) {
+  if (status === "in_queue") {
+    return (
+      <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold border bg-indigo-50 text-indigo-800 border-indigo-200 shrink-0">
+        {STATUS_CONFIG.in_queue.label}
+      </span>
+    );
+  }
   return <span className={cn(
     "inline-flex min-w-[60px] items-center justify-center gap-1 rounded-full border px-3 py-1 text-[12px] font-medium leading-[13px] capitalize",
     (status === "pending" || status === "confirmed") ? "border-[#ffda75] bg-[#fffbeb] text-[#bd5900]" :
@@ -1925,6 +1933,8 @@ export default function PatientDashboard() {
                     Join Call
                   </button>
                 )
+              ) : status === "in_queue" ? (
+                <AppointmentStatus status={status} />
               ) : (
                 <span
                   className={cn(

@@ -1,9 +1,7 @@
 
 import React, { useState, useEffect } from "react";
 import { useLocation } from "wouter";
-import { motion } from "framer-motion";
 import {
-  Lock,
   Eye,
   EyeOff,
   ArrowRight,
@@ -134,7 +132,7 @@ export default function InHouseAdminLogin() {
   }
 
   return (
-    <div className="relative flex min-h-screen min-h-[100svh] w-full items-center justify-center overflow-hidden bg-[#063d2d] px-5 py-8 font-['DM_Sans',sans-serif]">
+    <div className="relative min-h-svh font-['DM_Sans',sans-serif] flex items-center justify-center px-5 bg-[#063d2d] text-[#1d1d1d] overflow-hidden">
 
       {/* Hospital Background Image */}
       <div
@@ -152,104 +150,167 @@ export default function InHouseAdminLogin() {
       <div className="absolute inset-0 bg-[#062d1d]/55" />
 
       {/* Login Card */}
-      <motion.div
-        initial={{ opacity: 0, y: 15 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.45 }}
-        className="relative z-10 w-full max-w-[626px] rounded-[24px] bg-white px-7 py-10 shadow-[0_20px_70px_rgba(0,0,0,0.18)] sm:px-[30px] sm:py-[42px]"
+      <div
+        className="
+          relative
+          z-10
+          w-[637px]
+          px-[65px]
+          py-[55px]
+          rounded-[24px]
+          bg-[#fafafa]
+          text-center
+
+          max-[640px]:w-full
+          max-[640px]:px-7
+          max-[640px]:py-[45px]
+        "
       >
+        {/* Logo */}
+        <img
+          src={logoImg}
+          alt="Susruta Hospital"
+          className="
+            block
+            w-full
+            h-[57px]
+            object-contain
+            mx-auto
+            max-[640px]:h-auto
+          "
+        />
 
-        {/* Hospital Logo and Heading */}
-        <div className="mb-[42px] text-center">
-          <img
-            src={logoImg}
-            alt="Susruta Hospital"
-            className="mx-auto mb-2 block h-[65px] w-full max-w-[490px] object-contain"
-          />
-
-          <h1 className="font-['DM_Serif_Display',Georgia,serif] text-[27px] font-bold leading-[36px] text-[#222222]">
-            In-House Admin portal
-          </h1>
-        </div>
-
-        {/* Error Message */}
-        {error && (
-          <motion.div
-            initial={{ opacity: 0, y: -5 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
-          >
-            {error}
-          </motion.div>
-        )}
+        {/* Heading */}
+        <h1
+          className="
+            mt-[10px]
+            mb-[18px]
+            font-['DM_Sans']
+            text-[30px]
+            font-semibold
+            leading-[46px]
+            tracking-[-1px]
+            max-[640px]:text-[30px]
+          "
+        >
+          In-House Admin portal
+        </h1>
 
         {/* Login Form */}
-        <form onSubmit={submit}>
+        <form
+          onSubmit={submit}
+          className="text-left [&>div+div]:mt-[18px]"
+        >
+          {/* Error Message */}
+          {error && (
+            <div className="p-3 bg-destructive/10 text-destructive text-sm rounded-lg">
+              {error}
+            </div>
+          )}
 
-          {/* Password Label */}
-          <label
-            htmlFor="inhouse-admin-password"
-            className="mb-[9px] block text-[15px] font-medium text-[#263244]"
-          >
-            Portal Password
-          </label>
-
-          {/* Password Input */}
-          <div className="relative">
-            <Lock
-              size={16}
-              className="absolute left-[20px] top-1/2 -translate-y-1/2 text-[#606060]"
-            />
-
-            <input
-              id="inhouse-admin-password"
-              type={showPw ? "text" : "password"}
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Enter your portal password"
-              autoComplete="current-password"
-              className="h-[56px] w-full rounded-[14px] border border-[#aeb0b2] bg-white py-0 pl-[52px] pr-[55px] text-[15px] text-[#263244] outline-none transition-all placeholder:text-[#777777] focus:border-[#da592b] focus:ring-[3px] focus:ring-[#da592b]/10"
-            />
-
-            {/* Show / Hide Password */}
-            <button
-              type="button"
-              aria-label={
-                showPw ? "Hide password" : "Show password"
-              }
-              onClick={() => setShowPw((v) => !v)}
-              className="absolute right-[20px] top-1/2 -translate-y-1/2 text-[#626262] transition-colors hover:text-[#da592b]"
+          {/* Portal Password */}
+          <div>
+            <label
+              htmlFor="inhouse-admin-password"
+              className="block mb-[7px] text-[14px] leading-5 font-normal"
             >
-              {showPw ? (
-                <EyeOff size={18} />
-              ) : (
-                <Eye size={18} />
-              )}
-            </button>
+              Portal Password
+            </label>
+
+            <div className="relative">
+              <input
+                id="inhouse-admin-password"
+                type={showPw ? "text" : "password"}
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Enter your portal password"
+                autoComplete="current-password"
+                className="
+                  w-full
+                  h-[46px]
+                  py-0
+                  border
+                  border-[#dce4ef]
+                  rounded-[12px]
+                  bg-[#e8f0fe]
+                  text-[14px]
+                  outline-none
+                  focus:border-[#93a5bf]
+                  focus:shadow-[0_0_0_3px_#93a5bf26]
+                  pl-3.5
+                  pr-12
+                "
+              />
+
+              {/* Show / Hide Password */}
+              <button
+                type="button"
+                aria-label={
+                  showPw ? "Hide password" : "Show password"
+                }
+                aria-pressed={showPw}
+                onClick={() => setShowPw((v) => !v)}
+                className="
+                  absolute
+                  right-3.5
+                  top-1/2
+                  -translate-y-1/2
+                  text-[#93a5bf]
+                  hover:text-foreground
+                "
+              >
+                {showPw ? (
+                  <EyeOff size={18} />
+                ) : (
+                  <Eye size={18} />
+                )}
+              </button>
+            </div>
           </div>
 
           {/* Sign In Button */}
           <button
             type="submit"
             disabled={loading}
-            className="mt-[42px] flex h-[57px] w-full items-center justify-center gap-2 rounded-[13px] bg-[#da592b] text-[15px] font-semibold text-white shadow-[0_8px_20px_rgba(218,89,43,0.18)] transition-all duration-200 hover:bg-[#c84d23] active:scale-[0.99] disabled:cursor-wait disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#da592b]"
+            className="
+              w-full
+              h-[49px]
+              flex
+              items-center
+              justify-center
+              gap-2
+              rounded-[12px]
+              bg-[#da592b]
+              text-white
+              text-[14px]
+              font-semibold
+              cursor-pointer
+              transition-[background]
+              duration-200
+              hover:bg-[#c84d23]
+              disabled:opacity-60
+              disabled:cursor-wait
+              focus-visible:outline-[3px]
+              focus-visible:outline-[#93a5bf]
+              focus-visible:outline-offset-[3px]
+              mt-[30px]
+            "
           >
-            {loading ? (
-              <span className="h-5 w-5 animate-spin rounded-full border-2 border-white/40 border-t-white" />
-            ) : (
-              <>
-                <span>Sign In to Portal</span>
-                <ArrowRight size={16} />
-              </>
+            {loading ? "Logging in..." : "Sign In to Portal"}
+
+            {!loading && (
+              <ArrowRight
+                size={15}
+                aria-hidden="true"
+              />
             )}
           </button>
 
           {/* reCAPTCHA Notice */}
-          <RecaptchaLegalNotice className="mt-[53px] text-center" />
-
+          <RecaptchaLegalNotice className="mt-4 text-center" />
         </form>
-      </motion.div>
+      </div>
     </div>
   );
 }

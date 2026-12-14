@@ -1323,7 +1323,7 @@ export default function InHouseAdminDashboard() {
                 type="button"
                 disabled={updatingId === payModalAppt.id}
                 onClick={() => handleMarkPaid(payModalAppt.id, selectedPayMode)}
-                className="flex-1 py-3 bg-green-600 hover:bg-green-700 text-white rounded-xl text-sm font-bold disabled:opacity-60 cursor-pointer"
+                className="flex-1 py-3 bg-[#D95B2F] hover:bg-[#D95B2F]/90 text-white rounded-xl text-sm font-bold disabled:opacity-60 cursor-pointer"
               >
                 {updatingId === payModalAppt.id ? "..." : "Confirm Payment"}
               </button>

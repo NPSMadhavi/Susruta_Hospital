@@ -579,7 +579,6 @@ export default function AdminAvailability() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
             <div>
               <div className="flex items-center gap-2">
-                <Clock size={18} className="text-[#1a3d2b]" />
                 <h2 className="text-base font-bold text-[#1E293B]">Time-Based Session Configuration</h2>
               </div>
               <p className="text-xs text-[#64748B] mt-0.5">
@@ -732,7 +731,6 @@ export default function AdminAvailability() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
             <div>
               <div className="flex items-center gap-2">
-                <Ticket size={18} className="text-[#D95B2F]" />
                 <h2 className="text-base font-bold text-[#1E293B]">Token-Based Session Configuration</h2>
               </div>
               <p className="text-xs text-[#64748B] mt-0.5">
@@ -1044,7 +1042,6 @@ export default function AdminAvailability() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
           <div>
             <h2 className="text-base font-bold text-[#1E293B] tracking-wider flex items-center gap-2">
-              <Clock size={18} className="text-[#D95B2F]" />
               Custom Day Timings
             </h2>
             <p className="text-xs text-[#64748B] mt-0.5">
@@ -1060,7 +1057,6 @@ export default function AdminAvailability() {
             }}
             className="bg-[#D95B2F] hover:bg-[#C84F27] text-white px-5 py-2.5 rounded-xl font-bold text-sm shadow-md transition-all flex items-center gap-2 active:scale-95 cursor-pointer"
           >
-            <Plus size={14} />
             Set Custom Timing
           </button>
         </div>
@@ -1173,7 +1169,6 @@ export default function AdminAvailability() {
             onClick={() => setIsBlockModalOpen(true)}
             className="bg-[#D95B2F] hover:bg-[#C84F27] text-white px-5 py-2.5 rounded-xl font-bold text-sm shadow-md transition-all flex items-center gap-2 active:scale-95 cursor-pointer"
           >
-            <Plus size={14} />
             Block Date
           </button>
         </div>

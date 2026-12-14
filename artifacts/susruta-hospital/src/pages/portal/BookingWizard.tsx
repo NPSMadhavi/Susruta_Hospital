@@ -6,6 +6,8 @@ import {
   Loader2, Leaf, Phone, Ticket, ChevronDown,
 } from "lucide-react";
 import { formatToken } from "@/lib/token-utils";
+import { DotLottieReact } from "@lottiefiles/dotlottie-react";
+import successLottieUrl from "@/assets/success.lottie?url";
 import { patientApi } from "@/lib/patient-api";
 import { dualSlotTime, isSlotExceeded, isOfflineSessionExceeded, getDefaultOfflineSession } from "@/lib/ist";
 import { MedicalDocumentUploader } from "@/components/MedicalDocumentUploader";
@@ -129,6 +131,57 @@ function CalendarGrid({ month, openMonths, availability, selectedDate, onSelect 
         );
       })}
     </div>
+  );
+}
+
+function BookingSuccessView({
+  dateLabel,
+  timeDetail,
+  onBackToDashboard,
+}: {
+  dateLabel: string;
+  timeDetail: React.ReactNode;
+  onBackToDashboard: () => void;
+}) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, scale: 0.94 }}
+      animate={{ opacity: 1, scale: 1 }}
+      transition={{ duration: 0.25 }}
+      className="flex flex-col items-center justify-center text-center py-4 sm:py-8 px-2"
+    >
+      <div className="w-28 h-28 sm:w-36 sm:h-36 mx-auto mb-3 sm:mb-4 flex items-center justify-center">
+        <DotLottieReact
+          src={successLottieUrl}
+          autoplay
+          loop={false}
+          className="w-full h-full"
+        />
+      </div>
+
+      <h2 className="text-xl sm:text-2xl font-extrabold text-gray-900 mb-2.5">
+        Appointment Confirmed!
+      </h2>
+
+      <p className="text-gray-500 text-xs sm:text-sm mb-1">
+        Your appointment on <strong className="text-gray-800">{dateLabel}</strong>
+      </p>
+      <p className="text-gray-500 text-xs sm:text-sm mb-4">
+        {timeDetail}
+      </p>
+
+      <p className="text-[11px] sm:text-xs text-gray-400 mb-6 max-w-xs mx-auto leading-relaxed">
+        The clinic will attend to your consultation in order. You can track your status in your dashboard.
+      </p>
+
+      <button
+        type="button"
+        onClick={onBackToDashboard}
+        className="w-full max-w-[220px] bg-[#D95B2F] text-white font-bold py-3 sm:py-3.5 px-6 rounded-xl hover:bg-[#D95B2F]/90 transition-colors text-sm sm:text-base cursor-pointer shadow-md"
+      >
+        Back to Dashboard
+      </button>
+    </motion.div>
   );
 }
 
@@ -294,7 +347,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
   }, [selectedDate]);
 
   async function submitOffline() {
-    if (!selectedDate || !selectedSlot || !patient) return;
+    if (submitting || !selectedDate || !selectedSlot || !patient) return;
     setOfflineError("");
     setAssignedBookingToken(null);
     const effectivePhone = patient.phone ?? phone.trim();
@@ -397,8 +450,11 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
   }
 
   function handleClose() {
+    if (submitting || booking) return;
+    const wasDone = (wizType === "offline" && offlineStep === "done") || (wizType === "online" && onlineStep === "done");
     resetWizard();
     onClose();
+    if (wasDone) onSuccess();
   }
 
   useEffect(() => {
@@ -565,6 +621,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
   }
 
   async function submitOnline() {
+    if (booking) return;
     const isTokenBased = onlineSchedulingType === "TOKEN_BASED";
     if (isTokenBased) {
       if ((!selectedOnlineSessionRecord && !selectedOnlineSession) || !selectedSessionDate) return;
@@ -644,7 +701,6 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
 
   return (
     <div
-      onClick={handleClose}
       className="fixed inset-0 z-50 flex items-center justify-center p-3.5 sm:p-4 bg-black/60 backdrop-blur-sm font-sans font-['DM_Sans',sans-serif] overflow-y-auto overscroll-contain select-none"
       style={{ touchAction: "none" }}
       onTouchMove={e => { if (e.target === e.currentTarget) e.preventDefault(); }}
@@ -978,33 +1034,22 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
 
             {/* OFFLINE: Done */}
             {wizType === "offline" && offlineStep === "done" && (
-              <motion.div key="offline-done" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}
-                className="text-center py-4 sm:py-6">
-                <div className="w-16 h-16 sm:w-20 sm:h-20 bg-emerald-100 rounded-full flex items-center justify-center mx-auto mb-3 sm:mb-4">
-                  <CheckCircle2 size={32} className="text-emerald-600 sm:w-10 sm:h-10" />
-                </div>
-                <h2 className="text-xl sm:text-2xl font-extrabold text-gray-900 mb-3">
-                  Appointment Confirmed!
-                </h2>
-
-                <p className="text-gray-500 text-xs sm:text-sm mb-1">
-                  Your appointment on <strong className="text-gray-800">{selectedDate && format(parseISO(selectedDate), "EEEE, d MMMM")}</strong>
-                </p>
-                <p className="text-gray-500 text-xs sm:text-sm mb-4">
-                  {offlineSchedulingType === "TOKEN_BASED" ? (
+              <BookingSuccessView
+                key="offline-done"
+                dateLabel={selectedDate ? format(parseISO(selectedDate), "EEEE, d MMMM") : ""}
+                timeDetail={
+                  offlineSchedulingType === "TOKEN_BASED" ? (
                     <>for <strong className="text-gray-800">{selectedSlot}</strong> session has been confirmed.</>
                   ) : (
                     <>at <strong className="text-gray-800">{selectedSlot}</strong> has been confirmed.</>
-                  )}
-                </p>
-                <p className="text-[11px] sm:text-xs text-gray-400 mb-6 max-w-xs mx-auto leading-relaxed">
-                  The clinic will attend to your consultation in order. You can track your status in your dashboard.
-                </p>
-                <button onClick={() => { handleClose(); onSuccess(); }}
-                  className="w-[180px] bg-[#D95B2F] text-white font-bold py-3 sm:py-3.5 rounded-xl hover:bg-[#D95B2F]/90 transition-colors text-sm sm:text-base cursor-pointer">
-                  Back to Dashboard
-                </button>
-              </motion.div>
+                  )
+                }
+                onBackToDashboard={() => {
+                  resetWizard();
+                  onClose();
+                  onSuccess();
+                }}
+              />
             )}
 
             {/* ══════════════════════════════════════════════════
@@ -1444,47 +1489,43 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
 
             {/* ONLINE: Done */}
             {wizType === "online" && onlineStep === "done" && (
-              <motion.div key="online-done" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}
-                className="text-center py-4 sm:py-6">
-                <div className="w-16 h-16 sm:w-20 sm:h-20 bg-orange-100 rounded-full flex items-center justify-center mx-auto mb-3 sm:mb-4">
-                  <CheckCircle2 size={32} className="text-[#D95B2F] sm:w-10 sm:h-10" />
-                </div>
-
-                {onlineSchedulingType === "TOKEN_BASED" ? (
-                  <>
-                    <h2 className="text-xl sm:text-2xl font-extrabold text-gray-900 mb-1.5">Booking Confirmed!</h2>
-                    <p className="text-gray-500 text-xs sm:text-sm mb-1">
-                      Your online consultation on <strong className="text-gray-800">{fmtDate(selectedSessionDate || "")}</strong>
-                    </p>
-                    <p className="text-gray-500 text-xs sm:text-sm mb-4">
-                      at <strong className="text-gray-800">{selectedOnlineSessionRecord?.label || (selectedOnlineSession === "evening" ? "06:00 PM – 10:00 PM" : "10:00 AM – 01:30 PM")}</strong> is booked.
-                    </p>
-                    <p className="text-[11px] sm:text-xs text-gray-400 mb-6 max-w-xs mx-auto leading-relaxed">
-                      Dr. Murali Krishna will review your documents before the session. Keep your dashboard open on the day — you'll hear a chime when he's ready.
-                    </p>
-                  </>
-                ) : (
-                  onlineSlot && (
+              <BookingSuccessView
+                key="online-done"
+                dateLabel={
+                  onlineSchedulingType === "TOKEN_BASED"
+                    ? fmtDate(selectedSessionDate || "")
+                    : onlineSlot
+                    ? fmtDate(onlineSlot.date)
+                    : ""
+                }
+                timeDetail={
+                  onlineSchedulingType === "TOKEN_BASED" ? (
                     <>
-                      <h2 className="text-xl sm:text-2xl font-extrabold text-gray-900 mb-1.5">Booking Confirmed!</h2>
-                      <p className="text-gray-500 text-xs sm:text-sm mb-1">
-                        Your online consultation on <strong className="text-gray-800">{fmtDate(onlineSlot.date)}</strong>
-                      </p>
-                      <p className="text-gray-500 text-xs sm:text-sm mb-4">
-                        at <strong className="text-gray-800">{fmtTime(onlineSlot.startTime)} – {fmtTime(onlineSlot.endTime)} (15 mins)</strong> is booked.
-                      </p>
-                      <p className="text-[11px] sm:text-xs text-gray-400 mb-6 max-w-xs mx-auto leading-relaxed">
-                        Dr. Murali Krishna will review your documents before the session. Keep your dashboard open on the day — you'll hear a chime when he's ready.
-                      </p>
+                      at{" "}
+                      <strong className="text-gray-800">
+                        {selectedOnlineSessionRecord?.label ||
+                          (selectedOnlineSession === "evening"
+                            ? "06:00 PM – 10:00 PM"
+                            : "10:00 AM – 01:30 PM")}
+                      </strong>{" "}
+                      has been confirmed.
                     </>
-                  )
-                )}
-
-                <button onClick={() => { handleClose(); onSuccess(); }}
-                  className="w-[180px] bg-[#D95B2F] text-white font-bold py-3 sm:py-3.5 rounded-xl hover:bg-[#D95B2F]/90 transition-colors text-sm sm:text-base cursor-pointer shadow-md">
-                  Back to Dashboard
-                </button>
-              </motion.div>
+                  ) : onlineSlot ? (
+                    <>
+                      at{" "}
+                      <strong className="text-gray-800">
+                        {fmtTime(onlineSlot.startTime)} – {fmtTime(onlineSlot.endTime)} (15 mins)
+                      </strong>{" "}
+                      has been confirmed.
+                    </>
+                  ) : null
+                }
+                onBackToDashboard={() => {
+                  resetWizard();
+                  onClose();
+                  onSuccess();
+                }}
+              />
             )}
 
           </AnimatePresence>
@@ -1544,7 +1585,8 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                     <button
                       type="button"
                       onClick={() => setOfflineStep("slots")}
-                      className="flex items-center gap-1.5 px-3.5 py-2 sm:px-4 sm:py-2.5 border border-gray-200 rounded-xl text-xs sm:text-sm font-semibold text-gray-600 hover:bg-gray-50 transition-colors cursor-pointer"
+                      disabled={submitting}
+                      className="flex items-center gap-1.5 px-3.5 py-2 sm:px-4 sm:py-2.5 border border-gray-200 rounded-xl text-xs sm:text-sm font-semibold text-gray-600 hover:bg-gray-50 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <ArrowLeft size={14} /> Back
                     </button>
@@ -1621,7 +1663,8 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                     <button
                       type="button"
                       onClick={() => setOnlineStep("docs")}
-                      className="flex items-center gap-1.5 px-3.5 py-2 sm:px-4 sm:py-2.5 border border-gray-200 rounded-xl text-xs sm:text-sm font-semibold text-gray-600 hover:bg-gray-50 transition-colors cursor-pointer"
+                      disabled={booking}
+                      className="flex items-center gap-1.5 px-3.5 py-2 sm:px-4 sm:py-2.5 border border-gray-200 rounded-xl text-xs sm:text-sm font-semibold text-gray-600 hover:bg-gray-50 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <ArrowLeft size={14} /> Back
                     </button>

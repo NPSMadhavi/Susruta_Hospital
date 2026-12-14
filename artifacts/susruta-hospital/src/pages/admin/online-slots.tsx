@@ -594,7 +594,6 @@ export default function AdminOnlineSlots() {
           /* OPTION A: Time-Based Session Creation */
           <div className="bg-white rounded-2xl border border-border shadow-sm overflow-hidden">
             <div className="flex items-center gap-2.5 px-6 py-4 border-b border-border bg-muted/30">
-              <Plus size={16} className="text-[#1a3d2b]" />
               <h2 className="font-bold text-base text-foreground">Create New Time-Based Slot Session</h2>
             </div>
             <form onSubmit={createTimeSession} className="p-6 space-y-5">
@@ -730,7 +729,6 @@ export default function AdminOnlineSlots() {
           /* OPTION B: Token-Based Session Configuration */
           <div className="bg-white rounded-2xl border border-border shadow-sm overflow-hidden">
             <div className="flex items-center gap-2.5 px-6 py-4 border-b border-border bg-orange-50/40">
-              <Ticket size={18} className="text-[#D95B2F]" />
               <div>
                 <h2 className="font-bold text-base text-foreground">Create New Token-Based Session</h2>
                 <p className="text-xs text-muted-foreground">
@@ -883,12 +881,10 @@ export default function AdminOnlineSlots() {
             <h2 className="font-bold text-lg text-foreground flex items-center gap-2">
               {isTimeBased ? (
                 <>
-                  <Clock size={20} className="text-[#1a3d2b]" />
                   <span>All Time-Based Slot Sessions</span>
                 </>
               ) : (
                 <>
-                  <Ticket size={20} className="text-[#D95B2F]" />
                   <span>All Token-Based Sessions</span>
                 </>
               )}

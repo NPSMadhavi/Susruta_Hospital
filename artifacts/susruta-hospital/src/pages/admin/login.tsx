@@ -99,7 +99,7 @@ export default function AdminLogin() {
             mb-[18px]
             font-['DM_Sans']
             text-[30px]
-            font-bold
+            font-semibold
             leading-[46px]
             tracking-[-1px]
             max-[640px]:text-[30px]
