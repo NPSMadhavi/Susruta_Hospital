@@ -3900,7 +3900,7 @@ export default function DoctorPortal() {
               }}
               className="w-full py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-2xl text-sm transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer"
             >
-              <Video size={18} /> Join Consultation Call
+              <Video size={18} /> Join Now
             </button>
           </div>
         </div>
@@ -5260,7 +5260,7 @@ export default function DoctorPortal() {
                         }}
                         className="w-full sm:w-auto px-6 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs rounded-xl transition-all shadow-lg flex items-center justify-center gap-2 cursor-pointer shrink-0"
                       >
-                        <Video size={16} /> Join Consultation (Full Screen)
+                        <Video size={16} /> Join Now
                       </button>
                     )}
                   </div>

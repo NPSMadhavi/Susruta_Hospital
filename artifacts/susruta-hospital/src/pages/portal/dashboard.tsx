@@ -1751,7 +1751,7 @@ export default function PatientDashboard() {
               }}
               className="bg-white hover:bg-emerald-50 text-emerald-800 px-6 py-3 rounded-xl font-extrabold text-sm shadow-md transition-all flex items-center gap-2 hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
             >
-              <Video size={16} /> Join Consultation Now
+              <Video size={16} /> Join Now
             </button>
           </div>
         )}

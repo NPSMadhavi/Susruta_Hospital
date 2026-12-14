@@ -317,7 +317,7 @@ function ComposeModal({ count, onClose }: { count: number; onClose: () => void }
           <div className="flex items-center gap-3">
             <Mail size={17} className="text-white" />
             <div>
-              <h2 className="text-white font-bold text-sm">Send Newsletter to All Subscribers</h2>
+              <h2 className="text-white font-bold text-sm">Send newsletter to all subscribers</h2>
               <p className="text-white/80 text-xs mt-0.5">
                 {count} recipient{count !== 1 ? "s" : ""} · from updates@susrutahospital.com · {form.delayMs / 1000}s between sends
               </p>
@@ -423,7 +423,7 @@ function ComposeModal({ count, onClose }: { count: number; onClose: () => void }
               <div className="px-6 pt-4 pb-3 space-y-3 flex-shrink-0">
                 <div className="flex gap-3">
                   <div className="flex-1">
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">Subject</label>
+                    <label className="block text-xs font-semibold tracking-wider text-muted-foreground mb-1.5">Subject</label>
                     <input
                       type="text"
                       value={form.subject}
@@ -436,7 +436,7 @@ function ComposeModal({ count, onClose }: { count: number; onClose: () => void }
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1.5">Delay</label>
+                    <label className="block text-xs font-semibold tracking-wider text-muted-foreground mb-1.5">Delay</label>
                     <select
                       value={form.delayMs}
                       onChange={(e) => setForm((prev) => ({ ...prev, delayMs: Number(e.target.value) }))}
@@ -540,17 +540,13 @@ function ComposeModal({ count, onClose }: { count: number; onClose: () => void }
             </div>
 
             {/* Footer */}
-            <div className="px-6 py-4 border-t border-border flex items-center gap-3 flex-shrink-0 bg-white">
+            <div className="px-6 py-4 border-t border-border flex items-center justify-end gap-3 flex-shrink-0 bg-white">
               {error && (
                 <div className="flex items-center gap-2 text-red-600 text-sm flex-1">
                   <AlertCircle size={14} /> {error}
                 </div>
               )}
-              {!error && (
-                <p className="text-xs text-muted-foreground flex-1">
-                  Emails are sent one by one with {form.delayMs / 1000}s gaps using the Susruta Hospital branded template.
-                </p>
-              )}
+        
               <button type="button" onClick={onClose}
                 className="px-4 py-2.5 border border-border rounded-xl text-sm text-muted-foreground hover:bg-muted transition-colors cursor-pointer">
                 Cancel
@@ -558,7 +554,7 @@ function ComposeModal({ count, onClose }: { count: number; onClose: () => void }
               <button type="button" onClick={send}
                 disabled={!form.subject.trim()}
                 className="flex items-center gap-2 px-5 py-2.5 bg-[#D95B2F] text-white text-sm font-bold rounded-xl hover:bg-[#C84F27]/80 disabled:opacity-50 transition-colors cursor-pointer">
-                <Send size={14} /> Send to {count} subscriber{count !== 1 ? "s" : ""}
+                Send
               </button>
             </div>
           </>
