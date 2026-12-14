@@ -18,6 +18,7 @@ import { todayIST, fmtTimestamp, fmtTimeIST, isAppointmentDatePassed, getDefault
 import { AdminPagination } from "@/components/admin/AdminPagination";
 import { playAppointmentChime } from "@/lib/sound";
 import { formatToken } from "@/lib/token-utils";
+import { compareAppointmentsByStatusAndDate } from "@/lib/appointment-sort";
 import {
   readAdminAppointmentSeen,
   saveAdminAppointmentSeen,
@@ -2643,17 +2644,26 @@ export default function AdminAppointments() {
       list = list.filter(a => getSessionForAppointment(a) === offlineSessionFilter);
     }
     const statusFiltered = filter === "all" ? list : list.filter(a => matchesStatusFilter(a.status, filter));
-    const getStatusRank = (status?: string | null) => {
-      if (offlineDateFilter === todayStr) {
-        if (status === "in_progress") return 0;
-        if (status === "in_queue") return 1;
-        if (status === "completed") return 3;
-        return 2;
+    return [...statusFiltered].sort((a, b) => {
+      const primary = compareAppointmentsByStatusAndDate(a.status, a.date, b.status, b.date);
+      if (primary !== 0) return primary;
+      if (offlineSessionFilter === "all") {
+        const sessA = getSessionForAppointment(a) === "evening" ? 1 : 0;
+        const sessB = getSessionForAppointment(b) === "evening" ? 1 : 0;
+        if (sessA !== sessB) return sessA - sessB;
       }
-      return status === "completed" ? 1 : 0;
-    };
-    return [...statusFiltered].sort((a, b) => getStatusRank(a.status) - getStatusRank(b.status));
-  }, [typeFilteredOffline, filter, offlineSessionFilter, offlineDateFilter, todayStr]);
+      const priority =
+        Number((b as any).rescheduleChosen === "priority") -
+        Number((a as any).rescheduleChosen === "priority");
+      if (priority !== 0) return priority;
+      const rawA = getOfflineToken(a);
+      const rawB = getOfflineToken(b);
+      const tokA = (a as any).tokenNumber ?? (rawA ? parseInt(rawA.replace(/\D/g, ""), 10) : 999999);
+      const tokB = (b as any).tokenNumber ?? (rawB ? parseInt(rawB.replace(/\D/g, ""), 10) : 999999);
+      if (!isNaN(tokA) && !isNaN(tokB) && tokA !== tokB) return tokA - tokB;
+      return a.id - b.id;
+    });
+  }, [typeFilteredOffline, filter, offlineSessionFilter, offlineDateFilter]);
 
   const sortedOnlineAppts = useMemo(() => {
     return [...onlineAppts].sort((a, b) => {
@@ -2690,8 +2700,8 @@ export default function AdminAppointments() {
       list = list.filter(a => a.slot?.date === onlineDateFilter);
     }
     const statusFiltered = filter === "all" ? list : list.filter(a => matchesStatusFilter(a.status, filter));
-    return [...statusFiltered].sort(
-      (a, b) => (a.status === "completed" ? 1 : 0) - (b.status === "completed" ? 1 : 0)
+    return [...statusFiltered].sort((a, b) =>
+      compareAppointmentsByStatusAndDate(a.status, a.slot?.date, b.status, b.slot?.date)
     );
   }, [typeFilteredOnline, filter, onlineDateFilter]);
 

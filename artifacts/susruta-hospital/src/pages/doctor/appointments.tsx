@@ -3679,8 +3679,8 @@ export default function DoctorPortal() {
   }, []);
 
   const navItems = [
-    { key: "online" as Section,    label: "Online Slots", shortLabel: "Online",   icon: <Video size={18} />,        count: upcomingOnline.length },
     { key: "offline" as Section,   label: "Offline Slots",    shortLabel: "Visits",   icon: <Building2 size={18} />,    count: upcomingOffline.length },
+    { key: "online" as Section,    label: "Online Slots", shortLabel: "Online",   icon: <Video size={18} />,        count: upcomingOnline.length },
     { key: "rxneeded" as Section,  label: "Rx needed",    shortLabel: "Rx",       icon: <ClipboardList size={18} />,count: rxNeeded.length, amber: true },
     { key: "patients" as Section,  label: "Patients",     shortLabel: "Patients", icon: <UserCheck size={18} />,    count: newPatientsCount },
     { key: "donations" as Section, label: "Donations",    shortLabel: "Donate",   icon: <Heart size={18} />,        count: unseenDonationsCount },
@@ -5570,7 +5570,7 @@ export default function DoctorPortal() {
                   className="flex-1 py-2.5 rounded-xl bg-[#D95B2F] hover:bg-[#C84F27] text-white text-xs font-bold cursor-pointer disabled:opacity-60 inline-flex items-center justify-center gap-1.5"
                 >
                   {companionSubmitting && <Loader2 size={13} className="animate-spin" />}
-                  Register Patient
+                  Register
                 </button>
               </div>
             </form>

@@ -27,6 +27,7 @@ import {
 import { cn } from "@/lib/utils";
 import { todayIST, fmtTimeIST, getDefaultOfflineSession } from "@/lib/ist";
 import { formatToken } from "@/lib/token-utils";
+import { compareAppointmentsByStatusAndDate } from "@/lib/appointment-sort";
 import { useToast } from "@/hooks/use-toast";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -406,19 +407,6 @@ export default function InHouseAdminDashboard() {
     return counts;
   }, [sessionAndSearchMatched]);
 
-  const sortByTokenNumber = useCallback((list: TodayAppointment[]) => {
-    return [...list].sort((a, b) => {
-      const completedOrder = Number(a.status === "completed") - Number(b.status === "completed");
-      if (completedOrder) return completedOrder;
-      const priority = Number(b.rescheduleChosen === "priority") - Number(a.rescheduleChosen === "priority");
-      if (priority) return priority;
-      const tokA = a.tokenNumber ?? (getDisplayToken(a) ? parseInt(getDisplayToken(a)!, 10) : 999999);
-      const tokB = b.tokenNumber ?? (getDisplayToken(b) ? parseInt(getDisplayToken(b)!, 10) : 999999);
-      if (!isNaN(tokA) && !isNaN(tokB) && tokA !== tokB) return tokA - tokB;
-      return a.id - b.id;
-    });
-  }, []);
-
   // Auto-check every 60s when viewing today before Evening queue activates (e.g. crossing Morning end time)
   useEffect(() => {
     if (selectedDate !== todayDate || eveningQueueActive) return;
@@ -433,22 +421,22 @@ export default function InHouseAdminDashboard() {
       statusFilter === "all"
         ? sessionAndSearchMatched
         : sessionAndSearchMatched.filter((a) => a.status === statusFilter);
-    if (sessionFilter === "all") {
-      const sortBySession = (items: TodayAppointment[]) => {
-        const morning = sortByTokenNumber(
-          items.filter((a) => getSessionForAppointment(a) !== "evening")
-        );
-        const evening = sortByTokenNumber(
-          items.filter((a) => getSessionForAppointment(a) === "evening")
-        );
-        return [...morning, ...evening];
-      };
-      const active = base.filter((a) => a.status !== "completed");
-      const completed = base.filter((a) => a.status === "completed");
-      return [...sortBySession(active), ...sortBySession(completed)];
-    }
-    return sortByTokenNumber(base);
-  }, [sessionAndSearchMatched, statusFilter, sessionFilter, sortByTokenNumber]);
+    return [...base].sort((a, b) => {
+      const primary = compareAppointmentsByStatusAndDate(a.status, a.date, b.status, b.date);
+      if (primary !== 0) return primary;
+      if (sessionFilter === "all") {
+        const sessA = getSessionForAppointment(a) === "evening" ? 1 : 0;
+        const sessB = getSessionForAppointment(b) === "evening" ? 1 : 0;
+        if (sessA !== sessB) return sessA - sessB;
+      }
+      const priority = Number(b.rescheduleChosen === "priority") - Number(a.rescheduleChosen === "priority");
+      if (priority) return priority;
+      const tokA = a.tokenNumber ?? (getDisplayToken(a) ? parseInt(getDisplayToken(a)!, 10) : 999999);
+      const tokB = b.tokenNumber ?? (getDisplayToken(b) ? parseInt(getDisplayToken(b)!, 10) : 999999);
+      if (!isNaN(tokA) && !isNaN(tokB) && tokA !== tokB) return tokA - tokB;
+      return a.id - b.id;
+    });
+  }, [sessionAndSearchMatched, statusFilter, sessionFilter]);
 
   const pendingAppointments = useMemo(
     () => appointments.filter((a) => a.status === "pending"),
