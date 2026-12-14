@@ -50,14 +50,63 @@ export function DocumentPreviewPane({
   compactToolbar = false,
   paneRef,
 }: DocumentPreviewPaneProps) {
-  const isPdf = isViewerPdf(doc);
-  const isImg = isViewerImage(doc);
+  const isLocalObjectUrl = doc.url.startsWith("blob:") || doc.url.startsWith("data:");
+  const [resolvedContentType, setResolvedContentType] = useState<string | null>(null);
+  const [detectingType, setDetectingType] = useState(!isLocalObjectUrl && Boolean(doc.url));
+  const [probeError, setProbeError] = useState<string | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
+
+  // Probe actual MIME type from server headers so files without extensions (or misnamed files) render properly
+  useEffect(() => {
+    if (!doc.url || doc.url.startsWith("blob:") || doc.url.startsWith("data:")) {
+      setResolvedContentType(null);
+      setDetectingType(false);
+      setProbeError(null);
+      return;
+    }
+
+    let cancelled = false;
+    const controller = new AbortController();
+    setDetectingType(true);
+    setProbeError(null);
+    setResolvedContentType(null);
+
+    fetch(doc.url, { method: "HEAD", credentials: "include", signal: controller.signal })
+      .then((res) => {
+        if (cancelled) return;
+        if (!res.ok) {
+          setProbeError("Unable to load document. The file may be missing or inaccessible.");
+          setDetectingType(false);
+          return;
+        }
+        const ct = res.headers.get("content-type")?.split(";")[0].trim().toLowerCase() || "";
+        if (ct && (ct === "application/pdf" || ct.startsWith("image/"))) {
+          setResolvedContentType(ct);
+        }
+        setDetectingType(false);
+      })
+      .catch((err) => {
+        if (cancelled || err?.name === "AbortError") return;
+        // Fall back to doc.contentType / extension if HEAD is blocked (e.g. cross-origin)
+        setDetectingType(false);
+      });
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [doc.id, doc.url, retryKey]);
+
+  const effectiveDoc = resolvedContentType
+    ? { ...doc, contentType: resolvedContentType }
+    : doc;
+  const isPdf = !detectingType && !probeError && isViewerPdf(effectiveDoc);
+  const isImg = !detectingType && !probeError && isViewerImage(effectiveDoc);
 
   const [zoom, setZoom] = useState<number>(1.0);
   const [rotation, setRotation] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [showSidebar, setShowSidebar] = useState(!compactToolbar);
-  const [retryKey, setRetryKey] = useState(0);
   const [imgLoading, setImgLoading] = useState(isImg);
   const [imgError, setImgError] = useState(false);
   const [imgNatural, setImgNatural] = useState<{ w: number; h: number } | null>(null);
@@ -386,7 +435,35 @@ export function DocumentPreviewPane({
         )}
 
         <div ref={scrollRef} className="flex-1 min-w-0 min-h-0 overflow-y-auto overflow-x-hidden p-4">
-          {isPdf ? (
+          {detectingType ? (
+            <div className="w-full h-full flex flex-col items-center justify-center gap-2.5 text-gray-300">
+              <Loader2 size={28} className="animate-spin text-[#D95B2F]" />
+              <p className="text-xs font-medium">Loading document…</p>
+            </div>
+          ) : probeError ? (
+            <div className="w-full h-full flex flex-col items-center justify-center gap-3 text-center max-w-sm mx-auto">
+              <AlertCircle size={30} className="text-red-400" />
+              <p className="text-sm font-medium text-gray-200">{probeError}</p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRetryKey((k) => k + 1)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  <RefreshCw size={13} /> Retry
+                </button>
+                {onDownload && (
+                  <button
+                    type="button"
+                    onClick={() => onDownload(doc)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D95B2F] hover:bg-[#c84d23] text-white text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    <Download size={13} /> Download
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : isPdf ? (
             pdfLoading ? (
               <div className="w-full h-full flex flex-col items-center justify-center gap-2.5 text-gray-300">
                 <Loader2 size={28} className="animate-spin text-[#D95B2F]" />

@@ -4736,22 +4736,31 @@ export default function DoctorPortal() {
                   };
 
                   if (photoPath) {
-                    const isImg = isImage({ name: photoPath, objectPath: photoPath, contentType: photoPath.endsWith(".pdf") ? "application/pdf" : "image/jpeg", size: 0 });
                     const rawName = photoPath.split('/').pop() || "";
-                    const hasExt = /\.(pdf|png|jpg|jpeg)$/i.test(rawName);
+                    const hasExt = /\.(pdf|png|jpg|jpeg|webp)$/i.test(rawName);
                     const patCode = selectedPatient.patientCode || (selectedPatient.id ? `A${String(selectedPatient.id).padStart(3, "0")}` : "A001");
                     const safePatientName = (selectedPatient.name || "Patient").replace(/\s+/g, "_");
-                    const fileName = hasExt ? rawName : `Prescription_${safePatientName}_${patCode}.pdf`;
+                    const fileName = hasExt ? rawName : `Prescription_${safePatientName}_${patCode}`;
+                    const detectedMime = photoPath.toLowerCase().endsWith(".pdf")
+                      ? "application/pdf"
+                      : photoPath.toLowerCase().endsWith(".png")
+                      ? "image/png"
+                      : /\.(jpg|jpeg)$/i.test(photoPath)
+                      ? "image/jpeg"
+                      : "";
+                    const isImg = detectedMime ? detectedMime.startsWith("image/") : false;
                     const downloadUrl = photoPath.startsWith("http")
                       ? photoPath
-                      : `${BASE}/api/storage${photoPath.startsWith("/") ? "" : "/"}${photoPath}?download=1&filename=${encodeURIComponent(fileName)}`;
+                      : hasExt
+                      ? `${BASE}/api/storage${photoPath.startsWith("/") ? "" : "/"}${photoPath}?download=1&filename=${encodeURIComponent(fileName)}`
+                      : `${BASE}/api/storage${photoPath.startsWith("/") ? "" : "/"}${photoPath}?download=1`;
                     const sizeStr = (a.prescription as any)?.size ? ((a.prescription as any).size > 1000000 ? `${((a.prescription as any).size / (1024 * 1024)).toFixed(1)} MB` : `${Math.round((a.prescription as any).size / 1024)} KB`) : "125 KB";
 
                     rxDocs.push({
                       id: `photo-${a.id || idx}`,
                       name: fileName,
                       objectPath: photoPath,
-                      contentType: photoPath.endsWith(".pdf") ? "application/pdf" : "image/jpeg",
+                      contentType: detectedMime,
                       sizeStr,
                       uploadedDate,
                       apptDateStr: apptDateYear,
@@ -4764,7 +4773,7 @@ export default function DoctorPortal() {
                           name: r.name,
                           url: r.objectPath ? resolveStorageUrl(r.objectPath) : (r.downloadUrl || ""),
                           downloadUrl: r.downloadUrl || (r.objectPath ? resolveStorageUrl(r.objectPath) : ""),
-                          contentType: r.contentType || "application/pdf",
+                          contentType: r.contentType || undefined,
                           category: "Prescription",
                         }));
                         setViewerState({
