@@ -544,7 +544,7 @@ function JoinPopup({ apptId, onJoin, onClose }: {
         </p>
         <button onClick={handleJoin}
           className="block w-full py-4 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-2xl text-base transition-colors shadow-lg cursor-pointer">
-          Join Video Call →
+          Join Now
         </button>
       </motion.div>
     </div>
