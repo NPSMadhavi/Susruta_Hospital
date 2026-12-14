@@ -162,6 +162,16 @@ export function DocumentViewer({
       } else if (e.key === "ArrowRight") {
         e.preventDefault();
         goNext();
+      } else if (e.key === "ArrowUp") {
+        if (!compareMode) {
+          e.preventDefault();
+          primaryPaneRef.current?.prevPage();
+        }
+      } else if (e.key === "ArrowDown") {
+        if (!compareMode) {
+          e.preventDefault();
+          primaryPaneRef.current?.nextPage();
+        }
       } else if (e.key === "+" || e.key === "=") {
         e.preventDefault();
         primaryPaneRef.current?.zoomIn();
@@ -182,9 +192,9 @@ export function DocumentViewer({
       }
     };
 
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose, goPrev, goNext, toggleCompare, safeDocs.length]);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [onClose, goPrev, goNext, toggleCompare, safeDocs.length, compareMode]);
 
   if (!activeDoc) return null;
 

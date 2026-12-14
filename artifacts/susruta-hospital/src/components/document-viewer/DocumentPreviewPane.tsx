@@ -29,6 +29,8 @@ export interface PreviewPaneHandle {
   zoomOut: () => void;
   fitToScreen: () => void;
   rotate: () => void;
+  prevPage: () => void;
+  nextPage: () => void;
 }
 
 interface DocumentPreviewPaneProps {
@@ -66,6 +68,9 @@ export function DocumentPreviewPane({
   const pageRefs = useRef<Map<number, HTMLDivElement>>(new Map());
   const pendingScrollRatioYRef = useRef<number | null>(null);
   const resetScrollOnNextLayoutRef = useRef(false);
+  const currentPageRef = useRef(currentPage);
+  currentPageRef.current = currentPage;
+  const programmaticScrollUntilRef = useRef(0);
 
   const { pages, numPages, loading: pdfLoading, error: pdfError } = usePdfDocument(
     isPdf ? doc.url : null,
@@ -165,11 +170,47 @@ export function DocumentPreviewPane({
     setRotation((r) => (r + 90) % 360);
   }, [captureVerticalFocalPoint]);
 
-  useImperativeHandle(paneRef, () => ({ zoomIn, zoomOut, fitToScreen, rotate }), [
+  const registerPageRef = useCallback((pageNum: number, el: HTMLDivElement | null) => {
+    if (el) pageRefs.current.set(pageNum, el);
+    else pageRefs.current.delete(pageNum);
+  }, []);
+
+  const scrollToPage = useCallback(
+    (pageNum: number) => {
+      if (!isPdf || !numPages) return;
+      const clamped = Math.max(1, Math.min(numPages, pageNum));
+      programmaticScrollUntilRef.current = Date.now() + 450;
+      currentPageRef.current = clamped;
+      setCurrentPage(clamped);
+      const el = pageRefs.current.get(clamped);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    },
+    [isPdf, numPages]
+  );
+
+  const prevPage = useCallback(() => {
+    if (!isPdf || numPages <= 1) return;
+    if (currentPageRef.current > 1) {
+      scrollToPage(currentPageRef.current - 1);
+    }
+  }, [isPdf, numPages, scrollToPage]);
+
+  const nextPage = useCallback(() => {
+    if (!isPdf || numPages <= 1) return;
+    if (currentPageRef.current < numPages) {
+      scrollToPage(currentPageRef.current + 1);
+    }
+  }, [isPdf, numPages, scrollToPage]);
+
+  useImperativeHandle(paneRef, () => ({ zoomIn, zoomOut, fitToScreen, rotate, prevPage, nextPage }), [
     zoomIn,
     zoomOut,
     fitToScreen,
     rotate,
+    prevPage,
+    nextPage,
   ]);
 
   // Clamp and restore vertical scroll position synchronously after zoom/rotation/resize
@@ -196,23 +237,6 @@ export function DocumentPreviewPane({
     }
   }, [zoom, rotation, containerSize.w, containerSize.h, pages.length, imgNatural]);
 
-  const registerPageRef = useCallback((pageNum: number, el: HTMLDivElement | null) => {
-    if (el) pageRefs.current.set(pageNum, el);
-    else pageRefs.current.delete(pageNum);
-  }, []);
-
-  const scrollToPage = useCallback(
-    (pageNum: number) => {
-      const clamped = Math.max(1, Math.min(numPages || 1, pageNum));
-      setCurrentPage(clamped);
-      const el = pageRefs.current.get(clamped);
-      if (el) {
-        el.scrollIntoView({ behavior: "smooth", block: "start" });
-      }
-    },
-    [numPages]
-  );
-
   // Track visible page while scrolling
   useEffect(() => {
     if (!isPdf || pages.length <= 1 || !scrollRef.current) return;
@@ -220,7 +244,8 @@ export function DocumentPreviewPane({
 
     const observer = new IntersectionObserver(
       (entries) => {
-        let bestPage = currentPage;
+        if (Date.now() < programmaticScrollUntilRef.current) return;
+        let bestPage = currentPageRef.current;
         let bestRatio = 0;
         for (const entry of entries) {
           if (entry.isIntersecting && entry.intersectionRatio > bestRatio) {

@@ -59,18 +59,20 @@ export default function AdminVisitors() {
           <p className="text-sm text-muted-foreground mt-1">
             Real-time public website visitor statistics in Indian Standard Time (IST).
           </p>
-        </div>
-
-        <Button
-          variant="outline"
-          size="sm"
+        </div> 
+        
+        <button
           onClick={handleManualRefresh}
           disabled={isRefreshing}
-          className="self-start sm:self-auto gap-2 text-xs font-medium"
+          className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 transition-colors shadow-sm self-start sm:self-auto cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
         >
-          <RefreshCw size={14} className={isRefreshing ? "animate-spin" : ""} />
-          Refresh Stats
-        </Button>
+          <RefreshCw
+            size={14}
+            className={isRefreshing ? "animate-spin" : ""}
+          />
+          Refresh
+        </button>
+
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">

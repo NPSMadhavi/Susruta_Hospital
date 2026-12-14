@@ -253,6 +253,13 @@ function PdfSidebarThumb({
   onClick: () => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (active && buttonRef.current) {
+      buttonRef.current.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }, [active]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -282,8 +289,10 @@ function PdfSidebarThumb({
 
   return (
     <button
+      ref={buttonRef}
       type="button"
       onClick={onClick}
+      aria-current={active ? "page" : undefined}
       className={cn(
         "w-full flex flex-col items-center gap-1.5 p-1.5 rounded-lg transition-all cursor-pointer",
         active

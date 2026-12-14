@@ -576,7 +576,7 @@ export default function AdminMedicines() {
                       <th className="py-3.5 px-6">Medicine Name</th>
                       <th className="py-3.5 px-6">Dosage & Frequency</th>
                       <th className="py-3.5 px-6">Indications</th>
-                      <th className="py-3.5 px-6 text-right">Actions</th>
+                      <th className="py-3.5 px-6 text-right whitespace-nowrap w-[190px]">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#EDEFEB]">
@@ -593,22 +593,24 @@ export default function AdminMedicines() {
                           <td className="py-4 px-6 font-medium text-[#42493E]">
                             {med.indications || "-"}
                           </td>
-                          <td className="py-4 px-6 text-right space-x-2">
-                            <button
-                              onClick={() => openEditModal(med)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#F3CDBB] text-[#D95B2F] hover:bg-[#FEF3ED] rounded-lg text-xs font-semibold transition-colors"
-                            >
-                              <Pencil size={13} />
-                              <span>Edit</span>
-                            </button>
+                          <td className="py-4 px-6 align-middle">
+                            <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-2">
+                              <button
+                                onClick={() => openEditModal(med)}
+                                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 h-8 border border-[#F3CDBB] text-[#D95B2F] hover:bg-[#FEF3ED] rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                              >
+                                <Pencil size={13} className="shrink-0" />
+                                <span>Edit</span>
+                              </button>
 
-                            <button
-                              onClick={() => setDeletingMedicine(med)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-[#FCA5A5] text-[#DC2626] hover:bg-[#FEF2F2] rounded-lg text-xs font-semibold transition-colors"
-                            >
-                              <Trash2 size={13} />
-                              <span>Delete</span>
-                            </button>
+                              <button
+                                onClick={() => setDeletingMedicine(med)}
+                                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 h-8 border border-[#FCA5A5] text-[#DC2626] hover:bg-[#FEF2F2] rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                              >
+                                <Trash2 size={13} className="shrink-0" />
+                                <span>Delete</span>
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );

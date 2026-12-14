@@ -7,7 +7,7 @@ import {
   CheckCircle2, XCircle, Clock, Banknote, Smartphone,
   Calendar, RefreshCw, Bell, CalendarClock, UserCheck, ChevronDown, ChevronUp, X,
   Video, Loader2, Camera, Upload, ImageIcon, Play, Square,
-  AlertCircle, FileText, MapPin, User, Mic, Eye, RotateCcw, Trash2, Users, Printer, Ticket, Sun, Moon
+  AlertCircle, FileText, MapPin, User, Mic, Eye, RotateCcw, Trash2, Users, Printer, Ticket, Sun, Moon, Send
 } from "lucide-react";
 import QRCode from "qrcode";
 import logoImg from "@assets/logo_1773840200056.png";
@@ -574,16 +574,30 @@ function OfflineReceiptModal({ appt, onClose }: { appt: Appt; onClose: () => voi
 function PayModal({ appt, onClose, onPaid }: { appt: Appt; onClose: () => void; onPaid: (a: Appt) => void }) {
   const [mode, setMode] = useState<"cash" | "upi">("cash");
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
   async function pay() {
     setLoading(true);
-    const updated = await apiFetch(`/appointments/${appt.id}/pay`, { method: "PATCH", body: JSON.stringify({ mode }) });
-    onPaid(updated); onClose(); setLoading(false);
+    setError("");
+    try {
+      const updated = await apiFetch(`/appointments/${appt.id}/pay`, { method: "PATCH", body: JSON.stringify({ mode }) });
+      onPaid(updated);
+      onClose();
+    } catch (e: any) {
+      setError(e?.message || "Failed to record payment.");
+    } finally {
+      setLoading(false);
+    }
   }
   return (
     <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
       <div className="bg-white rounded-3xl shadow-2xl w-full max-w-sm p-6">
         <h3 className="font-sans font-bold text-lg mb-1">Record Payment</h3>
         <p className="text-muted-foreground text-sm mb-6">{appt.patientName} · {fmt(appt.date)} {appt.timeSlot}</p>
+        {error && (
+          <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+            {error}
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-3 mb-6">
           {(["cash", "upi"] as const).map((m) => (
             <button key={m} onClick={() => setMode(m)}
@@ -1877,9 +1891,11 @@ function OfflineAppointmentsTable({
   onCancel,
   onArrive,
   onPay,
+  onSendToDoctor,
   onFollowUp,
   onPrintReceipt,
   onDelete,
+  updatingId,
   currentPage,
   totalItems,
   pageSize = 10,
@@ -1894,9 +1910,11 @@ function OfflineAppointmentsTable({
   onCancel: (appt: Appt) => void;
   onArrive: (id: number) => void;
   onPay: (appt: Appt) => void;
+  onSendToDoctor: (id: number) => void;
   onFollowUp: (appt: Appt) => void;
   onPrintReceipt: (appt: Appt) => void;
   onDelete: (appt: Appt) => void;
+  updatingId?: number | null;
   currentPage?: number;
   totalItems?: number;
   pageSize?: number;
@@ -1905,6 +1923,7 @@ function OfflineAppointmentsTable({
 }) {
   const [expanded, setExpanded] = useState<number | null>(null);
   const tableContainerRef = useRef<HTMLDivElement | null>(null);
+  const todayDate = todayIST();
   useVisibleAppointmentObserver(tableContainerRef, appts, onAppointmentsVisible);
 
   return (
@@ -2028,12 +2047,15 @@ function OfflineAppointmentsTable({
                             <>
                               {(appt.status === "confirmed" || appt.status === "pending") && (
                                 <>
-                                  <button
-                                    onClick={() => onArrive(appt.id)}
-                                    className="flex items-center gap-1.5 bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer"
-                                  >
-                                    <UserCheck size={12} /> Arrived
-                                  </button>
+                                  {!appt.arrivedAt && appt.date === todayDate && (
+                                    <button
+                                      disabled={updatingId === appt.id}
+                                      onClick={() => onArrive(appt.id)}
+                                      className="flex items-center gap-1.5 bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer disabled:opacity-50"
+                                    >
+                                      {updatingId === appt.id ? <Loader2 size={12} className="animate-spin" /> : <UserCheck size={12} />} Arrived
+                                    </button>
+                                  )}
                                   <button
                                     onClick={() => onReschedule(appt)}
                                     className="flex items-center gap-1.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer"
@@ -2048,10 +2070,11 @@ function OfflineAppointmentsTable({
                                   </button>
                                 </>
                               )}
-                              {(appt.status === "arrived" || (appt.isCompanion && appt.status !== "cancelled")) && appt.paymentStatus === "unpaid" && (
+                              {(appt.status === "arrived" || (appt.status === "pending" && Boolean(appt.arrivedAt)) || (appt.isCompanion && appt.status !== "cancelled")) && appt.paymentStatus !== "paid" && (
                                 <button
+                                  disabled={updatingId === appt.id}
                                   onClick={() => onPay(appt)}
-                                  className="flex items-center gap-1.5 bg-primary hover:bg-primary/90 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer"
+                                  className="flex items-center gap-1.5 bg-primary hover:bg-primary/90 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer disabled:opacity-50"
                                 >
                                   <Banknote size={12} /> Mark Paid
                                 </button>
@@ -2063,6 +2086,20 @@ function OfflineAppointmentsTable({
                                 >
                                   <Printer size={12} /> Print Receipt
                                 </button>
+                              )}
+                              {appt.status === "in_queue" && appt.paymentStatus === "paid" && (
+                                <button
+                                  disabled={updatingId === appt.id}
+                                  onClick={() => onSendToDoctor(appt.id)}
+                                  className="flex items-center gap-1.5 bg-[#D95B2F] hover:bg-[#c04e26] text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer disabled:opacity-50"
+                                >
+                                  {updatingId === appt.id ? <Loader2 size={12} className="animate-spin" /> : <Send size={12} />} Send to Doctor
+                                </button>
+                              )}
+                              {appt.status === "in_progress" && (
+                                <span className="inline-flex items-center px-2.5 py-1 rounded-xl text-xs font-bold bg-orange-50 text-[#D95B2F] border border-orange-200">
+                                  With Doctor
+                                </span>
                               )}
                               {appt.status === "reschedule_accepted" && (
                                 <button
@@ -2458,6 +2495,8 @@ export default function AdminAppointments() {
 
   const [deletingOfflineAppt, setDeletingOfflineAppt] = useState<Appt | null>(null);
   const [cancellingAppt, setCancellingAppt] = useState<CancelModalTarget | null>(null);
+  const [updatingId, setUpdatingId] = useState<number | null>(null);
+  const [offlineErr, setOfflineErr] = useState("");
 
   function mutate(updated: any) {
     setAppts(prev => prev.map(a => {
@@ -2475,7 +2514,34 @@ export default function AdminAppointments() {
     mutate(updated);
     fetchAppts();
   }
-  async function arrive(id: number) { mutate(await apiFetch(`/appointments/${id}/arrive`, { method: "PATCH" })); }
+  async function arrive(id: number) {
+    if (updatingId === id) return;
+    setUpdatingId(id);
+    setOfflineErr("");
+    try {
+      const updated = await apiFetch(`/appointments/${id}/arrive`, { method: "PATCH" });
+      mutate(updated);
+      await fetchAppts();
+    } catch (e: any) {
+      setOfflineErr(e?.message || "Could not mark appointment as arrived.");
+    } finally {
+      setUpdatingId(null);
+    }
+  }
+  async function sendToDoctor(id: number) {
+    if (updatingId === id) return;
+    setUpdatingId(id);
+    setOfflineErr("");
+    try {
+      const updated = await apiFetch(`/appointments/${id}/send-to-doctor`, { method: "PATCH" });
+      mutate(updated);
+      await fetchAppts();
+    } catch (e: any) {
+      setOfflineErr(e?.message || "Could not send patient to doctor.");
+    } finally {
+      setUpdatingId(null);
+    }
+  }
 
   async function confirmDeleteOffline(id: number) {
     try {
@@ -2674,6 +2740,7 @@ export default function AdminAppointments() {
             mutate(a);
             setPayModal(null);
             setReceiptModalAppt(a);
+            fetchAppts();
           }}
         />
       )}
@@ -3144,7 +3211,7 @@ export default function AdminAppointments() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             {/* Filter tabs */}
             <div className="flex flex-wrap items-center gap-2">
-              {["all", "pending", "arrived", "completed", "rescheduled", "cancelled"].map(s => (
+              {["all", "pending", "arrived", "in_queue", "in_progress", "completed", "rescheduled", "cancelled"].map(s => (
                 <button key={s} onClick={() => handleFilterChange(s)}
                   className={cn("px-3.5 py-1.5 rounded-xl text-sm font-medium transition-all border capitalize cursor-pointer",
                     filter === s
@@ -3242,7 +3309,16 @@ export default function AdminAppointments() {
                 )}
               </div>
             ) : (
-              <OfflineAppointmentsTable
+              <>
+                {offlineErr && (
+                  <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-700">
+                    <span>{offlineErr}</span>
+                    <button type="button" onClick={() => setOfflineErr("")} className="text-red-500 hover:text-red-700 cursor-pointer">
+                      <X size={14} />
+                    </button>
+                  </div>
+                )}
+                <OfflineAppointmentsTable
                 appts={paginatedOffline}
                 showTokenColumn={consultationType !== "time"}
                 onAppointmentsVisible={markOfflineSeen}
@@ -3258,6 +3334,8 @@ export default function AdminAppointments() {
                 onDelete={(appt) => setDeletingOfflineAppt(appt)}
                 onArrive={arrive}
                 onPay={setPayModal}
+                onSendToDoctor={sendToDoctor}
+                updatingId={updatingId}
                 onFollowUp={setFollowUpModal}
                 onPrintReceipt={setReceiptModalAppt}
                 currentPage={offlinePage}
@@ -3265,6 +3343,7 @@ export default function AdminAppointments() {
                 pageSize={PAGE_SIZE}
                 onPageChange={setOfflinePage}
               />
+              </>
             )}
           </div>
         </div>

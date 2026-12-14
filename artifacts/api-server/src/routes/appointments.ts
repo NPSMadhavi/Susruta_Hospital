@@ -14,6 +14,22 @@ import { notifyPatientAppointmentUpdated, getFrontendUrl } from "./patient";
 import { broadcastAppointmentUpdated, broadcastInHouseQueueUpdated, addQueueDisplaySseClient } from "../lib/appointmentSse";
 import { verifyRecaptcha } from "../lib/recaptcha";
 import { formatToken, computeNextDailyToken } from "../lib/token-utils";
+import {
+  arriveAppointmentLifecycle,
+  payAppointmentLifecycle,
+  sendAppointmentToDoctorLifecycle,
+  type QueueLifecycleDeps,
+} from "../lib/appointment-queue-service";
+
+function getQueueLifecycleDeps(): QueueLifecycleDeps {
+  return {
+    maxActiveQueuePerSession: MAX_ACTIVE_QUEUE_PER_SESSION,
+    allocateSessionToken,
+    isMorningSessionEnded,
+    parseTimeToMinutes,
+    notifyAdminAppointmentUpdated,
+  };
+}
 
 const router = Router();
 
@@ -2393,103 +2409,64 @@ router.patch("/:id", requireAdmin, async (req, res) => {
 
 // ── Admin: Mark Arrived ───────────────────────────────────────
 router.patch("/:id/arrive", requireAdmin, async (req, res) => {
-  const id = parseInt(req.params.id);
-  const [updated] = await db.update(appointmentsTable)
-    .set({ arrivedAt: new Date(), status: "arrived" })
-    .where(and(eq(appointmentsTable.id, id), eq(appointmentsTable.deleteColumn, 0)))
-    .returning();
-  if (!updated) { res.status(404).json({ error: "not_found" }); return; }
-  if (updated.patientId) {
-    notifyPatientAppointmentUpdated(updated.patientId);
+  const id = parseInt(req.params.id, 10);
+  if (isNaN(id)) {
+    res.status(400).json({ error: "invalid_id" });
+    return;
   }
-  broadcastInHouseQueueUpdated({ id: updated.id, status: updated.status });
+
+  const result = await arriveAppointmentLifecycle(id, getQueueLifecycleDeps());
+  if ("errorStatus" in result && result.errorStatus) {
+    res.status(result.errorStatus).json({ error: result.error, message: result.message });
+    return;
+  }
+
   const serialized = await getFullAppointment(id, req);
   res.json(serialized);
 });
 
 // ── Admin: Mark Paid ──────────────────────────────────────────
 router.patch("/:id/pay", requireAdmin, async (req, res) => {
-  const id = parseInt(req.params.id);
-  const { mode } = req.body;
+  const id = parseInt(req.params.id, 10);
+  if (isNaN(id)) {
+    res.status(400).json({ error: "invalid_id" });
+    return;
+  }
+  const { mode, amount } = req.body || {};
   if (!["cash", "upi"].includes(mode)) {
     res.status(400).json({ error: "invalid_mode", message: "mode must be cash or upi" });
     return;
   }
 
-  const [appt] = await db.select().from(appointmentsTable).where(and(eq(appointmentsTable.id, id), eq(appointmentsTable.deleteColumn, 0)));
-  if (!appt) { res.status(404).json({ error: "not_found" }); return; }
+  try {
+    const result = await payAppointmentLifecycle(id, mode, amount, req.ip || null, getQueueLifecycleDeps());
+    if ("errorStatus" in result && result.errorStatus) {
+      res.status(result.errorStatus).json({ error: result.error, message: result.message });
+      return;
+    }
 
-  if (appt.paymentStatus === "paid") {
     const serialized = await getFullAppointment(id, req);
     res.json(serialized);
+  } catch (err: any) {
+    console.error("[Admin Pay Error]:", err);
+    res.status(500).json({ error: "pay_error", message: err?.message || "Failed to record payment." });
+  }
+});
+
+// ── Admin: Send to Doctor ─────────────────────────────────────
+router.patch("/:id/send-to-doctor", requireAdmin, async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (isNaN(id)) {
+    res.status(400).json({ error: "invalid_id" });
     return;
   }
 
-  let notesObj: any = {};
-  let token = "";
-  if (appt.notes) {
-    try {
-      notesObj = JSON.parse(appt.notes);
-      token = notesObj.token || "";
-    } catch {}
+  const result = await sendAppointmentToDoctorLifecycle(id, getQueueLifecycleDeps());
+  if ("errorStatus" in result && result.errorStatus) {
+    res.status(result.errorStatus).json({ error: result.error, message: result.message });
+    return;
   }
 
-  if (!token) {
-    if (appt.tokenNumber) {
-      token = formatToken(appt.tokenNumber);
-    } else {
-      try {
-        token = await getNextDailyToken(appt.date);
-      } catch {
-        token = formatToken(appt.id);
-      }
-    }
-  } else {
-    token = formatToken(token);
-  }
-
-  const resolvedAmount = Number(req.body?.amount) || appt.paymentAmount || Number(notesObj.amount) || 200;
-  notesObj.token = token;
-  notesObj.amount = resolvedAmount;
-  notesObj.paymentMode = mode;
-  notesObj.paymentThrough = mode === "cash" ? "Cash" : "UPI";
-
-  const nextStatus = appt.isCompanion || ["in_progress", "completed"].includes(appt.status)
-    ? appt.status
-    : "completed";
-
-  const [updated] = await db.update(appointmentsTable)
-    .set({
-      paymentStatus: "paid",
-      paymentMode: mode,
-      paymentThrough: mode === "cash" ? "Cash" : "UPI",
-      paymentAmount: resolvedAmount,
-      paidAt: new Date(),
-      status: nextStatus,
-      notes: JSON.stringify(notesObj),
-    })
-    .where(and(eq(appointmentsTable.id, id), eq(appointmentsTable.deleteColumn, 0)))
-    .returning();
-
-  if (!updated) { res.status(404).json({ error: "not_found" }); return; }
-  if (updated.isCompanion) {
-    await logAuditEvent({
-      action: "COMPANION_PAYMENT_RECORDED",
-      targetType: "appointment",
-      targetId: updated.id,
-      status: "success",
-      details: {
-        paymentMode: mode,
-        paymentAmount: resolvedAmount,
-        consultationStatus: updated.status,
-      },
-      ipAddress: req.ip || null,
-    });
-  }
-  if (updated.patientId) {
-    notifyPatientAppointmentUpdated(updated.patientId);
-  }
-  broadcastInHouseQueueUpdated({ id: updated.id, status: updated.status, paymentStatus: updated.paymentStatus });
   const serialized = await getFullAppointment(id, req);
   res.json(serialized);
 });

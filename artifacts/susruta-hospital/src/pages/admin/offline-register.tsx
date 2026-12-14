@@ -607,19 +607,7 @@ export function OfflineRegisterContent({
           {/* 3-Step Progress Stepper */}
           <div className="flex items-center gap-2 sm:gap-3 mb-6 flex-wrap">
             {/* Step 1 */}
-            <button
-              type="button"
-              onClick={() => {
-                if (!bookingResult) {
-                  setCurrentStep(1);
-                  setErrorMsg("");
-                }
-              }}
-              disabled={Boolean(bookingResult)}
-              className={`inline-flex items-center gap-2 text-xs transition-colors ${
-                bookingResult ? "cursor-default" : "cursor-pointer"
-              }`}
-            >
+            <div className="inline-flex items-center gap-2 text-xs select-none">
               <span
                 className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold transition-colors ${
                   activeStep > 1
@@ -642,7 +630,7 @@ export function OfflineRegisterContent({
               >
                 Select date
               </span>
-            </button>
+            </div>
 
             <div className={`h-[1px] w-8 sm:w-12 ${activeStep > 1 ? "bg-[#16A34A]/40" : "bg-[#E2E8F0]"}`} />
 
