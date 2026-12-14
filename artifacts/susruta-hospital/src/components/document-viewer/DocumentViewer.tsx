@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   X, ChevronLeft, ChevronRight, Columns2,
-  Download, Loader2,
+  Download, Loader2, Printer,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ViewerDocument } from "./types";
 import { DocumentThumbnailStrip } from "./DocumentThumbnailStrip";
 import { DocumentPreviewPane, PreviewPaneHandle } from "./DocumentPreviewPane";
 import { DocumentComparisonView } from "./DocumentComparisonView";
+import { printViewerDocument } from "./print-document";
 
 interface DocumentViewerProps {
   documents: ViewerDocument[];
@@ -39,6 +40,7 @@ export function DocumentViewer({
   );
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [isPrinting, setIsPrinting] = useState(false);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const primaryPaneRef = useRef<PreviewPaneHandle | null>(null);
@@ -134,6 +136,22 @@ export function DocumentViewer({
       }
     },
     [activeDoc, isDownloading, onDownload]
+  );
+
+  const handlePrint = useCallback(
+    async (targetDoc?: ViewerDocument) => {
+      const docToPrint = targetDoc || activeDoc;
+      if (!docToPrint || isPrinting) return;
+      setIsPrinting(true);
+      try {
+        await printViewerDocument(docToPrint);
+      } catch (err) {
+        console.error("[DocumentViewer] Print failed:", err);
+      } finally {
+        setIsPrinting(false);
+      }
+    },
+    [activeDoc, isPrinting]
   );
 
   // Keyboard shortcuts
@@ -250,6 +268,21 @@ export function DocumentViewer({
             className="p-1.5 rounded-lg border border-transparent hover:bg-gray-100 text-gray-600 disabled:opacity-35 transition-colors cursor-pointer"
           >
             <ChevronRight size={16} />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handlePrint(activeDoc)}
+            disabled={isPrinting}
+            title="Print document"
+            aria-label="Print document"
+            className="p-1.5 rounded-lg border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 transition-colors cursor-pointer"
+          >
+            {isPrinting ? (
+              <Loader2 size={15} className="animate-spin text-[#D95B2F]" />
+            ) : (
+              <Printer size={15} />
+            )}
           </button>
 
           {safeDocs.length >= 2 && (
