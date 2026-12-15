@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useRef, useCallback } from "react";
 import { AdminLayout } from "@/components/admin/AdminLayout";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { Users, Search, BadgeCheck, Clock, Phone, Mail, Send, Trash2, Loader2, RefreshCw, Video, PhoneOff, Monitor, Pencil, Save, AlertTriangle, MapPin, KeyRound } from "lucide-react";
+import { Users, Search, BadgeCheck, Clock, Phone, Mail, Send, Trash2, Loader2, RefreshCw, Video, PhoneOff, Monitor, Pencil, Save, AlertTriangle, MapPin, KeyRound, Upload, Download, FileSpreadsheet, CheckCircle2, AlertCircle } from "lucide-react";
 import { AdminVideoRoom } from "@/components/VideoCall";
 import { AdminPagination } from "@/components/admin/AdminPagination";
 import { cn } from "@/lib/utils";
@@ -555,6 +555,16 @@ export default function AdminPatients() {
   const [viewingPatient, setViewingPatient] = useState<Patient | null>(null);
   const [resetPasswordPatient, setResetPasswordPatient] = useState<Patient | null>(null);
   const [resetPasswordSubmitting, setResetPasswordSubmitting] = useState(false);
+  const importFileRef = useRef<HTMLInputElement>(null);
+  const [importing, setImporting] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [importResult, setImportResult] = useState<{
+    imported: number;
+    skippedDuplicates: number;
+    failed: number;
+    errors: string[];
+  } | null>(null);
+  const [importError, setImportError] = useState("");
 
   function showToast(msg: string, ok = true) {
     setToast({ msg, ok });
@@ -696,6 +706,66 @@ export default function AdminPatients() {
     setPatients(prev => prev.map(p => p.id === updatedPatient.id ? { ...p, ...updatedPatient } : p));
     setEditingPatient(null);
     showToast(message, ok);
+  }
+
+  async function handleImport(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = "";
+    setImporting(true);
+    setImportResult(null);
+    setImportError("");
+    const fd = new FormData();
+    fd.append("file", file);
+    try {
+      const res = await apiFetch("/patients/import", { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) {
+        setImportError(data.message || "Import failed.");
+      } else {
+        setImportResult({
+          imported: data.imported ?? 0,
+          skippedDuplicates: data.skippedDuplicates ?? 0,
+          failed: data.failed ?? 0,
+          errors: Array.isArray(data.errors) ? data.errors : [],
+        });
+        await fetchPatients(true);
+        showToast(
+          `Import complete: ${data.imported ?? 0} added, ${data.skippedDuplicates ?? 0} skipped, ${data.failed ?? 0} failed.`,
+          (data.failed ?? 0) === 0
+        );
+      }
+    } catch {
+      setImportError("Upload failed. Please try again.");
+    } finally {
+      setImporting(false);
+    }
+  }
+
+  async function handleExport() {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const res = await apiFetch("/patients/export");
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        showToast(data.message || "Failed to export patients.", false);
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `patients-${new Date().toISOString().split("T")[0]}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      showToast("Network error while exporting patients.", false);
+    } finally {
+      setExporting(false);
+    }
   }
 
   async function handleConfirmResetPassword(patient: Patient) {
@@ -849,25 +919,145 @@ export default function AdminPatients() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 w-full sm:w-auto">
+        <div className="flex items-center gap-2 w-full sm:w-auto flex-wrap">
           {/* Manual refresh */}
           <button
             onClick={() => fetchPatients(true)}
             disabled={refreshing || loading}
             title="Refresh now"
-            className="p-2 border border-border rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors disabled:opacity-40 shrink-0"
+            className="p-2 border border-border rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors disabled:opacity-40 shrink-0 cursor-pointer"
           >
             <RefreshCw size={15} className={refreshing ? "animate-spin" : ""} />
           </button>
 
+          {/* Import Excel */}
+          <button
+            type="button"
+            onClick={() => importFileRef.current?.click()}
+            disabled={importing}
+            className="flex items-center gap-2 px-3.5 py-2 rounded-xl border border-border bg-white text-xs font-semibold hover:bg-muted/40 disabled:opacity-60 cursor-pointer shrink-0"
+          >
+            {importing ? (
+              <>
+                <Loader2 size={14} className="animate-spin" />
+                Importing…
+              </>
+            ) : (
+              <>
+                <Upload size={14} /> Import
+              </>
+            )}
+          </button>
+
+          {/* Export Excel */}
+          {patients.length > 0 && (
+            <button
+              type="button"
+              onClick={handleExport}
+              disabled={exporting}
+              className="flex items-center gap-2 px-3.5 py-2 rounded-xl border border-border bg-white text-xs font-semibold hover:bg-muted/40 disabled:opacity-60 cursor-pointer shrink-0"
+            >
+              {exporting ? (
+                <>
+                  <Loader2 size={14} className="animate-spin" />
+                  Exporting…
+                </>
+              ) : (
+                <>
+                  <Download size={14} /> Export
+                </>
+              )}
+            </button>
+          )}
+
+          <input
+            ref={importFileRef}
+            type="file"
+            accept=".xlsx,.xls,.csv"
+            className="hidden"
+            onChange={handleImport}
+          />
+
           {/* Search */}
-          <div className="relative flex-1 sm:w-72">
+          <div className="relative flex-1 sm:w-72 min-w-[200px]">
             <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
             <input
               type="text" value={search} onChange={e => setSearch(e.target.value)}
               placeholder="Search by name, ID, email, phone…"
               className="w-full pl-9 pr-4 py-2 border border-border rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/40 transition-all"
             />
+          </div>
+        </div>
+      </div>
+
+      {importResult && (
+        <div
+          className={cn(
+            "rounded-2xl border p-4 mb-5 flex items-start gap-3",
+            importResult.failed > 0
+              ? "bg-red-50 border-red-200"
+              : importResult.skippedDuplicates > 0
+              ? "bg-amber-50 border-amber-200"
+              : "bg-emerald-50 border-emerald-200"
+          )}
+        >
+          <CheckCircle2
+            size={18}
+            className={cn(
+              "mt-0.5 shrink-0",
+              importResult.failed > 0
+                ? "text-red-600"
+                : importResult.skippedDuplicates > 0
+                ? "text-amber-600"
+                : "text-emerald-600"
+            )}
+          />
+          <div className="flex-1 min-w-0">
+            <p className="font-semibold text-sm text-gray-900">
+              Import complete — {importResult.imported} successful
+              {`, ${importResult.skippedDuplicates} skipped duplicate${importResult.skippedDuplicates !== 1 ? "s" : ""}`}
+              {`, ${importResult.failed} failed`}
+            </p>
+            {importResult.errors.length > 0 && (
+              <ul className="mt-2 text-xs text-gray-700 space-y-0.5 max-h-36 overflow-y-auto">
+                {importResult.errors.map((err, i) => (
+                  <li key={i}>• {err}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setImportResult(null)}
+            className="text-muted-foreground hover:text-foreground text-xs shrink-0 cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {importError && (
+        <div className="rounded-2xl border border-red-200 bg-red-50 p-4 mb-5 flex items-center gap-3 text-red-700 text-sm">
+          <AlertCircle size={16} className="shrink-0" />
+          <span>{importError}</span>
+          <button
+            type="button"
+            onClick={() => setImportError("")}
+            className="ml-auto text-xs hover:underline cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4 mb-5">
+        <div className="flex items-start gap-3">
+          <FileSpreadsheet size={18} className="text-blue-600 mt-0.5 shrink-0" />
+          <div>
+            <p className="text-sm font-semibold text-blue-900 mb-0.5">Excel / CSV Import Format</p>
+            <p className="text-xs text-blue-800">
+              Columns: <strong>Patient Name</strong> (required), <strong>Phone Number</strong> (required), <strong>Age</strong> (optional), <strong>Gender</strong> (optional), <strong>Email</strong> (optional), <strong>Address / Location</strong> (optional). Patient IDs and Status are assigned automatically; duplicate phone numbers or emails are skipped without overwriting.
+            </p>
           </div>
         </div>
       </div>
@@ -968,7 +1158,7 @@ export default function AdminPatients() {
                     </td>
                     <td className="px-5 py-4 hidden lg:table-cell text-muted-foreground whitespace-nowrap">
                       <div className="flex items-center gap-1.5">
-                        <Clock size={12} /> {fmtDate(p.createdAt)}
+                        {fmtDate(p.createdAt)}
                       </div>
                     </td>
                     <td className="px-5 py-4 whitespace-nowrap min-w-[140px]">

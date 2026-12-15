@@ -671,10 +671,13 @@ export default function AdminSubscribers() {
             {subs.length} {subs.length === 1 ? "person" : "people"} subscribed for launch updates
           </p>
         </div>
+        
         <div className="flex items-center gap-2 flex-wrap">
           {permission !== "granted" ? (
-            <button onClick={requestPermission}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-amber-300 bg-amber-50 text-amber-700 text-xs font-medium hover:bg-amber-100">
+            <button
+              onClick={requestPermission}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-amber-300 bg-amber-50 text-amber-700 text-xs font-medium hover:bg-amber-100 cursor-pointer"
+            >
               <Bell size={13} /> Enable Notifications
             </button>
           ) : (
@@ -682,27 +685,63 @@ export default function AdminSubscribers() {
               <Bell size={13} /> Notifications On
             </div>
           )}
-          <button onClick={fetchSubs} disabled={loading} className="p-2 rounded-xl border border-border text-muted-foreground hover:bg-muted cursor-pointer disabled:opacity-50" title="Refresh">
+
+          <button
+            onClick={fetchSubs}
+            disabled={loading}
+            className="p-2 rounded-xl border border-border text-muted-foreground hover:bg-muted cursor-pointer disabled:opacity-50"
+            title="Refresh"
+          >
             <RefreshCw size={15} className={loading ? "animate-spin text-primary" : ""} />
           </button>
-          {subs.length > 0 && (
-            <>
-              <button onClick={downloadCSV}
-                className="flex items-center gap-2 px-4 py-2 rounded-xl border border-border text-sm font-medium hover:bg-muted">
-                <Download size={14} /> Export CSV
-              </button>
-              <button onClick={() => setShowCompose(true)}
-                className="flex items-center gap-2 px-4 py-2 rounded-xl border border-[#1a3d2b] text-[#1a3d2b] text-sm font-bold hover:bg-[#1a3d2b]/5">
-                <Mail size={14} /> Send Newsletter
-              </button>
-            </>
-          )}
-          <button onClick={() => fileRef.current?.click()} disabled={importing}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#D95B2F] text-white text-sm font-bold disabled:opacity-60">
-            {importing ? <><span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" /> Importing…</> : <><Upload size={14} /> Import Excel</>}
+
+          {/* Import Excel - White */}
+          <button
+            onClick={() => fileRef.current?.click()}
+            disabled={importing}
+            className="flex items-center gap-2 px-4 py-2 rounded-xl border border-border bg-white text-xs font-semibold hover:bg-muted disabled:opacity-60 cursor-pointer"
+          >
+            {importing ? (
+              <>
+                <span className="w-3.5 h-3.5 border-2 border-gray-500 border-t-transparent rounded-full animate-spin" />
+                Importing…
+              </>
+            ) : (
+              <>
+                <Upload size={14} /> Import
+              </>
+            )}
           </button>
-          <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={handleImport} />
+
+          {/* Export CSV - White */}
+          {subs.length > 0 && (
+            <button
+              onClick={downloadCSV}
+              className="flex items-center gap-2 px-4 py-2 rounded-xl border border-border bg-white text-xs font-semibold hover:bg-muted cursor-pointer"
+            >
+              <Download size={14} /> Export
+            </button>
+          )}
+
+          {/* Send Newsletter - Orange */}
+          {subs.length > 0 && (
+            <button
+              onClick={() => setShowCompose(true)}
+              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#D95B2F] text-white text-sm font-bold hover:bg-[#c94e27] cursor-pointer"
+            >
+              <Mail size={14} /> Send Newsletter
+            </button>
+          )}
+
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".xlsx,.xls,.csv"
+            className="hidden"
+            onChange={handleImport}
+          />
         </div>
+
       </div>
 
       {importResult && (

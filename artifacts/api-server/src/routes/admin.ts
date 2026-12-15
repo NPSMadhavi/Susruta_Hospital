@@ -1,6 +1,9 @@
 import { Router } from "express";
 import fs from "fs";
 import path from "path";
+import multer from "multer";
+import * as XLSX from "xlsx";
+import { detectCountryFromPhone, validatePatientPhone } from "@workspace/patient-contact";
 import { db, pool, siteSettingsTable, patientsTable, loginTokensTable, patientSessionsTable, onlineAppointmentsTable, prescriptionsTable, donationsTable, appointmentsTable, patientDocumentsTable, directCallsTable, patientOtpsTable, medicineOrdersTable, medicineOrderItemsTable, accountDeletionRequestsTable, auditLogsTable } from "@workspace/db";
 import { eq, desc, inArray, and, gte, lte, lt, ne, sql, or } from "drizzle-orm";
 import { randomBytes } from "crypto";
@@ -29,12 +32,15 @@ import {
   computeNextPatientId,
   validateManualCounterSetting,
   searchPatients,
+  findExistingPatientByPhoneOrEmail,
+  registerNewPatientWithNextId,
 } from "../lib/patient-id";
 import { verifyRecaptcha } from "../lib/recaptcha";
 import { logAuditEvent, maskEmail } from "../lib/audit-logger";
 import { getFrontendUrl } from "./patient";
 
 const router = Router();
+const excelUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
 
 const ADMIN_USERNAME = process.env.ADMIN_USERNAME || "admin";
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "susruta2026";
@@ -332,6 +338,249 @@ router.get("/patients", requireAdmin, async (_req, res) => {
   } catch (err) {
     console.error("Admin patients list error:", err);
     res.status(500).json({ error: "Failed to fetch patients" });
+  }
+});
+
+// ── POST /admin/patients/import — bulk import patients from Excel/CSV ──
+router.post("/patients/import", requireAdmin, excelUpload.single("file"), async (req, res) => {
+  if (!req.file) {
+    res.status(400).json({ error: "no_file", message: "Please upload an Excel (.xlsx or .xls) or CSV file." });
+    return;
+  }
+
+  let workbook: XLSX.WorkBook;
+  try {
+    workbook = XLSX.read(req.file.buffer, { type: "buffer" });
+  } catch {
+    res.status(400).json({ error: "invalid_file", message: "Could not read the file. Please upload a valid Excel or CSV file." });
+    return;
+  }
+
+  const firstSheetName = workbook.SheetNames[0];
+  if (!firstSheetName) {
+    res.status(400).json({ error: "empty_file", message: "The uploaded file does not contain any sheets." });
+    return;
+  }
+
+  const sheet = workbook.Sheets[firstSheetName];
+  const rows: Record<string, any>[] = XLSX.utils.sheet_to_json(sheet, { defval: "" });
+  if (rows.length === 0) {
+    res.status(400).json({ error: "empty_file", message: "The file has no data rows." });
+    return;
+  }
+
+  function findCol(row: Record<string, any>, ...keys: string[]): string {
+    const normalizedKeys = keys.map((k) => k.toLowerCase().replace(/[^a-z0-9]/g, ""));
+    for (const key of normalizedKeys) {
+      for (const col of Object.keys(row)) {
+        if (col.toLowerCase().replace(/[^a-z0-9]/g, "") === key) {
+          return String(row[col] ?? "").trim();
+        }
+      }
+    }
+    return "";
+  }
+
+  function normalizeGender(raw: string): string | null {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const lower = trimmed.toLowerCase();
+    if (lower === "m" || lower === "male") return "Male";
+    if (lower === "f" || lower === "female") return "Female";
+    if (lower === "o" || lower === "other") return "Other";
+    return trimmed.slice(0, 20);
+  }
+
+  let imported = 0;
+  let skippedDuplicates = 0;
+  let failed = 0;
+  const errors: string[] = [];
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const rowNum = i + 2;
+
+    const rawName = findCol(row, "patient name", "name", "full name", "patientname", "fullname");
+    const rawAge = findCol(row, "age");
+    const rawGender = findCol(row, "gender", "sex");
+    const rawPhone = findCol(row, "phone number", "phone", "mobile", "mobile number", "contact", "contact number", "phonenumber");
+    const rawEmail = findCol(row, "email", "email address", "emailaddress");
+    const rawAddress = findCol(row, "address / location", "address/location", "address", "location", "addresslocation");
+
+    // Skip completely empty trailing rows
+    if (!rawName && !rawAge && !rawGender && !rawPhone && !rawEmail && !rawAddress) {
+      continue;
+    }
+
+    const name = rawName.trim();
+    if (name.length < 2 || name.length > 255) {
+      failed++;
+      errors.push(`Row ${rowNum}: Patient Name is required (2–255 characters).`);
+      continue;
+    }
+
+    if (!rawPhone) {
+      failed++;
+      errors.push(`Row ${rowNum} (${name}): Phone Number is required.`);
+      continue;
+    }
+
+    const detectedCountry = detectCountryFromPhone(rawPhone);
+    const phoneValidation = validatePatientPhone(rawPhone, detectedCountry?.code || "IN");
+    if (!phoneValidation.valid) {
+      failed++;
+      errors.push(`Row ${rowNum} (${name}): ${phoneValidation.message}`);
+      continue;
+    }
+    const phone = phoneValidation.e164;
+
+    let age: number | null = null;
+    if (rawAge) {
+      if (!/^\d+$/.test(rawAge)) {
+        failed++;
+        errors.push(`Row ${rowNum} (${name}): Age "${rawAge}" must be a whole number.`);
+        continue;
+      }
+      const parsedAge = parseInt(rawAge, 10);
+      if (parsedAge < 1 || parsedAge > 150) {
+        failed++;
+        errors.push(`Row ${rowNum} (${name}): Age must be between 1 and 150.`);
+        continue;
+      }
+      age = parsedAge;
+    }
+
+    const gender = normalizeGender(rawGender);
+
+    let email: string | null = null;
+    if (rawEmail) {
+      const cleanEmail = rawEmail.trim().toLowerCase();
+      if (!z.string().email().max(255).safeParse(cleanEmail).success) {
+        failed++;
+        errors.push(`Row ${rowNum} (${name}): Invalid email "${rawEmail}".`);
+        continue;
+      }
+      email = cleanEmail;
+    }
+
+    const address = rawAddress ? rawAddress.trim() : null;
+
+    try {
+      // Reuse existing duplicate validation (active patients by 10-digit phone or lowercased email)
+      const existing = await findExistingPatientByPhoneOrEmail(phone, email);
+      if (existing) {
+        skippedDuplicates++;
+        errors.push(`Row ${rowNum} (${name}): Skipped duplicate (matches existing patient ${existing.patientCode || existing.name}).`);
+        continue;
+      }
+
+      // Guard unique email constraint against soft-deleted records without overwriting
+      if (email) {
+        const [existingEmailRow] = await db
+          .select({ id: patientsTable.id })
+          .from(patientsTable)
+          .where(sql`lower(${patientsTable.email}) = ${email}`)
+          .limit(1);
+        if (existingEmailRow) {
+          skippedDuplicates++;
+          errors.push(`Row ${rowNum} (${name}): Skipped duplicate email "${email}".`);
+          continue;
+        }
+      }
+
+      // Reuse existing atomic Patient ID generation & registration status logic
+      await registerNewPatientWithNextId({
+        name,
+        age,
+        gender,
+        phone,
+        email,
+        address,
+        emailVerified: false,
+      });
+      imported++;
+    } catch (err: any) {
+      failed++;
+      errors.push(`Row ${rowNum} (${name}): ${err?.message || "Failed to import patient."}`);
+    }
+  }
+
+  const adminId = (req as any).adminSession?.id ?? null;
+  const ipAddress = (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() || req.ip || req.socket.remoteAddress || null;
+  logAuditEvent({
+    action: "PATIENTS_EXCEL_IMPORT",
+    adminId,
+    targetType: "patient",
+    status: failed > 0 ? "partial" : "success",
+    details: { imported, skippedDuplicates, failed },
+    ipAddress,
+  }).catch(() => {});
+
+  res.json({
+    imported,
+    skippedDuplicates,
+    failed,
+    total: imported + skippedDuplicates + failed,
+    errors: errors.slice(0, 50),
+  });
+});
+
+// ── GET /admin/patients/export — export all unique patients as Excel ──
+router.get("/patients/export", requireAdmin, async (_req, res) => {
+  try {
+    const patients = await db
+      .select({
+        id: patientsTable.id,
+        patientCode: patientsTable.patientCode,
+        name: patientsTable.name,
+        age: patientsTable.age,
+        gender: patientsTable.gender,
+        email: patientsTable.email,
+        phone: patientsTable.phone,
+        address: patientsTable.address,
+        emailVerified: patientsTable.emailVerified,
+        createdAt: patientsTable.createdAt,
+      })
+      .from(patientsTable)
+      .where(eq(patientsTable.deleteColumn, 0))
+      .orderBy(desc(patientsTable.createdAt));
+
+    const seenIds = new Set<number>();
+    const seenCodes = new Set<string>();
+    const uniquePatients = patients.filter((p) => {
+      if (seenIds.has(p.id)) return false;
+      seenIds.add(p.id);
+      if (p.patientCode) {
+        if (seenCodes.has(p.patientCode)) return false;
+        seenCodes.add(p.patientCode);
+      }
+      return true;
+    });
+
+    const exportRows = uniquePatients.map((p) => ({
+      "Patient ID": p.patientCode || "",
+      "Name": p.name,
+      "Age": p.age ?? "",
+      "Gender": p.gender ?? "",
+      "Email": p.email ?? "",
+      "Phone": p.phone || "",
+      "Address": p.address ?? "",
+      "Registered": new Date(p.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }),
+      "Status": p.email ? (p.emailVerified ? "Verified" : "Unverified") : "—",
+    }));
+
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.json_to_sheet(exportRows);
+    XLSX.utils.book_append_sheet(wb, ws, "Patients");
+    const buffer = XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer;
+
+    const dateTag = new Date().toISOString().split("T")[0];
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", `attachment; filename="patients-${dateTag}.xlsx"`);
+    res.send(buffer);
+  } catch (err) {
+    console.error("Admin patients export error:", err);
+    res.status(500).json({ error: "export_error", message: "Failed to export patients." });
   }
 });
 
