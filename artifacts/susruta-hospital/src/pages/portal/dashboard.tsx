@@ -24,7 +24,7 @@ import { useActiveCall } from "@/context/ActiveCallContext";
 import PatientProfile from "@/components/portal/PatientProfile";
 import { MedicalDocumentUploader } from "@/components/MedicalDocumentUploader";
 import { AdminPagination } from "@/components/admin/AdminPagination";
-import { PrintPrescriptionModal, extractDigitalPrescriptionData, parseMedicinesFromNotes } from "@/pages/doctor/appointments";
+import { extractDigitalPrescriptionData, parseMedicinesFromNotes } from "@/pages/doctor/appointments";
 import { downloadFileDirectly, downloadPrescriptionPdf, type PrintPrescriptionData } from "@/lib/prescription-download";
 import { MAX_DONATION_INPUT_LENGTH, sanitizeDonationAmountInput, validateDonationAmount } from "@/lib/donation-validation";
 import { DocumentViewer } from "@/components/document-viewer/DocumentViewer";
@@ -942,7 +942,82 @@ export default function PatientDashboard() {
   const [recentPrescriptionsPage, setRecentPrescriptionsPage] = useState(1);
   const [documentPage, setDocumentPage] = useState(1);
   const [viewerState, setViewerState] = useState<{ documents: ViewerDocument[]; initialDocId: string } | null>(null);
-  const [activeDigitalPrint, setActiveDigitalPrint] = useState<PrintPrescriptionData | null>(null);
+  const activeRxBlobUrlRef = useRef<string | null>(null);
+  const prescriptionsRef = useRef<Array<{
+    id: number;
+    type: "online" | "offline";
+    apptDate: string;
+    timeLabel: string;
+    prescription?: { id?: number; photoObjectPath: string | null; notes: string | null; updatedAt: string } | null;
+  }>>([]);
+
+  useEffect(() => {
+    if (!viewerState && activeRxBlobUrlRef.current) {
+      URL.revokeObjectURL(activeRxBlobUrlRef.current);
+      activeRxBlobUrlRef.current = null;
+    }
+  }, [viewerState]);
+
+  useEffect(() => {
+    return () => {
+      if (activeRxBlobUrlRef.current) {
+        URL.revokeObjectURL(activeRxBlobUrlRef.current);
+        activeRxBlobUrlRef.current = null;
+      }
+    };
+  }, []);
+
+  const buildPrescriptionViewerList = useCallback((): ViewerDocument[] => {
+    const patCode = patient?.patientCode || (patient?.id ? `A${String(patient.id).padStart(3, "0")}` : "A001");
+    const safePatName = (patient?.name || "Patient").replace(/\s+/g, "_");
+    const list: ViewerDocument[] = [];
+
+    for (const appt of prescriptionsRef.current) {
+      const rx = appt.prescription;
+      if (!rx) continue;
+
+      if (rx.photoObjectPath) {
+        const photoPath = rx.photoObjectPath;
+        const rawName = photoPath.split("/").pop() || "";
+        const hasExt = /\.(pdf|png|jpg|jpeg|webp)$/i.test(rawName);
+        const fileName = hasExt ? rawName : `Prescription_${safePatName}_${patCode}`;
+        const detectedType = inferContentTypeFromPath(photoPath) || "application/pdf";
+        const viewUrl = resolvePortalStorageUrl(photoPath);
+        const downloadUrl = photoPath.startsWith("http")
+          ? photoPath
+          : hasExt
+          ? `${BASE}/api/storage${photoPath.startsWith("/") ? "" : "/"}${photoPath}?download=1&filename=${encodeURIComponent(fileName)}`
+          : `${BASE}/api/storage${photoPath.startsWith("/") ? "" : "/"}${photoPath}?download=1`;
+
+        list.push({
+          id: `photo-${appt.type}-${appt.id}`,
+          name: fileName,
+          url: viewUrl,
+          downloadUrl,
+          contentType: detectedType,
+          category: "Prescription",
+        });
+      } else if (rx.notes) {
+        const fileName = `Prescription_${safePatName}_${patCode}.pdf`;
+        const typeParam = appt.type === "online" ? "online" : "offline";
+        const rxId = rx.id;
+        const serverUrl = rxId
+          ? `${BASE}/api/patient/prescriptions/${rxId}/download?filename=${encodeURIComponent(fileName)}`
+          : `${BASE}/api/patient/prescriptions/appointment/${typeParam}/${appt.id}/download?filename=${encodeURIComponent(fileName)}`;
+
+        list.push({
+          id: `digital-${appt.type}-${appt.id}`,
+          name: fileName,
+          url: serverUrl,
+          downloadUrl: serverUrl,
+          contentType: "application/pdf",
+          category: "Prescription",
+        });
+      }
+    }
+
+    return list;
+  }, [patient]);
 
   const openPhotoPrescriptionViewer = useCallback(async (photoPath: string, label = "Prescription Document") => {
     let detectedType = inferContentTypeFromPath(photoPath);
@@ -956,6 +1031,17 @@ export default function PatientDashboard() {
         }
       } catch {}
     }
+
+    const rxViewerList = buildPrescriptionViewerList();
+    const existingMatch = rxViewerList.find((doc) => doc.url === url);
+    if (existingMatch) {
+      setViewerState({
+        documents: rxViewerList,
+        initialDocId: existingMatch.id,
+      });
+      return;
+    }
+
     const viewerDoc = docToViewerDoc(
       {
         name: label,
@@ -966,10 +1052,10 @@ export default function PatientDashboard() {
       "Prescription"
     );
     setViewerState({
-      documents: [viewerDoc],
+      documents: [viewerDoc, ...rxViewerList],
       initialDocId: viewerDoc.id,
     });
-  }, []);
+  }, [buildPrescriptionViewerList]);
 
   const buildDigitalPrintData = useCallback((apptItem: { date?: string; time?: string }, rx: { notes?: string | null; updatedAt?: string }): PrintPrescriptionData | null => {
     const rawNotes = rx.notes;
@@ -1000,7 +1086,7 @@ export default function PatientDashboard() {
     type?: "online" | "offline" | "physical";
     date?: string;
     time?: string;
-    prescription?: { photoObjectPath?: string | null; notes?: string | null; updatedAt?: string } | null;
+    prescription?: { id?: number; photoObjectPath?: string | null; notes?: string | null; updatedAt?: string } | null;
   }) => {
     let rx = apptItem.prescription;
 
@@ -1026,10 +1112,63 @@ export default function PatientDashboard() {
     }
 
     const printData = buildDigitalPrintData(apptItem, rx);
-    if (printData) {
-      setActiveDigitalPrint(printData);
+    if (!printData) return;
+
+    const patCode = patient?.patientCode || (patient?.id ? `A${String(patient.id).padStart(3, "0")}` : "A001");
+    const safePatName = (patient?.name || "Patient").replace(/\s+/g, "_");
+    const fileName = `Prescription_${safePatName}_${patCode}.pdf`;
+    const typeParam = apptItem.type === "online" ? "online" : "offline";
+    const rxId = rx.id;
+    const fallbackUrl = rxId
+      ? `${BASE}/api/patient/prescriptions/${rxId}/download?filename=${encodeURIComponent(fileName)}`
+      : `${BASE}/api/patient/prescriptions/appointment/${typeParam}/${apptItem.id}/download?filename=${encodeURIComponent(fileName)}`;
+
+    let previewUrl = fallbackUrl;
+    let nextBlobUrl: string | null = null;
+    try {
+      const { generatePrescriptionPdfBlob } = await import("@/lib/prescription-download");
+      const blob = await generatePrescriptionPdfBlob(printData);
+      nextBlobUrl = URL.createObjectURL(blob);
+      previewUrl = nextBlobUrl;
+    } catch (err) {
+      console.warn("Falling back to server PDF URL for viewer:", err);
     }
-  }, [buildDigitalPrintData, openPhotoPrescriptionViewer]);
+
+    if (activeRxBlobUrlRef.current) {
+      URL.revokeObjectURL(activeRxBlobUrlRef.current);
+      activeRxBlobUrlRef.current = null;
+    }
+    if (nextBlobUrl) {
+      activeRxBlobUrlRef.current = nextBlobUrl;
+    }
+
+    const normalizedType = apptItem.type === "online" ? "online" : "offline";
+    const docId = `digital-${normalizedType}-${apptItem.id ?? "rx"}`;
+    const rxViewerList = buildPrescriptionViewerList();
+    const hasDocInList = rxViewerList.some((doc) => doc.id === docId);
+    const finalDocs: ViewerDocument[] = hasDocInList
+      ? rxViewerList.map((doc) =>
+          doc.id === docId
+            ? { ...doc, url: previewUrl, downloadUrl: previewUrl }
+            : doc
+        )
+      : [
+          {
+            id: docId,
+            name: fileName,
+            url: previewUrl,
+            downloadUrl: previewUrl,
+            contentType: "application/pdf",
+            category: "Prescription",
+          },
+          ...rxViewerList,
+        ];
+
+    setViewerState({
+      documents: finalDocs,
+      initialDocId: docId,
+    });
+  }, [buildDigitalPrintData, buildPrescriptionViewerList, openPhotoPrescriptionViewer, patient]);
 
   const handleDownloadPhotoPrescription = useCallback((photoPath: string, fileName?: string) => {
     const defaultName = fileName || photoPath.split("/").pop() || "Prescription.pdf";
@@ -1420,6 +1559,7 @@ export default function PatientDashboard() {
   const prescriptions = allApptsForRx
     .filter(a => hasAppointmentPrescription(a.prescription))
     .sort((a, b) => (b.apptDate || "").localeCompare(a.apptDate || ""));
+  prescriptionsRef.current = prescriptions;
 
   const filteredPrescriptions = prescriptions.filter(appt => matchesPortalSearch(prescriptionSearch, [
     appt.prescription?.photoObjectPath ? "Prescription Document" : "Digital Prescription Issued",
@@ -1492,12 +1632,6 @@ export default function PatientDashboard() {
             call={directCallPopup}
             onJoin={handleJoinDirectCall}
             onClose={() => setDirectCallPopup(null)}
-          />
-        )}
-        {activeDigitalPrint && (
-          <PrintPrescriptionModal
-            data={activeDigitalPrint}
-            onClose={() => setActiveDigitalPrint(null)}
           />
         )}
       </AnimatePresence>
