@@ -2984,10 +2984,11 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
                 </h4>
               </div>
 
+              
               <div className="flex-1 min-h-[360px] rounded-[10px] overflow-hidden bg-[#F3F3F3]">
                 <iframe
                   title="Susruta Hospital Location"
-                  src="https://maps.google.com/maps?q=13.6353669,79.4158754&z=17&output=embed"
+                  src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d975.7361361280826!2d79.41582315119696!3d13.635507331025057!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x3a4d4b0361963cc1%3A0x4b8685de5acab926!2sSUSRUTA%20HOSPITAL!5e0!3m2!1sen!2sin!4v1797390261895!5m2!1sen!2sin"
                   width="100%"
                   height="100%"
                   style={{
@@ -2997,9 +2998,10 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
                   }}
                   allowFullScreen
                   loading="lazy"
-                  referrerPolicy="no-referrer-when-downgrade"
+                  referrerPolicy="strict-origin-when-cross-origin"
                 />
               </div>
+
             </div>
           </div>
         </div>

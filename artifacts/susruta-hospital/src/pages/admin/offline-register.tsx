@@ -1227,14 +1227,13 @@ export function OfflineRegisterContent({
                       </div>
                     </div>
 
-                    {/* Session / Time Slots */}
+                    {/* Token Availability */}
                     <div>
                       {schedulingType === "TOKEN_BASED" ? (
                         <>
                           <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
                             <label className="block text-xs font-bold text-[#475569] flex items-center gap-1.5">
-                              <Ticket size={14} className="text-[#D95B2F]" />
-                              Session & Token Availability <span className="text-red-500">*</span>
+                              Token Availability <span className="text-red-500">*</span>
                             </label>
                             <span className="text-[11px] font-bold text-[#D95B2F] bg-orange-50 border border-orange-200 px-2.5 py-0.5 rounded-full">
                               Token-Based Consultation
