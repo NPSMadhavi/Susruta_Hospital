@@ -1008,6 +1008,7 @@ export async function sendAppointmentRescheduleEmail(opts: {
 
   const typeLabel = type === "online" ? "Online Consultation" : "Offline Consultation";
   const subject = `Appointment Rescheduled — Susruta Hospital`;
+  const portalLoginUrl = `${getBaseUrl()}/portal/login`;
 
   const allOptions: Array<{ date: string; time: string }> = [];
   if (Array.isArray(directOptions) && directOptions.length > 0) {
@@ -1060,6 +1061,11 @@ export async function sendAppointmentRescheduleEmail(opts: {
       <p style="color:#1a3d2b;font-size:14px;line-height:1.6;margin:0 0 20px;font-family:Arial,sans-serif;font-weight:bold;">
         Please log in to your Patient Portal and select one of the available schedules to confirm your appointment.
       </p>
+      <div style="text-align:center;margin:0 0 24px;">
+        <a href="${portalLoginUrl}" style="display:inline-block;background:#2d6a4f;color:#ffffff;text-decoration:none;padding:14px 32px;border-radius:10px;font-size:15px;font-weight:bold;font-family:Arial,sans-serif;">
+          Login to Patient Portal &amp; Choose a Slot
+        </a>
+      </div>
       <p style="color:#555;font-size:14px;line-height:1.6;margin:0 0 20px;font-family:Arial,sans-serif;">
         If you need any assistance or prefer a different slot, please contact our team at <strong>+91 9492068180</strong>.
       </p>
@@ -1078,6 +1084,7 @@ export async function sendAppointmentRescheduleEmail(opts: {
     ...allOptions.map((opt, i) => `Option ${i + 1}:\n${fmtDate(opt.date)}\n${opt.time}\n`),
     originalDate ? `Current Schedule: ${fmtDate(originalDate)}${originalTimeSlot ? ` (${originalTimeSlot})` : ""}\n` : "",
     "Please log in to your Patient Portal and select one of the available schedules.",
+    portalLoginUrl,
     "",
     "You can review your appointment in your patient portal or call us at +91 9492068180 for any queries.",
     "",
