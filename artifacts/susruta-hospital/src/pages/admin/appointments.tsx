@@ -1079,6 +1079,413 @@ function RescheduleModal({ appt, onClose, onProposed }: { appt: Appt | any; onCl
   );
 }
 
+type BulkRescheduleItem = {
+  id: number;
+  patientName: string;
+  patientCode?: string | null;
+  date: string;
+  timeSlot?: string | null;
+};
+
+function BulkRescheduleModal({
+  pendingItems,
+  isOnline,
+  onClose,
+  onCompleted,
+}: {
+  pendingItems: BulkRescheduleItem[];
+  isOnline: boolean;
+  onClose: () => void;
+  onCompleted: (updatedItems: any[]) => void;
+}) {
+  const [selectedIds, setSelectedIds] = useState<number[]>(() => pendingItems.map((a) => a.id));
+  const [opt1, setOpt1] = useState<{ date: string; time: string; slotId?: number }>({ date: "", time: "" });
+  const [opt2, setOpt2] = useState<{ date: string; time: string; slotId?: number }>({ date: "", time: "" });
+  const [slots1, setSlots1] = useState<Array<{ id?: number; label: string }>>([]);
+  const [slots2, setSlots2] = useState<Array<{ id?: number; label: string }>>([]);
+  const [loadingSlots1, setLoadingSlots1] = useState(false);
+  const [loadingSlots2, setLoadingSlots2] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const today = todayIST();
+
+  useEffect(() => {
+    if (!opt1.date) {
+      setSlots1([]);
+      setOpt1((prev) => ({ ...prev, time: "", slotId: undefined }));
+      return;
+    }
+    let alive = true;
+    setLoadingSlots1(true);
+    if (isOnline) {
+      fetchAvailableOnlineSlots(opt1.date)
+        .then((onlineSlots) => {
+          if (!alive) return;
+          setSlots1(onlineSlots);
+          setOpt1((prev) => {
+            const match = onlineSlots.find((s) => s.label === prev.time);
+            return {
+              ...prev,
+              time: match ? match.label : onlineSlots[0]?.label || "",
+              slotId: match ? match.id : onlineSlots[0]?.id,
+            };
+          });
+        })
+        .finally(() => {
+          if (alive) setLoadingSlots1(false);
+        });
+    } else {
+      fetchAvailableOfflineRanges(opt1.date)
+        .then((ranges) => {
+          if (!alive) return;
+          setSlots1(ranges.map((r) => ({ label: r })));
+          setOpt1((prev) => ({
+            ...prev,
+            time: ranges.includes(prev.time) ? prev.time : ranges[0] || "",
+          }));
+        })
+        .finally(() => {
+          if (alive) setLoadingSlots1(false);
+        });
+    }
+    return () => {
+      alive = false;
+    };
+  }, [opt1.date, isOnline]);
+
+  useEffect(() => {
+    if (!opt2.date) {
+      setSlots2([]);
+      setOpt2((prev) => ({ ...prev, time: "", slotId: undefined }));
+      return;
+    }
+    let alive = true;
+    setLoadingSlots2(true);
+    if (isOnline) {
+      fetchAvailableOnlineSlots(opt2.date)
+        .then((onlineSlots) => {
+          if (!alive) return;
+          setSlots2(onlineSlots);
+          setOpt2((prev) => {
+            const match = onlineSlots.find((s) => s.label === prev.time);
+            return {
+              ...prev,
+              time: match ? match.label : onlineSlots[0]?.label || "",
+              slotId: match ? match.id : onlineSlots[0]?.id,
+            };
+          });
+        })
+        .finally(() => {
+          if (alive) setLoadingSlots2(false);
+        });
+    } else {
+      fetchAvailableOfflineRanges(opt2.date)
+        .then((ranges) => {
+          if (!alive) return;
+          setSlots2(ranges.map((r) => ({ label: r })));
+          setOpt2((prev) => ({
+            ...prev,
+            time: ranges.includes(prev.time) ? prev.time : ranges[0] || "",
+          }));
+        })
+        .finally(() => {
+          if (alive) setLoadingSlots2(false);
+        });
+    }
+    return () => {
+      alive = false;
+    };
+  }, [opt2.date, isOnline]);
+
+  const toggleId = (id: number) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  async function proposeSelected() {
+    if (selectedIds.length === 0) {
+      setError("Please select at least one pending patient.");
+      return;
+    }
+    if (!opt1.date) {
+      setError("Option 1 date is required.");
+      return;
+    }
+    if (!opt1.time) {
+      setError("Option 1 time is required.");
+      return;
+    }
+    if (!opt2.date) {
+      setError("Option 2 date is required.");
+      return;
+    }
+    if (!opt2.time) {
+      setError("Option 2 time is required.");
+      return;
+    }
+    if (opt1.date < today || opt2.date < today) {
+      setError("Past dates are not allowed. Please select upcoming dates.");
+      return;
+    }
+    const t1 = opt1.time.toLowerCase().replace(/[\s–-]+/g, "");
+    const t2 = opt2.time.toLowerCase().replace(/[\s–-]+/g, "");
+    if (opt1.date === opt2.date && (t1 === t2 || (opt1.slotId && opt1.slotId === opt2.slotId))) {
+      setError("Option 1 and Option 2 cannot have the same date and time range.");
+      return;
+    }
+
+    setError("");
+    setLoading(true);
+    try {
+      const payload = isOnline
+        ? {
+            option1: { date: opt1.date, time: opt1.time, slotId: opt1.slotId },
+            option2: { date: opt2.date, time: opt2.time, slotId: opt2.slotId },
+            dates: [
+              { date: opt1.date, time: opt1.time, slotId: opt1.slotId },
+              { date: opt2.date, time: opt2.time, slotId: opt2.slotId },
+            ],
+            type: "online",
+          }
+        : {
+            option1: { date: opt1.date, time: opt1.time },
+            option2: { date: opt2.date, time: opt2.time },
+            dates: [
+              { date: opt1.date, time: opt1.time },
+              { date: opt2.date, time: opt2.time },
+            ],
+          };
+
+      const updatedItems: any[] = [];
+      for (const id of selectedIds) {
+        const url = isOnline ? `/online-appointments/admin/${id}/reschedule` : `/appointments/${id}/reschedule`;
+        const updated = await apiFetch(url, {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        });
+        updatedItems.push(updated);
+      }
+
+      onCompleted(updatedItems);
+      onClose();
+    } catch (e: any) {
+      setError(e?.message || "Failed to propose reschedule.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const isSendDisabled =
+    loading || selectedIds.length === 0 || !opt1.date || !opt1.time || !opt2.date || !opt2.time;
+
+  return (
+    <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+      <div className="relative bg-white rounded-3xl shadow-2xl w-full max-w-lg p-6 max-h-[90vh] flex flex-col">
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={loading}
+          aria-label="Close reschedule dialog"
+          className="absolute top-4 right-4 p-1.5 rounded-full text-muted-foreground hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+        >
+          <X size={20} />
+        </button>
+
+        <div className="pr-8 mb-4">
+          <h3 className="font-sans font-bold text-xl text-foreground">
+            Reschedule Pending Appointments
+          </h3>
+          <p className="text-xs text-muted-foreground mt-1">
+            {pendingItems.length} pending {pendingItems.length === 1 ? "patient" : "patients"} available to reschedule.
+          </p>
+        </div>
+
+        {error && (
+          <div className="mb-3 p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
+            {error}
+          </div>
+        )}
+
+        <div className="overflow-y-auto pr-1 space-y-4 flex-1">
+          {/* Pending Patients Selection List */}
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs font-bold text-foreground">
+                Select Pending Patients ({selectedIds.length}/{pendingItems.length})
+              </span>
+              {pendingItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (selectedIds.length === pendingItems.length) {
+                      setSelectedIds([]);
+                    } else {
+                      setSelectedIds(pendingItems.map((a) => a.id));
+                    }
+                  }}
+                  className="text-xs font-semibold text-[#D95B2F] hover:underline cursor-pointer"
+                >
+                  {selectedIds.length === pendingItems.length ? "Deselect All" : "Select All"}
+                </button>
+              )}
+            </div>
+
+            {pendingItems.length === 0 ? (
+              <div className="p-5 text-center rounded-2xl border border-border bg-muted/20 text-xs text-muted-foreground">
+                No pending appointments found.
+              </div>
+            ) : (
+              <div className="max-h-44 overflow-y-auto rounded-2xl border border-border divide-y divide-border/60">
+                {pendingItems.map((appt) => {
+                  const checked = selectedIds.includes(appt.id);
+                  return (
+                    <label
+                      key={appt.id}
+                      className={cn(
+                        "flex items-center gap-3 px-3.5 py-2.5 cursor-pointer transition-colors",
+                        checked ? "bg-[#FDF2EE]/60" : "hover:bg-muted/20"
+                      )}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleId(appt.id)}
+                        className="w-4 h-4 accent-[#D95B2F] rounded cursor-pointer shrink-0"
+                      />
+                      <span className="bg-[#FDF2EE] text-[#D95B2F] font-mono font-semibold text-[11px] px-2 py-0.5 rounded-full shrink-0">
+                        {appt.patientCode || "—"}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-semibold text-foreground truncate">
+                          {appt.patientName}
+                        </div>
+                        <div className="text-[11px] text-muted-foreground truncate">
+                          {appt.date ? fmtFull(appt.date) : "N/A"} {appt.timeSlot ? `· ${appt.timeSlot}` : ""}
+                        </div>
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Option 1 */}
+          <div className="p-4 rounded-2xl border border-border bg-muted/10 space-y-3">
+            <span className="text-xs font-bold text-foreground uppercase tracking-wide">
+              Option 1
+            </span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-[11px] font-medium text-muted-foreground mb-1 block">Date</label>
+                <DatePickerDMY
+                  min={today}
+                  value={opt1.date}
+                  onChange={(val) => setOpt1((prev) => ({ ...prev, date: val }))}
+                  required
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-medium text-muted-foreground mb-1 block">
+                  {isOnline ? "Available Online Time Slot" : "Time"}{" "}
+                  {loadingSlots1 && <span className="text-muted-foreground text-[10px]">(loading...)</span>}
+                </label>
+                <select
+                  disabled={!opt1.date || loadingSlots1}
+                  value={opt1.time}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    const found = slots1.find((s) => s.label === val);
+                    setOpt1((prev) => ({ ...prev, time: val, slotId: found?.id }));
+                  }}
+                  className="w-full border border-border bg-white rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-primary/20 cursor-pointer disabled:bg-muted/40 disabled:cursor-not-allowed"
+                >
+                  {!opt1.date ? (
+                    <option value="">Select date first</option>
+                  ) : slots1.length === 0 ? (
+                    <option value="">{isOnline ? "No available online slots" : "No available time slots"}</option>
+                  ) : (
+                    slots1.map((s, idx) => (
+                      <option key={s.id ?? idx} value={s.label}>
+                        {s.label}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {/* Option 2 */}
+          <div className="p-4 rounded-2xl border border-border bg-muted/10 space-y-3">
+            <span className="text-xs font-bold text-foreground uppercase tracking-wide">
+              Option 2
+            </span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-[11px] font-medium text-muted-foreground mb-1 block">Date</label>
+                <DatePickerDMY
+                  min={today}
+                  value={opt2.date}
+                  onChange={(val) => setOpt2((prev) => ({ ...prev, date: val }))}
+                  required
+                />
+              </div>
+              <div>
+                <label className="text-[11px] font-medium text-muted-foreground mb-1 block">
+                  {isOnline ? "Available Online Time Slot" : "Time"}{" "}
+                  {loadingSlots2 && <span className="text-muted-foreground text-[10px]">(loading...)</span>}
+                </label>
+                <select
+                  disabled={!opt2.date || loadingSlots2}
+                  value={opt2.time}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    const found = slots2.find((s) => s.label === val);
+                    setOpt2((prev) => ({ ...prev, time: val, slotId: found?.id }));
+                  }}
+                  className="w-full border border-border bg-white rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-primary/20 cursor-pointer disabled:bg-muted/40 disabled:cursor-not-allowed"
+                >
+                  {!opt2.date ? (
+                    <option value="">Select date first</option>
+                  ) : slots2.length === 0 ? (
+                    <option value="">{isOnline ? "No available online slots" : "No available time slots"}</option>
+                  ) : (
+                    slots2.map((s, idx) => (
+                      <option key={s.id ?? idx} value={s.label}>
+                        {s.label}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex gap-3 pt-4 mt-2 border-t border-border/60">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={loading}
+            className="flex-1 py-2.5 border border-border rounded-xl text-xs font-semibold text-muted-foreground hover:bg-muted transition-colors cursor-pointer disabled:opacity-60"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={proposeSelected}
+            disabled={isSendDisabled}
+            className="flex-1 py-2.5 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-xs font-bold disabled:opacity-60 transition-colors shadow-sm cursor-pointer inline-flex items-center justify-center gap-1.5"
+          >
+            {loading && <Loader2 size={13} className="animate-spin" />}
+            {loading ? "Sending..." : `Send (${selectedIds.length})`}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function FollowUpModal({ appt, onClose, onSet }: { appt: Appt; onClose: () => void; onSet: (a: Appt) => void }) {
   const [date, setDate] = useState(appt.followUpDate || "");
   const [loading, setLoading] = useState(false);
@@ -1614,6 +2021,7 @@ function OnlineAppointmentsTable({
               <th className="py-3.5 px-4">Date & Time</th>
               {/* <th className="py-3.5 px-4">Type</th> */}
               <th className="py-3.5 px-4">Phone</th>
+              <th className="py-3.5 px-4">Payment</th>
               <th className="py-3.5 px-4">Status</th>
               <th className="py-3.5 px-4 text-left">Actions</th>
             </tr>
@@ -1654,7 +2062,16 @@ function OnlineAppointmentsTable({
 
                     {/* 3. Name */}
                     <td className="py-3.5 px-4 font-semibold text-foreground">
-                      <div className="text-sm font-bold text-foreground">{appt.patient.name}</div>
+                      <div className="flex items-center flex-wrap gap-1.5">
+                        <span className="text-sm font-bold text-foreground">{appt.patient.name}</span>
+                        {(appt.status === "rescheduled" ||
+                          appt.status === "reschedule_proposed" ||
+                          appt.status === "reschedule_accepted") && (
+                          <span className="inline-flex items-center rounded-full bg-orange-50 px-2 py-0.5 text-[10px] font-semibold text-orange-700 border border-orange-200">
+                            Rescheduled
+                          </span>
+                        )}
+                      </div>
                     </td>
 
                     {/* 3. Date & Time */}
@@ -1685,14 +2102,20 @@ function OnlineAppointmentsTable({
                         <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500 text-white animate-pulse">
                           🟢 Live Session
                         </span>
-                      ) : (
-                        <span className={cn(
-                          "text-[10px] font-bold tracking-wide px-2.5 py-0.5 rounded-full border capitalize",
-                          ONLINE_STATUS_COLORS[appt.status] || (appt.status === "reschedule_proposed" ? "bg-orange-100 text-orange-800 border-orange-300" : "bg-gray-100 text-gray-600 border-gray-200")
-                        )}>
-                          {ONLINE_STATUS_LABELS[appt.status] || (appt.status === "reschedule_proposed" ? "Rescheduled" : appt.status)}
-                        </span>
-                      )}
+                      ) : (() => {
+                        const displayStatus =
+                          appt.status === "rescheduled" || appt.status === "reschedule_proposed"
+                            ? "pending"
+                            : appt.status;
+                        return (
+                          <span className={cn(
+                            "text-[10px] font-bold tracking-wide px-2.5 py-0.5 rounded-full border capitalize",
+                            ONLINE_STATUS_COLORS[displayStatus] || "bg-gray-100 text-gray-600 border-gray-200"
+                          )}>
+                            {ONLINE_STATUS_LABELS[displayStatus] || displayStatus}
+                          </span>
+                        );
+                      })()}
                     </td>
 
                     {/* 7. Actions */}
@@ -1704,14 +2127,6 @@ function OnlineAppointmentsTable({
                             null
                           ) : appt.status === "reschedule_proposed" || appt.status === "rescheduled" ? (
                             <>
-                              {onReschedule && (
-                                <button
-                                  onClick={() => onReschedule(appt)}
-                                  className="flex items-center gap-1.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer"
-                                >
-                                  <CalendarClock size={12} /> Reschedule
-                                </button>
-                              )}
                               <button
                                 onClick={() => onCancel(appt)}
                                 className="flex items-center gap-1.5 bg-red-500 hover:bg-red-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer"
@@ -1721,14 +2136,6 @@ function OnlineAppointmentsTable({
                             </>
                           ) : isPassed && appt.status !== "completed" ? (
                             <>
-                              {onReschedule && (
-                                <button
-                                  onClick={() => onReschedule(appt)}
-                                  className="flex items-center gap-1.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer"
-                                >
-                                  <CalendarClock size={12} /> Reschedule
-                                </button>
-                              )}
                               <button
                                 onClick={() => onCancel(appt)}
                                 className="flex items-center gap-1.5 bg-red-500 hover:bg-red-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer"
@@ -1926,6 +2333,7 @@ function OfflineAppointmentsTable({
               <th className="py-3.5 px-4">Date & Time</th>
               {/* <th className="py-3.5 px-4">Type</th> */}
               <th className="py-3.5 px-4">Phone</th>
+              <th className="py-3.5 px-4">Payment</th>
               <th className="py-3.5 px-4">Status</th>
               <th className="py-3.5 px-4 text-left">Actions</th>
             </tr>
@@ -1964,7 +2372,18 @@ function OfflineAppointmentsTable({
 
                     {/* 2. Name */}
                     <td className="py-3.5 px-4 font-semibold text-foreground">
-                      <div className="text-sm font-bold text-foreground">{appt.patientName}</div>
+                      <div className="flex items-center flex-wrap gap-1.5">
+                        <span className="text-sm font-bold text-foreground">{appt.patientName}</span>
+                        {(appt.rescheduleChosen === "priority" ||
+                          appt.status === "rescheduled" ||
+                          appt.status === "reschedule_proposed" ||
+                          appt.status === "reschedule_accepted" ||
+                          Boolean(appt.rescheduleChosen)) && (
+                          <span className="inline-flex items-center rounded-full bg-orange-50 px-2 py-0.5 text-[10px] font-semibold text-orange-700 border border-orange-200">
+                            Rescheduled
+                          </span>
+                        )}
+                      </div>
                     </td>
 
                     {/* 3. Date & Time */}
@@ -1985,16 +2404,40 @@ function OfflineAppointmentsTable({
                       {appt.patientPhone || "N/A"}
                     </td>
 
-                    {/* 6. Status */}
+                    {/* 6. Payment */}
                     <td className="py-3.5 px-4 whitespace-nowrap">
                       <span
                         className={cn(
-                          "text-[10px] font-bold tracking-wide px-2.5 py-0.5 rounded-full border capitalize",
-                          STATUS_COLORS[appt.status === "confirmed" ? "pending" : appt.status] || (appt.status === "reschedule_proposed" ? "bg-orange-100 text-orange-800 border-orange-300" : "bg-gray-100 text-gray-600 border-gray-200")
+                          "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold border",
+                          appt.paymentStatus === "paid"
+                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            : "bg-amber-50 text-amber-800 border-amber-200"
                         )}
                       >
-                        {STATUS_LABELS[appt.status === "confirmed" ? "pending" : appt.status] || (appt.status === "reschedule_proposed" ? "Rescheduled" : appt.status)}
+                        {appt.paymentStatus === "paid" ? "Paid" : "Unpaid"}
                       </span>
+                    </td>
+
+                    {/* 6. Status */}
+                    <td className="py-3.5 px-4 whitespace-nowrap">
+                      {(() => {
+                        const displayStatus =
+                          appt.status === "confirmed" ||
+                          appt.status === "rescheduled" ||
+                          appt.status === "reschedule_proposed"
+                            ? "pending"
+                            : appt.status;
+                        return (
+                          <span
+                            className={cn(
+                              "text-[10px] font-bold tracking-wide px-2.5 py-0.5 rounded-full border capitalize",
+                              STATUS_COLORS[displayStatus] || "bg-gray-100 text-gray-600 border-gray-200"
+                            )}
+                          >
+                            {STATUS_LABELS[displayStatus] || displayStatus}
+                          </span>
+                        );
+                      })()}
                     </td>
 
                     {/* 7. Actions */}
@@ -2004,12 +2447,6 @@ function OfflineAppointmentsTable({
                           {appt.status === "rescheduled" || appt.status === "reschedule_proposed" ? (
                             <>
                               <button
-                                onClick={() => onReschedule(appt)}
-                                className="flex items-center gap-1.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer"
-                              >
-                                <CalendarClock size={12} /> Reschedule
-                              </button>
-                              <button
                                 onClick={() => onCancel(appt)}
                                 className="flex items-center gap-1.5 bg-red-500 hover:bg-red-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer"
                               >
@@ -2018,12 +2455,6 @@ function OfflineAppointmentsTable({
                             </>
                           ) : isPassed && appt.status !== "completed" && appt.status !== "cancelled" ? (
                             <>
-                              <button
-                                onClick={() => onReschedule(appt)}
-                                className="flex items-center gap-1.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer"
-                              >
-                                <CalendarClock size={12} /> Reschedule
-                              </button>
                               <button
                                 onClick={() => onCancel(appt)}
                                 className="flex items-center gap-1.5 bg-red-500 hover:bg-red-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer"
@@ -2044,12 +2475,6 @@ function OfflineAppointmentsTable({
                                       {updatingId === appt.id ? <Loader2 size={12} className="animate-spin" /> : <UserCheck size={12} />} Arrived
                                     </button>
                                   )}
-                                  <button
-                                    onClick={() => onReschedule(appt)}
-                                    className="flex items-center gap-1.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer"
-                                  >
-                                    <CalendarClock size={12} /> Reschedule
-                                  </button>
                                   <button
                                     onClick={() => onCancel(appt)}
                                     className="flex items-center gap-1.5 bg-red-500 hover:bg-red-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer"
@@ -2113,7 +2538,7 @@ function OfflineAppointmentsTable({
                   </tr>
                   {isExpanded && (
                     <tr className="bg-muted/20">
-                      <td colSpan={showTokenColumn ? 8 : 7} className="px-6 py-4 border-b border-border space-y-2 text-xs">
+                      <td colSpan={showTokenColumn ? 9 : 8} className="px-6 py-4 border-b border-border space-y-2 text-xs">
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                           
                           {appt.patientEmail && (
@@ -2270,6 +2695,7 @@ export default function AdminAppointments() {
   const [payModal, setPayModal] = useState<Appt | null>(null);
   const [receiptModalAppt, setReceiptModalAppt] = useState<Appt | null>(null);
   const [rescheduleModal, setRescheduleModal] = useState<Appt | null>(null);
+  const [bulkRescheduleTarget, setBulkRescheduleTarget] = useState<{ isOnline: boolean; items: BulkRescheduleItem[] } | null>(null);
   const [followUpModal, setFollowUpModal] = useState<Appt | null>(null);
   const { permission, requestPermission, notify, toasts, dismissToast } = useAdminNotifications();
   const { toast } = useToast();
@@ -2723,6 +3149,33 @@ export default function AdminAppointments() {
     );
   }, [typeFilteredOnline, filter, onlineDateFilter]);
 
+  const pendingOfflineForBulk = useMemo(() => {
+    const base =
+      offlineSessionFilter === "all"
+        ? dateFilteredOfflineForSessions
+        : dateFilteredOfflineForSessions.filter((a) => getSessionForAppointment(a) === offlineSessionFilter);
+    return base.filter(
+      (a) =>
+        a.status === "pending" ||
+        a.status === "confirmed" ||
+        a.status === "rescheduled" ||
+        a.status === "reschedule_proposed"
+    );
+  }, [dateFilteredOfflineForSessions, offlineSessionFilter]);
+
+  const pendingOnlineForBulk = useMemo(() => {
+    const base = onlineDateFilter
+      ? typeFilteredOnline.filter((a) => a.slot?.date === onlineDateFilter)
+      : typeFilteredOnline;
+    return base.filter(
+      (a) =>
+        a.status === "pending" ||
+        a.status === "confirmed" ||
+        a.status === "rescheduled" ||
+        a.status === "reschedule_proposed"
+    );
+  }, [typeFilteredOnline, onlineDateFilter]);
+
   const paginatedOffline = shownOffline.slice((offlinePage - 1) * PAGE_SIZE, offlinePage * PAGE_SIZE);
   const paginatedOnline = shownOnline.slice((onlinePage - 1) * PAGE_SIZE, onlinePage * PAGE_SIZE);
 
@@ -2801,6 +3254,25 @@ export default function AdminAppointments() {
             mutate(a);
             fetchAppts();
             loadOnline();
+          }}
+        />
+      )}
+      {bulkRescheduleTarget && (
+        <BulkRescheduleModal
+          pendingItems={bulkRescheduleTarget.items}
+          isOnline={bulkRescheduleTarget.isOnline}
+          onClose={() => setBulkRescheduleTarget(null)}
+          onCompleted={(updatedItems) => {
+            if (!bulkRescheduleTarget.isOnline) {
+              updatedItems.forEach((a) => mutate(a));
+              fetchAppts();
+            } else {
+              loadOnline();
+            }
+            toast({
+              title: "Appointments rescheduled",
+              description: `${updatedItems.length} pending appointment(s) reschedule proposal sent.`,
+            });
           }}
         />
       )}
@@ -3030,17 +3502,43 @@ export default function AdminAppointments() {
             </div>
           </div>
 
-          {/* Online Filter tabs */}
-          <div className="flex flex-wrap gap-2">
-            {["all", "pending", "rescheduled", "completed", "cancelled"].map(s => (
-              <button key={s} onClick={() => handleFilterChange(s)}
-                className={cn("px-3.5 py-1.5 rounded-xl text-sm font-medium transition-all border capitalize",
-                  filter === s
-                    ? "bg-[#D95B2F] text-white border-[#D95B2F]/5"
-                    : "bg-white border-border text-muted-foreground")}>
-                {ONLINE_STATUS_LABELS[s] || s}
-              </button>
-            ))}
+          {/* Online Filter tabs & Reschedule button */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap gap-2">
+              {["all", "pending", "rescheduled", "completed", "cancelled"].map(s => (
+                <button key={s} onClick={() => handleFilterChange(s)}
+                  className={cn("px-3.5 py-1.5 rounded-xl text-sm font-medium transition-all border capitalize cursor-pointer",
+                    filter === s
+                      ? "bg-[#D95B2F] text-white border-[#D95B2F]/5"
+                      : "bg-white border-border text-muted-foreground")}>
+                  {ONLINE_STATUS_LABELS[s] || s}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                setBulkRescheduleTarget({
+                  isOnline: true,
+                  items: pendingOnlineForBulk.map((a) => ({
+                    id: a.id,
+                    patientName: a.patient.name,
+                    patientCode: a.patient.patientCode || `A00${a.patient.id}`,
+                    date: a.slot?.date || "",
+                    timeSlot: a.slot ? `${fmtTime(a.slot.startTime)} – ${fmtTime(a.slot.endTime)}` : "",
+                  })),
+                })
+              }
+              className="inline-flex items-center gap-1.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold px-4 py-2 rounded-full shadow-xs transition-colors cursor-pointer shrink-0"
+            >
+              <CalendarClock size={13} />
+              <span>Reschedule</span>
+              {pendingOnlineForBulk.length > 0 && (
+                <span className="bg-white/25 text-white text-[11px] px-1.5 py-0.5 rounded-full leading-none">
+                  {pendingOnlineForBulk.length}
+                </span>
+              )}
+            </button>
           </div>
 
           {onlineLoading && onlineAppts.length === 0 ? (
@@ -3313,6 +3811,34 @@ export default function AdminAppointments() {
                 </span>
               </button>
             </div>
+          </div>
+
+          {/* Row 3: Bulk Reschedule button above the table */}
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() =>
+                setBulkRescheduleTarget({
+                  isOnline: false,
+                  items: pendingOfflineForBulk.map((a) => ({
+                    id: a.id,
+                    patientName: a.patientName,
+                    patientCode: (a as any).patientCode || "—",
+                    date: a.date,
+                    timeSlot: a.timeSlot,
+                  })),
+                })
+              }
+              className="inline-flex items-center gap-1.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold px-4 py-2 rounded-full shadow-xs transition-colors cursor-pointer shrink-0"
+            >
+              <CalendarClock size={13} />
+              <span>Reschedule</span>
+              {pendingOfflineForBulk.length > 0 && (
+                <span className="bg-white/25 text-white text-[11px] px-1.5 py-0.5 rounded-full leading-none">
+                  {pendingOfflineForBulk.length}
+                </span>
+              )}
+            </button>
           </div>
 
           {/* Table List with Pagination */}

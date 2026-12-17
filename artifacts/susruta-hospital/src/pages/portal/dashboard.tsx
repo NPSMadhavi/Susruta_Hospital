@@ -181,14 +181,17 @@ function playChime() {
 }
 
 const STATUS_CONFIG: Record<string, { label: string; cls: string; }> = {
-  pending:             { label: "Pending",             cls: "bg-amber-100 text-amber-700 border-amber-200" },
-  confirmed:           { label: "Pending",             cls: "bg-amber-100 text-amber-700 border-amber-200" },
-  in_queue:            { label: "In Queue",            cls: "bg-indigo-50 text-indigo-800 border-indigo-200" },
-  completed:           { label: "Completed",           cls: "bg-emerald-100 text-emerald-700 border-emerald-200" },
-  cancelled:           { label: "Cancelled",           cls: "bg-gray-100 text-gray-500 border-gray-200" },
-  rescheduled:         { label: "Rescheduled",         cls: "bg-purple-100 text-purple-700 border-purple-200" },
-  reschedule_proposed: { label: "Rescheduled",         cls: "bg-orange-100 text-orange-800 border-orange-200" },
-  reschedule_accepted: { label: "Reschedule Accepted", cls: "bg-purple-100 text-purple-700 border-purple-200" },
+  pending:             { label: "Pending",             cls: "bg-yellow-100 text-yellow-800 border-yellow-300" },
+  confirmed:           { label: "Pending",             cls: "bg-yellow-100 text-yellow-800 border-yellow-300" },
+  rescheduled:         { label: "Rescheduled",         cls: "bg-orange-100 text-orange-800 border-orange-300" },
+  reschedule_proposed: { label: "Rescheduled",         cls: "bg-orange-100 text-orange-800 border-orange-300" },
+  reschedule_accepted: { label: "Reschedule Accepted", cls: "bg-purple-100 text-purple-800 border-purple-300" },
+  arrived:             { label: "Arrived",             cls: "bg-teal-100 text-teal-800 border-teal-300" },
+  in_queue:            { label: "In Queue",            cls: "bg-indigo-100 text-indigo-800 border-indigo-300" },
+  in_progress:         { label: "In Progress",         cls: "bg-orange-100 text-orange-800 border-orange-300" },
+  completed:           { label: "Completed",           cls: "bg-green-100 text-green-800 border-green-300" },
+  cancelled:           { label: "Cancelled",           cls: "bg-red-100 text-red-800 border-red-200" },
+  missed:              { label: "Missed",              cls: "bg-gray-100 text-gray-600 border-gray-200" },
 };
 
 type AppointmentItem =
@@ -229,21 +232,17 @@ function appointmentTime(item: AppointmentItem) {
 }
 
 function AppointmentStatus({ status }: { status: string }) {
-  if (status === "in_queue") {
-    return (
-      <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold border bg-indigo-50 text-indigo-800 border-indigo-200 shrink-0">
-        {STATUS_CONFIG.in_queue.label}
-      </span>
-    );
-  }
-  return <span className={cn(
-    "inline-flex min-w-[60px] items-center justify-center gap-1 rounded-full border px-3 py-1 text-[12px] font-medium leading-[13px] capitalize",
-    (status === "pending" || status === "confirmed") ? "border-[#ffda75] bg-[#fffbeb] text-[#bd5900]" :
-    status === "completed" ? "border-[#cccfcc] bg-[#e4e6e3] text-[#505650]" :
-    status === "reschedule_proposed" ? "border-orange-300 bg-orange-100 text-orange-800" :
-    status === "reschedule_accepted" ? "border-purple-300 bg-purple-100 text-purple-800" :
-    STATUS_CONFIG[status]?.cls || "border-gray-200 bg-gray-100 text-gray-600"
-  )}>{status === "reschedule_proposed" ? "Rescheduled" : (status === "pending" || status === "confirmed") ? "Pending" : STATUS_CONFIG[status]?.label || status}</span>;
+  const cfg = STATUS_CONFIG[status];
+  const label = cfg?.label || status.replace(/_/g, " ");
+  const cls = cfg?.cls || "border-gray-200 bg-gray-100 text-gray-600";
+  return (
+    <span className={cn(
+      "inline-flex min-w-[60px] items-center justify-center gap-1 rounded-full border px-3 py-1 text-[12px] font-bold leading-[13px] capitalize shrink-0",
+      cls
+    )}>
+      {label}
+    </span>
+  );
 }
 
 function parseRescheduleOptions(item: AppointmentItem): Array<{ date: string; time: string; slotId?: number }> {
@@ -2067,19 +2066,8 @@ export default function PatientDashboard() {
                     Join Call
                   </button>
                 )
-              ) : status === "in_queue" ? (
-                <AppointmentStatus status={status} />
               ) : (
-                <span
-                  className={cn(
-                    "text-xs font-bold font-sans px-3 py-1 rounded-full border capitalize shrink-0",
-                    status === "reschedule_proposed"
-                      ? "bg-orange-100 text-orange-800 border-orange-200"
-                      : "bg-amber-100 text-amber-800 border-amber-200"
-                  )}
-                >
-                  {status === "reschedule_proposed" ? "Rescheduled" : (status === "pending" || status === "confirmed") ? "Pending" : STATUS_CONFIG[status]?.label || status}
-                </span>
+                <AppointmentStatus status={status} />
               )}
             </div>
           </div>
