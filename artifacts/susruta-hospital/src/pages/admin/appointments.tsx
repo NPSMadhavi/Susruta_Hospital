@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from "react"
 import { AdminLayout } from "@/components/admin/AdminLayout";
 import { AdminToastContainer } from "@/components/admin/AdminToast";
 import { useAdminNotifications } from "@/hooks/useAdminNotifications";
+import { useToast } from "@/hooks/use-toast";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   CheckCircle2, XCircle, Clock, Banknote, Smartphone,
@@ -1164,80 +1165,66 @@ type CancelModalTarget = {
   patientCode?: string | null;
   status: string;
   isOnline: boolean;
+  date?: string;
 };
 
 function CancelConfirmModal({
   appt,
+  isCancelling = false,
   onClose,
   onConfirm,
 }: {
   appt: CancelModalTarget;
+  isCancelling?: boolean;
   onClose: () => void;
-  onConfirm: (target: CancelModalTarget) => void;
+  onConfirm: (target: CancelModalTarget) => Promise<void> | void;
 }) {
-  const isPending = appt.status === "pending";
-  const actionName = isPending ? "Decline" : "Cancel";
   const patientId = appt.patientCode || "—";
 
   return (
-    
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-200">
-      <div className="relative bg-white rounded-2xl border border-border shadow-2xl w-full max-w-sm overflow-hidden p-6">
-
-        {/* Close Button */}
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close dialog"
-          className="absolute top-4 right-4 p-1.5 rounded-full text-muted-foreground hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
-        >
-          <X size={18} />
-        </button>
-
-        <div className="flex items-center gap-3 text-red-600 mb-3 pr-6">
-          <div className="p-3 bg-red-100 rounded-2xl">
-            <XCircle size={22} />
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-xs p-4">
+      <div className="bg-white rounded-2xl border border-[#EAE6DF] shadow-2xl w-full max-w-sm p-6 space-y-4">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-full bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+            <XCircle size={18} />
           </div>
           <div>
-            <h3 className="font-bold text-base text-foreground">
-              {actionName} Appointment
-            </h3>
-            <p className="text-xs text-muted-foreground">
-              {isPending
-                ? "The appointment request will be declined."
-                : "The appointment will be marked as cancelled."}
+            <h3 className="text-base font-bold text-[#1E293B]">Cancel Appointment</h3>
+            <p className="text-xs text-[#64748B]">
+              {appt.patientName} &bull; {patientId}
             </p>
           </div>
         </div>
-
-        <p className="text-xs text-muted-foreground leading-relaxed my-4">
-          Are you sure you want to {actionName.toLowerCase()} the appointment for{" "}
-          <span className="font-bold text-foreground">{appt.patientName}</span> ({patientId})?
+        <p className="text-sm text-[#475569]">
+          Are you sure you want to cancel this appointment
+          {appt.date ? (
+            <>
+              {" "}for <span className="font-semibold text-[#1E293B]">{appt.date}</span>
+            </>
+          ) : null}
+          ?
         </p>
-
-        <div className="flex gap-2 justify-end mt-6">
+        <div className="flex items-center justify-end gap-2.5 pt-2">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2.5 rounded-xl border border-border text-xs font-semibold text-muted-foreground hover:bg-muted transition-colors cursor-pointer"
+            disabled={isCancelling}
+            className="px-4 py-2 rounded-xl border border-[#E5E2DC] text-xs font-semibold text-[#475569] hover:bg-[#FAF9F6] cursor-pointer disabled:opacity-60"
           >
-            Cancel
+            Keep Appointment
           </button>
-
           <button
             type="button"
-            onClick={() => {
-              onConfirm(appt);
-              onClose();
-            }}
-            className="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition-colors shadow-sm cursor-pointer"
+            onClick={() => onConfirm(appt)}
+            disabled={isCancelling}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
           >
-            {actionName}
+            {isCancelling && <Loader2 size={13} className="animate-spin" />}
+            Cancel Appointment
           </button>
         </div>
       </div>
     </div>
-
   );
 }
 
@@ -2285,6 +2272,7 @@ export default function AdminAppointments() {
   const [rescheduleModal, setRescheduleModal] = useState<Appt | null>(null);
   const [followUpModal, setFollowUpModal] = useState<Appt | null>(null);
   const { permission, requestPermission, notify, toasts, dismissToast } = useAdminNotifications();
+  const { toast } = useToast();
   const notifyRef = useRef(notify);
   useEffect(() => { notifyRef.current = notify; }, [notify]);
   const queryClient = useQueryClient();
@@ -2557,28 +2545,58 @@ export default function AdminAppointments() {
   }
 
   async function confirmCancel(target: CancelModalTarget) {
+    if (updatingId === target.id) return;
+    setUpdatingId(target.id);
     if (target.isOnline) {
       try {
-        await fetch(`${BASE}/api/online-appointments/admin/${target.id}/cancel`, {
+        const res = await fetch(`${BASE}/api/online-appointments/admin/${target.id}/cancel`, {
           method: "PATCH",
           credentials: "include",
         });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error(data?.message || "Cancel failed. Please try again.");
+        }
+        setCancellingAppt(null);
         setOnlineAppts(prev => prev.map(a => a.id === target.id ? { ...a, status: "cancelled", joinEnabled: false } : a));
         loadOnline();
-      } catch (err) {
+        toast({
+          title: "Appointment cancelled",
+          description: `${target.patientName}'s appointment has been cancelled.`,
+        });
+      } catch (err: any) {
         console.error("Failed to cancel online appointment:", err);
-        setOnlineErr("Cancel failed. Please try again.");
+        setOnlineErr(err?.message || "Cancel failed. Please try again.");
+        toast({
+          title: "Cancel failed",
+          description: err?.message || "Could not cancel appointment.",
+          variant: "destructive",
+        });
+      } finally {
+        setUpdatingId(null);
       }
     } else {
       try {
-        const updated = await apiFetch(`/appointments/${target.id}`, {
+        const updated = await apiFetch(`/appointments/${target.id}/cancel`, {
           method: "PATCH",
-          body: JSON.stringify({ status: "cancelled" }),
         });
+        setCancellingAppt(null);
         mutate(updated);
-        fetchAppts();
-      } catch (err) {
+        await fetchAppts();
+        toast({
+          title: "Appointment cancelled",
+          description: `${target.patientName}'s appointment has been cancelled.`,
+        });
+      } catch (err: any) {
         console.error("Failed to cancel offline appointment:", err);
+        setOfflineErr(err?.message || "Could not cancel appointment.");
+        toast({
+          title: "Cancel failed",
+          description: err?.message || "Could not cancel appointment.",
+          variant: "destructive",
+        });
+      } finally {
+        setUpdatingId(null);
       }
     }
   }
@@ -2770,6 +2788,7 @@ export default function AdminAppointments() {
       {cancellingAppt && (
         <CancelConfirmModal
           appt={cancellingAppt}
+          isCancelling={updatingId === cancellingAppt.id}
           onClose={() => setCancellingAppt(null)}
           onConfirm={confirmCancel}
         />
@@ -3050,6 +3069,7 @@ export default function AdminAppointments() {
                   patientCode: code,
                   status: onlineAppt.status,
                   isOnline: true,
+                  date: onlineAppt.slot?.date,
                 });
               }}
               onReschedule={(onlineAppt) => {
@@ -3340,6 +3360,7 @@ export default function AdminAppointments() {
                 patientCode: (appt as any).patientCode || "—",
                 status: appt.status,
                 isOnline: false,
+                date: appt.date,
               })}
                 onDelete={(appt) => setDeletingOfflineAppt(appt)}
                 onArrive={arrive}

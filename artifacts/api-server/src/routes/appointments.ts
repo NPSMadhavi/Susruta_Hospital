@@ -18,6 +18,9 @@ import {
   arriveAppointmentLifecycle,
   payAppointmentLifecycle,
   sendAppointmentToDoctorLifecycle,
+  lockAppointmentQueue,
+  promoteInhouseQueue as promoteInhouseQueueShared,
+  broadcastInhousePromotions as broadcastInhousePromotionsShared,
   type QueueLifecycleDeps,
 } from "../lib/appointment-queue-service";
 
@@ -2407,6 +2410,70 @@ router.patch("/:id", requireAdmin, async (req, res) => {
   res.json(serialized);
 });
 
+// ── Admin: Cancel Appointment (preserves record with status="cancelled") ──
+router.patch("/:id/cancel", requireAdmin, async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (isNaN(id)) {
+    res.status(400).json({ error: "invalid_id" });
+    return;
+  }
+
+  const lifecycleDeps = getQueueLifecycleDeps();
+  const result = await db.transaction(async (tx) => {
+    const scheduledDate = await lockAppointmentQueue(tx, id);
+    if (!scheduledDate) return { errorStatus: 404 as const, error: "not_found", message: "Appointment not found." };
+    await tx.execute(sql`SELECT id FROM public.appointments WHERE id = ${id} AND delete_column = 0 FOR UPDATE`);
+    const [appt] = await tx
+      .select()
+      .from(appointmentsTable)
+      .where(and(eq(appointmentsTable.id, id), eq(appointmentsTable.deleteColumn, 0)));
+
+    if (!appt) {
+      return { errorStatus: 404 as const, error: "not_found", message: "Appointment not found." };
+    }
+    if (appt.date !== scheduledDate) {
+      return { errorStatus: 409 as const, error: "schedule_changed", message: "The appointment was rescheduled. Refresh and try again." };
+    }
+    if (appt.status === "completed") {
+      return { errorStatus: 400 as const, error: "invalid_status", message: "Completed appointments cannot be cancelled." };
+    }
+    if (appt.status === "in_progress") {
+      return { errorStatus: 409 as const, error: "consultation_in_progress", message: "Complete the consultation before changing this appointment." };
+    }
+    if (appt.status === "cancelled") {
+      return { alreadyCancelled: true, updated: appt };
+    }
+
+    const [updated] = await tx
+      .update(appointmentsTable)
+      .set({
+        status: "cancelled",
+        cancelledAt: new Date(),
+      })
+      .where(eq(appointmentsTable.id, id))
+      .returning();
+
+    const promoted = await promoteInhouseQueueShared(tx, appt.date, lifecycleDeps);
+
+    return { alreadyCancelled: false, updated, promoted };
+  });
+
+  if ("errorStatus" in result && result.errorStatus) {
+    res.status(result.errorStatus).json({ error: result.error, message: result.message });
+    return;
+  }
+
+  if (!result.alreadyCancelled && result.updated) {
+    if (result.updated.patientId) notifyPatientAppointmentUpdated(result.updated.patientId);
+    broadcastInHouseQueueUpdated({ id: result.updated.id, status: "cancelled" });
+    notifyAdminAppointmentUpdated({ id: result.updated.id, status: "cancelled" });
+    broadcastAppointmentUpdated({ id: result.updated.id, status: "cancelled" });
+    await broadcastInhousePromotionsShared(result.promoted || [], notifyAdminAppointmentUpdated);
+  }
+  const serialized = await getFullAppointment(id, req);
+  res.json(serialized);
+});
+
 // ── Admin: Mark Arrived ───────────────────────────────────────
 router.patch("/:id/arrive", requireAdmin, async (req, res) => {
   const id = parseInt(req.params.id, 10);
@@ -2421,6 +2488,70 @@ router.patch("/:id/arrive", requireAdmin, async (req, res) => {
     return;
   }
 
+  const serialized = await getFullAppointment(id, req);
+  res.json(serialized);
+});
+
+// ── Admin: Cancel Appointment (preserves record with status="cancelled") ──
+router.patch("/:id/cancel", requireAdmin, async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (isNaN(id)) {
+    res.status(400).json({ error: "invalid_id" });
+    return;
+  }
+
+  const lifecycleDeps = getQueueLifecycleDeps();
+  const result = await db.transaction(async (tx) => {
+    const scheduledDate = await lockAppointmentQueue(tx, id);
+    if (!scheduledDate) return { errorStatus: 404 as const, error: "not_found", message: "Appointment not found." };
+    await tx.execute(sql`SELECT id FROM public.appointments WHERE id = ${id} AND delete_column = 0 FOR UPDATE`);
+    const [appt] = await tx
+      .select()
+      .from(appointmentsTable)
+      .where(and(eq(appointmentsTable.id, id), eq(appointmentsTable.deleteColumn, 0)));
+
+    if (!appt) {
+      return { errorStatus: 404 as const, error: "not_found", message: "Appointment not found." };
+    }
+    if (appt.date !== scheduledDate) {
+      return { errorStatus: 409 as const, error: "schedule_changed", message: "The appointment was rescheduled. Refresh and try again." };
+    }
+    if (appt.status === "completed") {
+      return { errorStatus: 400 as const, error: "invalid_status", message: "Completed appointments cannot be cancelled." };
+    }
+    if (appt.status === "in_progress") {
+      return { errorStatus: 409 as const, error: "consultation_in_progress", message: "Complete the consultation before changing this appointment." };
+    }
+    if (appt.status === "cancelled") {
+      return { alreadyCancelled: true, updated: appt };
+    }
+
+    const [updated] = await tx
+      .update(appointmentsTable)
+      .set({
+        status: "cancelled",
+        cancelledAt: new Date(),
+      })
+      .where(eq(appointmentsTable.id, id))
+      .returning();
+
+    const promoted = await promoteInhouseQueueShared(tx, appt.date, lifecycleDeps);
+
+    return { alreadyCancelled: false, updated, promoted };
+  });
+
+  if ("errorStatus" in result && result.errorStatus) {
+    res.status(result.errorStatus).json({ error: result.error, message: result.message });
+    return;
+  }
+
+  if (!result.alreadyCancelled && result.updated) {
+    if (result.updated.patientId) notifyPatientAppointmentUpdated(result.updated.patientId);
+    broadcastInHouseQueueUpdated({ id: result.updated.id, status: "cancelled" });
+    notifyAdminAppointmentUpdated({ id: result.updated.id, status: "cancelled" });
+    broadcastAppointmentUpdated({ id: result.updated.id, status: "cancelled" });
+    await broadcastInhousePromotionsShared(result.promoted || [], notifyAdminAppointmentUpdated);
+  }
   const serialized = await getFullAppointment(id, req);
   res.json(serialized);
 });
@@ -2467,6 +2598,70 @@ router.patch("/:id/send-to-doctor", requireAdmin, async (req, res) => {
     return;
   }
 
+  const serialized = await getFullAppointment(id, req);
+  res.json(serialized);
+});
+
+// ── Admin: Cancel Appointment (preserves record with status="cancelled") ──
+router.patch("/:id/cancel", requireAdmin, async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (isNaN(id)) {
+    res.status(400).json({ error: "invalid_id" });
+    return;
+  }
+
+  const lifecycleDeps = getQueueLifecycleDeps();
+  const result = await db.transaction(async (tx) => {
+    const scheduledDate = await lockAppointmentQueue(tx, id);
+    if (!scheduledDate) return { errorStatus: 404 as const, error: "not_found", message: "Appointment not found." };
+    await tx.execute(sql`SELECT id FROM public.appointments WHERE id = ${id} AND delete_column = 0 FOR UPDATE`);
+    const [appt] = await tx
+      .select()
+      .from(appointmentsTable)
+      .where(and(eq(appointmentsTable.id, id), eq(appointmentsTable.deleteColumn, 0)));
+
+    if (!appt) {
+      return { errorStatus: 404 as const, error: "not_found", message: "Appointment not found." };
+    }
+    if (appt.date !== scheduledDate) {
+      return { errorStatus: 409 as const, error: "schedule_changed", message: "The appointment was rescheduled. Refresh and try again." };
+    }
+    if (appt.status === "completed") {
+      return { errorStatus: 400 as const, error: "invalid_status", message: "Completed appointments cannot be cancelled." };
+    }
+    if (appt.status === "in_progress") {
+      return { errorStatus: 409 as const, error: "consultation_in_progress", message: "Complete the consultation before changing this appointment." };
+    }
+    if (appt.status === "cancelled") {
+      return { alreadyCancelled: true, updated: appt };
+    }
+
+    const [updated] = await tx
+      .update(appointmentsTable)
+      .set({
+        status: "cancelled",
+        cancelledAt: new Date(),
+      })
+      .where(eq(appointmentsTable.id, id))
+      .returning();
+
+    const promoted = await promoteInhouseQueueShared(tx, appt.date, lifecycleDeps);
+
+    return { alreadyCancelled: false, updated, promoted };
+  });
+
+  if ("errorStatus" in result && result.errorStatus) {
+    res.status(result.errorStatus).json({ error: result.error, message: result.message });
+    return;
+  }
+
+  if (!result.alreadyCancelled && result.updated) {
+    if (result.updated.patientId) notifyPatientAppointmentUpdated(result.updated.patientId);
+    broadcastInHouseQueueUpdated({ id: result.updated.id, status: "cancelled" });
+    notifyAdminAppointmentUpdated({ id: result.updated.id, status: "cancelled" });
+    broadcastAppointmentUpdated({ id: result.updated.id, status: "cancelled" });
+    await broadcastInhousePromotionsShared(result.promoted || [], notifyAdminAppointmentUpdated);
+  }
   const serialized = await getFullAppointment(id, req);
   res.json(serialized);
 });
@@ -2689,6 +2884,70 @@ router.patch("/:id/reschedule", requireAdmin, async (req, res) => {
   res.json(serialized);
 });
 
+// ── Admin: Cancel Appointment (preserves record with status="cancelled") ──
+router.patch("/:id/cancel", requireAdmin, async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (isNaN(id)) {
+    res.status(400).json({ error: "invalid_id" });
+    return;
+  }
+
+  const lifecycleDeps = getQueueLifecycleDeps();
+  const result = await db.transaction(async (tx) => {
+    const scheduledDate = await lockAppointmentQueue(tx, id);
+    if (!scheduledDate) return { errorStatus: 404 as const, error: "not_found", message: "Appointment not found." };
+    await tx.execute(sql`SELECT id FROM public.appointments WHERE id = ${id} AND delete_column = 0 FOR UPDATE`);
+    const [appt] = await tx
+      .select()
+      .from(appointmentsTable)
+      .where(and(eq(appointmentsTable.id, id), eq(appointmentsTable.deleteColumn, 0)));
+
+    if (!appt) {
+      return { errorStatus: 404 as const, error: "not_found", message: "Appointment not found." };
+    }
+    if (appt.date !== scheduledDate) {
+      return { errorStatus: 409 as const, error: "schedule_changed", message: "The appointment was rescheduled. Refresh and try again." };
+    }
+    if (appt.status === "completed") {
+      return { errorStatus: 400 as const, error: "invalid_status", message: "Completed appointments cannot be cancelled." };
+    }
+    if (appt.status === "in_progress") {
+      return { errorStatus: 409 as const, error: "consultation_in_progress", message: "Complete the consultation before changing this appointment." };
+    }
+    if (appt.status === "cancelled") {
+      return { alreadyCancelled: true, updated: appt };
+    }
+
+    const [updated] = await tx
+      .update(appointmentsTable)
+      .set({
+        status: "cancelled",
+        cancelledAt: new Date(),
+      })
+      .where(eq(appointmentsTable.id, id))
+      .returning();
+
+    const promoted = await promoteInhouseQueueShared(tx, appt.date, lifecycleDeps);
+
+    return { alreadyCancelled: false, updated, promoted };
+  });
+
+  if ("errorStatus" in result && result.errorStatus) {
+    res.status(result.errorStatus).json({ error: result.error, message: result.message });
+    return;
+  }
+
+  if (!result.alreadyCancelled && result.updated) {
+    if (result.updated.patientId) notifyPatientAppointmentUpdated(result.updated.patientId);
+    broadcastInHouseQueueUpdated({ id: result.updated.id, status: "cancelled" });
+    notifyAdminAppointmentUpdated({ id: result.updated.id, status: "cancelled" });
+    broadcastAppointmentUpdated({ id: result.updated.id, status: "cancelled" });
+    await broadcastInhousePromotionsShared(result.promoted || [], notifyAdminAppointmentUpdated);
+  }
+  const serialized = await getFullAppointment(id, req);
+  res.json(serialized);
+});
+
 // ── Admin: Set Follow-up Date ─────────────────────────────────
 router.patch("/:id/followup", requireAdmin, async (req, res) => {
   const id = parseInt(req.params.id);
@@ -2703,6 +2962,70 @@ router.patch("/:id/followup", requireAdmin, async (req, res) => {
     notifyPatientAppointmentUpdated(updated.patientId);
   }
   broadcastInHouseQueueUpdated({ id: updated.id, status: updated.status, paymentStatus: updated.paymentStatus });
+  const serialized = await getFullAppointment(id, req);
+  res.json(serialized);
+});
+
+// ── Admin: Cancel Appointment (preserves record with status="cancelled") ──
+router.patch("/:id/cancel", requireAdmin, async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (isNaN(id)) {
+    res.status(400).json({ error: "invalid_id" });
+    return;
+  }
+
+  const lifecycleDeps = getQueueLifecycleDeps();
+  const result = await db.transaction(async (tx) => {
+    const scheduledDate = await lockAppointmentQueue(tx, id);
+    if (!scheduledDate) return { errorStatus: 404 as const, error: "not_found", message: "Appointment not found." };
+    await tx.execute(sql`SELECT id FROM public.appointments WHERE id = ${id} AND delete_column = 0 FOR UPDATE`);
+    const [appt] = await tx
+      .select()
+      .from(appointmentsTable)
+      .where(and(eq(appointmentsTable.id, id), eq(appointmentsTable.deleteColumn, 0)));
+
+    if (!appt) {
+      return { errorStatus: 404 as const, error: "not_found", message: "Appointment not found." };
+    }
+    if (appt.date !== scheduledDate) {
+      return { errorStatus: 409 as const, error: "schedule_changed", message: "The appointment was rescheduled. Refresh and try again." };
+    }
+    if (appt.status === "completed") {
+      return { errorStatus: 400 as const, error: "invalid_status", message: "Completed appointments cannot be cancelled." };
+    }
+    if (appt.status === "in_progress") {
+      return { errorStatus: 409 as const, error: "consultation_in_progress", message: "Complete the consultation before changing this appointment." };
+    }
+    if (appt.status === "cancelled") {
+      return { alreadyCancelled: true, updated: appt };
+    }
+
+    const [updated] = await tx
+      .update(appointmentsTable)
+      .set({
+        status: "cancelled",
+        cancelledAt: new Date(),
+      })
+      .where(eq(appointmentsTable.id, id))
+      .returning();
+
+    const promoted = await promoteInhouseQueueShared(tx, appt.date, lifecycleDeps);
+
+    return { alreadyCancelled: false, updated, promoted };
+  });
+
+  if ("errorStatus" in result && result.errorStatus) {
+    res.status(result.errorStatus).json({ error: result.error, message: result.message });
+    return;
+  }
+
+  if (!result.alreadyCancelled && result.updated) {
+    if (result.updated.patientId) notifyPatientAppointmentUpdated(result.updated.patientId);
+    broadcastInHouseQueueUpdated({ id: result.updated.id, status: "cancelled" });
+    notifyAdminAppointmentUpdated({ id: result.updated.id, status: "cancelled" });
+    broadcastAppointmentUpdated({ id: result.updated.id, status: "cancelled" });
+    await broadcastInhousePromotionsShared(result.promoted || [], notifyAdminAppointmentUpdated);
+  }
   const serialized = await getFullAppointment(id, req);
   res.json(serialized);
 });
