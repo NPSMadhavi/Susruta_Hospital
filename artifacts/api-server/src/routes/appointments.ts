@@ -356,7 +356,7 @@ export function notifyAdminAccountDeletionRequestCancelled(deletionRequest: any)
   }
 }
 
-export function notifyAdminAppointmentUpdated(payload: { id: number; status?: string; paymentStatus?: string }) {
+export function notifyAdminAppointmentUpdated(payload: { id: number; status?: string; paymentStatus?: string; type?: string }) {
   const msg = JSON.stringify({ type: "appointment_updated", ...payload });
   for (const client of sseClients) {
     try { client.write(`data: ${msg}\n\n`); } catch { sseClients.delete(client); }
@@ -2640,7 +2640,7 @@ router.patch("/:id", requireAdmin, async (req, res) => {
             statusLabel: "Cancelled",
           }),
       }).catch(() => {});
-    } else if (parsed.data.status === "completed") {
+    } else if ((parsed.data.status as string) === "completed") {
       cancelAppointmentReminders("offline", updated.id, "consultation_completed").catch(() => {});
       createPatientNotification({
         patientId: updated.patientId,
@@ -2653,7 +2653,7 @@ router.patch("/:id", requireAdmin, async (req, res) => {
         navTarget: `appointments:${updated.id}`,
         dedupeKey: `appt_completed:offline:${updated.id}`,
       }).catch(() => {});
-    } else if (parsed.data.status === "in_progress") {
+    } else if ((parsed.data.status as string) === "in_progress") {
       createPatientNotification({
         patientId: updated.patientId,
         appointmentId: updated.id,

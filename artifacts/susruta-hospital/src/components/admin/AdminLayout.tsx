@@ -34,7 +34,7 @@ async function adminFetch(path: string, init?: RequestInit) {
   return r.json();
 }
 
-export function AdminLayout({ children }: { children: React.ReactNode }) {
+export function AdminLayout({ children }: { children: React.ReactNode; title?: string }) {
   const [location] = useLocation();
   const { data: admin, isLoading, isError } = useGetAdminMe({ query: { retry: false }});
   const logoutMutation = useAdminLogout();

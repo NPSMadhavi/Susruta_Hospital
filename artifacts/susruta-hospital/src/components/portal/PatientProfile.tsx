@@ -28,7 +28,6 @@ export interface PatientProfileData {
   avatarUrl?: string | null;
   email: string;
   phone: string | null;
-  avatarUrl?: string | null;
   emailVerified?: boolean;
 }
 

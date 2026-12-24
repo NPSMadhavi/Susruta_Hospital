@@ -263,10 +263,12 @@ async function processSingleReminder(reminder: typeof appointmentRemindersTable.
       isEligible = true;
       appointmentDate = formatDateLong(appt.date);
       appointmentTimings = appt.timeSlot || formatTime12h(parseStartTime24h(appt.timeSlot, appt.sessionName));
-      const [pat] = await db.select().from(patientsTable).where(eq(patientsTable.id, appt.patientId));
-      if (pat) {
-        patientEmail = pat.email;
-        patientName = pat.name;
+      if (appt.patientId) {
+        const [pat] = await db.select().from(patientsTable).where(eq(patientsTable.id, appt.patientId));
+        if (pat) {
+          patientEmail = pat.email;
+          patientName = pat.name;
+        }
       }
     }
   } else {
@@ -282,10 +284,12 @@ async function processSingleReminder(reminder: typeof appointmentRemindersTable.
         appointmentDate = formatDateLong(slot.date);
         appointmentTimings = `${formatTime12h(slot.startTime)} – ${formatTime12h(slot.endTime)}`;
       }
-      const [pat] = await db.select().from(patientsTable).where(eq(patientsTable.id, appt.patientId));
-      if (pat) {
-        patientEmail = pat.email;
-        patientName = pat.name;
+      if (appt.patientId) {
+        const [pat] = await db.select().from(patientsTable).where(eq(patientsTable.id, appt.patientId));
+        if (pat) {
+          patientEmail = pat.email;
+          patientName = pat.name;
+        }
       }
     }
   }

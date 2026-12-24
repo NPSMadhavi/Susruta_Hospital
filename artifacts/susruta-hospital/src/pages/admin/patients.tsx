@@ -23,6 +23,7 @@ interface Patient {
   address?: string | null;
   email: string | null;
   phone: string | null;
+  avatarUrl?: string | null;
   emailVerified: boolean;
   createdAt: string;
 }
