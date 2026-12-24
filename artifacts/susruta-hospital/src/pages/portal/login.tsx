@@ -9,7 +9,7 @@ import { executeRecaptcha, RecaptchaLegalNotice } from "@/lib/recaptcha";
 
 type Mode = "login" | "register" | "forgot" | "reset";
 
-const defaultForm = { name: "", age: "", gender: "", address: "", email: "", phone: "", countryCode: "IN", confirmPassword: "", password: "" };
+const defaultForm = { name: "", dateOfBirth: "", gender: "", address: "", email: "", phone: "", countryCode: "IN", confirmPassword: "", password: "" };
 
 async function detectCountryCode(): Promise<string> {
   try {
@@ -142,8 +142,14 @@ export default function PortalLogin() {
     e.preventDefault();
     setError("");
     if (mode === "register") {
-      if (!form.age || isNaN(Number(form.age)) || Number(form.age) < 1 || Number(form.age) > 120) {
-        setError("Please enter a valid age between 1 and 120.");
+      if (!form.dateOfBirth) {
+        setError("Please select your date of birth.");
+        return;
+      }
+      const dobDate = new Date(form.dateOfBirth);
+      const today = new Date();
+      if (isNaN(dobDate.getTime()) || dobDate > today) {
+        setError("Please enter a valid date of birth.");
         return;
       }
       if (!form.gender) {
@@ -170,7 +176,7 @@ export default function PortalLogin() {
         const recaptchaToken = await executeRecaptcha("patient_register");
         await patientApi.register({
           name: form.name.trim(),
-          age: Number(form.age),
+          dateOfBirth: form.dateOfBirth,
           gender: form.gender,
           address: form.address.trim(),
           email: normalizedEmail,
@@ -469,22 +475,16 @@ export default function PortalLogin() {
                           </div>
                         </div>
 
-                        {/* Age & Gender */}
+                        {/* Date of Birth & Gender */}
                         <div className="grid grid-cols-2 gap-3">
                           <div>
-                            <label className="block text-sm font-medium text-foreground/80 mb-1.5">Age *</label>
+                            <label className="block text-sm font-medium text-foreground/80 mb-1.5">Date of Birth *</label>
                             <input
-                              type="text"
-                              inputMode="numeric"
-                              pattern="[0-9]*"
+                              type="date"
                               required
-                              maxLength={3}
-                              value={form.age ?? ""}
-                              onChange={(e) => {
-                                const val = e.target.value.replace(/\D/g, "").slice(0, 3);
-                                setForm(f => ({ ...f, age: val }));
-                              }}
-                              placeholder="Age (e.g. 35)"
+                              max={new Date().toISOString().split("T")[0]}
+                              value={form.dateOfBirth ?? ""}
+                              onChange={(e) => setForm(f => ({ ...f, dateOfBirth: e.target.value }))}
                               className="w-full px-3.5 py-3 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all"
                               style={inputStyle}
                             />

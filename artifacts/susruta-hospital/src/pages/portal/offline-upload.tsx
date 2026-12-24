@@ -135,7 +135,10 @@ export default function OfflineUploadPage() {
         // 1. Request upload URL from storage endpoint
         const reqRes = await fetch(`${API_BASE}/storage/uploads/request-url`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            "x-upload-token": token,
+          },
           credentials: "include",
           body: JSON.stringify({
             name: file.name,

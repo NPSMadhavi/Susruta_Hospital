@@ -23,6 +23,8 @@ import { notifyAdminCallEnded, notifyAdminAppointmentUpdated, promoteNextInSessi
 import { notifyPatientAppointmentUpdated } from "./patient";
 import { broadcastAppointmentUpdated, broadcastInHouseQueueUpdated, addAppointmentSseClient } from "../lib/appointmentSse";
 import { formatToken } from "../lib/token-utils";
+import { createPatientNotification, dispatchPatientEvent, NOTIFICATION_EVENT_TYPES } from "../lib/notification-service";
+import { sendDocumentOrPrescriptionEmail } from "../lib/email";
 import { addDonationSseClient, broadcastDonationUpdate } from "../lib/donationSse";
 import {
   streamPrescriptionDownload,
@@ -338,7 +340,7 @@ router.get("/all-appointments", requireDoctor, async (_req, res) => {
       ))
       .where(and(
         eq(appointmentsTable.deleteColumn, 0),
-        inArray(appointmentsTable.status, ["in_progress", "completed"])
+        inArray(appointmentsTable.status, ["pending", "confirmed", "arrived", "in_queue", "in_progress", "completed"])
       ))
       .orderBy(desc(appointmentsTable.date), desc(appointmentsTable.createdAt)),
   ]);
@@ -386,6 +388,7 @@ router.get("/all-appointments", requireDoctor, async (_req, res) => {
       documents: r.appt.documents,
       patientDocs: docsByPatient.get(r.patient.id) ?? [],
       joinEnabled: r.appt.joinEnabled,
+      nextNotifiedAt: r.appt.nextNotifiedAt?.toISOString() ?? null,
       createdAt: r.appt.createdAt.toISOString(),
       date: r.slot.date,
       timeLabel: `${fmtTime(r.slot.startTime)} – ${fmtTime(r.slot.endTime)}`,
@@ -411,7 +414,7 @@ router.get("/all-appointments", requireDoctor, async (_req, res) => {
   });
 
   const offline = offlineRows
-    .filter((r) => r.appt.status === "in_progress" || r.appt.status === "completed")
+    .filter((r) => ["pending", "confirmed", "arrived", "in_queue", "in_progress", "completed"].includes(r.appt.status))
     .map((r) => {
     const pCode = r.patient?.patientCode || (r.appt.patientId ? `P${String(r.appt.patientId).padStart(3, "0")}` : `P${String(r.appt.id).padStart(3, "0")}`);
     const patId = r.patient?.id;
@@ -877,7 +880,7 @@ router.patch("/offline-appointments/:id/done", requireDoctor, async (req, res) =
       return {
         errorStatus: 400 as const,
         error: "invalid_status",
-        message: "Only an In Progress appointment can be marked as Visit Completed.",
+        message: "Only an In Progress appointment can be marked as Consultation Completed.",
       };
     }
 
@@ -998,6 +1001,28 @@ router.patch("/offline-appointments/:id/notes", requireDoctor, async (req, res) 
   }
 
   invalidateCachedPrescriptionPdf({ rxId: savedRx?.id, type: "offline", appointmentId: id });
+  if (updated.patientId || updated.patientEmail) {
+    dispatchPatientEvent({
+      patientId: updated.patientId,
+      recipientEmail: updated.patientEmail,
+      appointmentId: id,
+      appointmentType: "offline",
+      notificationType: NOTIFICATION_EVENT_TYPES.PRESCRIPTION_UPLOADED,
+      title: "New Prescription Available",
+      message: `Your prescription for your consultation on ${updated.date} is now available in your portal.`,
+      relatedEntity: "prescription",
+      navTarget: "prescriptions",
+      dedupeKey: `rx_available:offline:${id}:${savedRx?.id ?? "0"}`,
+      sendEmail: (email) =>
+        sendDocumentOrPrescriptionEmail({
+          to: email,
+          patientName: updated.patientName,
+          eventType: "PRESCRIPTION_UPLOADED",
+          date: updated.date,
+          consultationType: "offline",
+        }),
+    }).catch(() => {});
+  }
 
   res.json({
     ok: true,
@@ -1138,6 +1163,7 @@ router.get("/patients", requireDoctor, async (_req, res) => {
       phone: p.phone ?? null,
       age: p.age ?? null,
       gender: p.gender ?? null,
+      avatarUrl: p.avatarUrl ?? null,
       createdAt: p.createdAt.toISOString(),
       documents: docs
         .filter(d => d.patientId === p.id)

@@ -36,7 +36,7 @@ import {
   registerNewPatientWithNextId,
 } from "../lib/patient-id";
 import { verifyRecaptcha } from "../lib/recaptcha";
-import { logAuditEvent, maskEmail } from "../lib/audit-logger";
+import { logAuditEvent, maskEmail, computeFieldChanges } from "../lib/audit-logger";
 import { getFrontendUrl } from "./patient";
 
 const router = Router();
@@ -56,6 +56,18 @@ const SETTINGS_FIELDS = [
 router.post("/login", verifyRecaptcha("admin_login"), async (req, res) => {
   const { username, password } = req.body;
   if (username !== ADMIN_USERNAME || password !== ADMIN_PASSWORD) {
+    res.locals.auditLogged = true;
+    await logAuditEvent({
+      action: "ADMIN_LOGIN_FAILED",
+      module: "auth",
+      portal: "Admin Portal",
+      actorName: typeof username === "string" ? username : "Unknown",
+      actorRole: "admin",
+      targetType: "admin",
+      entityLabel: typeof username === "string" ? username : "Admin",
+      status: "failure",
+      ipAddress: req.ip || null,
+    }).catch(() => {});
     res.status(401).json({ error: "invalid_credentials", message: "Invalid username or password" });
     return;
   }
@@ -66,6 +78,18 @@ router.post("/login", verifyRecaptcha("admin_login"), async (req, res) => {
     sameSite: "lax",
     maxAge: 7 * 24 * 60 * 60 * 1000,
   });
+  res.locals.auditLogged = true;
+  await logAuditEvent({
+    action: "ADMIN_LOGIN_SUCCESS",
+    module: "auth",
+    portal: "Admin Portal",
+    actorName: ADMIN_USERNAME,
+    actorRole: "admin",
+    targetType: "admin",
+    entityLabel: ADMIN_USERNAME,
+    status: "success",
+    ipAddress: req.ip || null,
+  }).catch(() => {});
   res.json({ success: true, message: "Logged in successfully" });
 });
 
@@ -75,6 +99,18 @@ router.post("/logout", async (req, res) => {
     await deleteAdminSession(token);
     res.clearCookie("admin_session");
   }
+  res.locals.auditLogged = true;
+  await logAuditEvent({
+    action: "ADMIN_LOGOUT",
+    module: "auth",
+    portal: "Admin Portal",
+    actorName: ADMIN_USERNAME,
+    actorRole: "admin",
+    targetType: "admin",
+    entityLabel: ADMIN_USERNAME,
+    status: "success",
+    ipAddress: req.ip || null,
+  }).catch(() => {});
   res.json({ success: true, message: "Logged out" });
 });
 
@@ -150,10 +186,27 @@ function serializeSettings(s: typeof siteSettingsTable.$inferSelect) {
   };
 }
 
-router.get("/settings", async (_req, res) => {
+function serializePublicSettings(s: typeof siteSettingsTable.$inferSelect) {
+  return {
+    testimonialsEnabled: s.testimonialsEnabled,
+    appointmentBookingEnabled: s.appointmentBookingEnabled,
+    clinicPhone1: s.clinicPhone1,
+    clinicPhone2: s.clinicPhone2,
+    clinicEmail: s.clinicEmail,
+    clinicAddress: s.clinicAddress,
+    workingHours: s.workingHours,
+    meetingLink: s.meetingLink ?? null,
+    phonepeQrObjectPath: s.phonepeQrObjectPath ?? null,
+  };
+}
+
+router.get("/settings", async (req, res) => {
   try {
     const settings = await getOrCreateSettings();
-    res.json(serializeSettings(settings));
+    const token = req.cookies?.admin_session || req.headers.authorization?.replace("Bearer ", "");
+    const { verifyAdminSession } = await import("../lib/auth");
+    const isAdmin = token ? await verifyAdminSession(token) : false;
+    res.json(isAdmin ? serializeSettings(settings) : serializePublicSettings(settings));
   } catch (err: any) {
     console.error("[Admin Settings GET Error]:", err);
     res.status(500).json({
@@ -241,11 +294,33 @@ router.patch("/settings", requireAdmin, async (req, res) => {
     updates.updatedAt = new Date();
 
     const existing = await getOrCreateSettings();
-    const [updated] = await db
-      .update(siteSettingsTable)
-      .set(updates)
-      .where(eq(siteSettingsTable.id, existing.id))
-      .returning();
+    const updated = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(siteSettingsTable)
+        .set(updates)
+        .where(eq(siteSettingsTable.id, existing.id))
+        .returning();
+
+      const changes = computeFieldChanges(existing as any, row as any, SETTINGS_FIELDS as unknown as string[]);
+      res.locals.auditLogged = true;
+      await logAuditEvent(
+        {
+          action: "ADMIN_SETTINGS_UPDATED",
+          module: "settings",
+          portal: "Admin Portal",
+          actorName: ADMIN_USERNAME,
+          actorRole: "admin",
+          targetType: "settings",
+          targetId: row.id,
+          entityLabel: "Hospital Settings",
+          status: "success",
+          changes,
+          ipAddress: req.ip || null,
+        },
+        tx
+      );
+      return row;
+    });
 
     if (inhouseAdminPasswordUpdated) {
       await deleteAllInHouseAdminSessions();
@@ -328,6 +403,7 @@ router.get("/patients", requireAdmin, async (_req, res) => {
         email: patientsTable.email,
         phone: patientsTable.phone,
         address: patientsTable.address,
+        avatarUrl: patientsTable.avatarUrl,
         emailVerified: patientsTable.emailVerified,
         createdAt: patientsTable.createdAt,
       })
@@ -538,6 +614,7 @@ router.get("/patients/export", requireAdmin, async (_req, res) => {
         email: patientsTable.email,
         phone: patientsTable.phone,
         address: patientsTable.address,
+        avatarUrl: patientsTable.avatarUrl,
         emailVerified: patientsTable.emailVerified,
         createdAt: patientsTable.createdAt,
       })
@@ -982,22 +1059,6 @@ router.post("/patients/:id/reset-password", requireAdmin, async (req, res) => {
       message: "Unable to send the password reset email. Please try again.",
       maskedEmail: masked,
     });
-  }
-});
-
-// ── GET /admin/audit-logs — retrieve recorded audit log events ──
-router.get("/audit-logs", requireAdmin, async (req, res) => {
-  try {
-    const limit = Math.min(100, parseInt(String(req.query.limit || "50"), 10) || 50);
-    const logs = await db
-      .select()
-      .from(auditLogsTable)
-      .orderBy(desc(auditLogsTable.createdAt))
-      .limit(limit);
-    res.json(logs);
-  } catch (err: any) {
-    console.error("Failed to fetch audit logs:", err);
-    res.status(500).json({ error: "fetch_failed", message: "Failed to fetch audit logs." });
   }
 });
 

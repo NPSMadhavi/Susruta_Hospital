@@ -300,10 +300,28 @@ export async function customFetch<T = unknown>(
   const requestInfo = { method, url: resolveUrl(input) };
   const credentials = init.credentials ?? "include";
   const timeoutController = new AbortController();
-  const timeoutId = setTimeout(() => timeoutController.abort(new DOMException("Request timed out", "TimeoutError")), 30_000);
-  const signal = init.signal
-    ? AbortSignal.any([init.signal, timeoutController.signal])
-    : timeoutController.signal;
+  const timeoutId = setTimeout(
+    () => timeoutController.abort(new DOMException("Request timed out", "TimeoutError")),
+    30_000,
+  );
+  let removeExternalListener: (() => void) | undefined;
+  let signal: AbortSignal;
+  if (init.signal) {
+    if (typeof AbortSignal.any === "function") {
+      signal = AbortSignal.any([init.signal, timeoutController.signal]);
+    } else {
+      const onAbort = () => timeoutController.abort(init.signal?.reason);
+      if (init.signal.aborted) {
+        onAbort();
+      } else {
+        init.signal.addEventListener("abort", onAbort, { once: true });
+        removeExternalListener = () => init.signal?.removeEventListener("abort", onAbort);
+      }
+      signal = timeoutController.signal;
+    }
+  } else {
+    signal = timeoutController.signal;
+  }
   try {
     const response = await fetch(input, { credentials, ...init, signal, method, headers });
     if (!response.ok) {
@@ -313,5 +331,6 @@ export async function customFetch<T = unknown>(
     return (await parseSuccessBody(response, responseType, requestInfo)) as T;
   } finally {
     clearTimeout(timeoutId);
+    removeExternalListener?.();
   }
 }

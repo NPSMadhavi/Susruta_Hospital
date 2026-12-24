@@ -6,6 +6,7 @@ export const patientsTable = pgTable("patients", {
   email: varchar("email", { length: 255 }).unique(),
   googleId: varchar("google_id", { length: 255 }).unique(),
   name: varchar("name", { length: 255 }).notNull(),
+  dateOfBirth: varchar("date_of_birth", { length: 10 }),
   age: integer("age"),
   gender: varchar("gender", { length: 20 }),
   phone: varchar("phone", { length: 20 }),

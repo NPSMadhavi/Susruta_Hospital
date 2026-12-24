@@ -990,7 +990,7 @@ export default function AdminAvailability() {
                         ) : (
                           <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-red-500">
                             <span className="w-1.5 h-1.5 rounded-full bg-red-500 inline-block" />
-                            CLOSE
+                            Close
                           </span>
                         )}
                       </div>
@@ -1006,7 +1006,7 @@ export default function AdminAvailability() {
                   </p>
                 </div>
 
-                <div className="mt-4 pt-2 border-t border-[#F1F5F9]">
+                <div className="mt-4 pt-2 border-t border-[#F1F5F9] flex justify-end">
                   {isPast ? (
                     <span className="text-xs font-semibold text-gray-400">
                       Disabled (Past Month)
@@ -1017,7 +1017,7 @@ export default function AdminAvailability() {
                       onClick={() => handleToggleMonth(monthKey, true)}
                       className="text-xs font-semibold text-red-500 hover:text-red-700 transition-colors cursor-pointer"
                     >
-                      Close Month
+                      Close
                     </button>
                   ) : (
                     <button
@@ -1025,7 +1025,7 @@ export default function AdminAvailability() {
                       onClick={() => handleToggleMonth(monthKey, false)}
                       className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 transition-colors cursor-pointer"
                     >
-                      Open Month
+                      Open
                     </button>
                   )}
                 </div>

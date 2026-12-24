@@ -126,7 +126,7 @@ export default function PortalBook() {
   const currentMonthStr = React.useMemo(() => format(new Date(), "yyyy-MM"), []);
 
   const { data: openMonthsRaw = [] } = useListOpenMonths();
-  // Available months: strictly starting from current month onwards, excluding any closed by admin
+  // Available months: rolling 12 months matching Admin Open Months (open by default unless closed by admin)
   const openMonths = React.useMemo(() => {
     const rawMap = new Map<string, boolean>();
     for (const m of (openMonthsRaw as any[])) {
@@ -145,7 +145,7 @@ export default function PortalBook() {
     return months;
   }, [openMonthsRaw, currentMonthStr]);
 
-  const currentMonth: string = openMonths[monthIdx] ?? currentMonthStr;
+  const currentMonth: string = openMonths[monthIdx] ?? openMonths[0] ?? "";
   const { data: availability } = useGetAvailability({ month: currentMonth }, { query: { enabled: !!currentMonth } });
 
   const [offlineSlotStatus, setOfflineSlotStatus] = useState<{
@@ -199,14 +199,23 @@ export default function PortalBook() {
         }
         setPatient(p);
         setEmailVerified(p.emailVerified);
-        // Check if there are available online slots
+        // Check if there are available online slots/sessions for the active scheduling mode
         try {
-          const r = await fetch(`${BASE_URL}/api/online-slots/available`, { credentials: "include" });
-          const dateGroups = await r.json();
-          const hasAny = Array.isArray(dateGroups) && dateGroups.some((g: any) =>
-            Array.isArray(g.slots) && g.slots.some((s: any) => !s.isBooked && !s.isExceeded && !isSlotExceeded(g.date, s.startTime))
-          );
-          setHasOnlineSlots(hasAny);
+          const cfgRes = await fetch(`${BASE_URL}/api/availability/online-config`, { credentials: "include" });
+          const cfg = cfgRes.ok ? await cfgRes.json() : null;
+          const mode = cfg?.onlineSchedulingType === "TOKEN_BASED" ? "TOKEN_BASED" : "TIME_BASED";
+          if (mode === "TOKEN_BASED") {
+            const tr = await fetch(`${BASE_URL}/api/online-slots/token-dates`, { credentials: "include" });
+            const tDates = tr.ok ? await tr.json() : [];
+            setHasOnlineSlots(Array.isArray(tDates) && tDates.length > 0);
+          } else {
+            const r = await fetch(`${BASE_URL}/api/online-slots/available`, { credentials: "include" });
+            const dateGroups = await r.json();
+            const hasAny = Array.isArray(dateGroups) && dateGroups.some((g: any) =>
+              Array.isArray(g.slots) && g.slots.some((s: any) => !s.isBooked && !s.isExceeded && !isSlotExceeded(g.date, s.startTime))
+            );
+            setHasOnlineSlots(hasAny);
+          }
         } catch { setHasOnlineSlots(false); }
         setLoading(false);
       })
@@ -593,7 +602,7 @@ export default function PortalBook() {
                   {/* Reason */}
                   <div>
                     <label className="text-xs font-medium text-muted-foreground block mb-1.5">
-                      Reason for visit <span className="text-muted-foreground/60">(optional)</span>
+                      Reason for consultation <span className="text-muted-foreground/60">(optional)</span>
                     </label>
                     <textarea
                       rows={3}

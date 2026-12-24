@@ -86,8 +86,9 @@ function toYMD(d: Date) { return format(d, "yyyy-MM-dd"); }
 
 // ── Calendar grid ────────────────────────────────────────────────
 const DAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
-function CalendarGrid({ month, openMonths, availability, selectedDate, onSelect }: {
+function CalendarGrid({ month, openMonths, availability, monthDays, selectedDate, onSelect }: {
   month: string; openMonths: string[]; availability: any;
+  monthDays?: Record<string, { status: string }> | null;
   selectedDate: string | null; onSelect: (d: string) => void;
 }) {
   const [year, mon] = month.split("-").map(Number);
@@ -171,7 +172,7 @@ function BookingSuccessView({
       </p>
 
       <p className="text-[11px] sm:text-xs text-gray-400 mb-6 max-w-xs mx-auto leading-relaxed">
-        The clinic will attend to your consultation in order. You can track your status in your dashboard.
+        The clinic will attend to your consultation in order.
       </p>
 
       <button
@@ -276,7 +277,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
   const currentMonthStr = useMemo(() => format(new Date(), "yyyy-MM"), []);
 
   const { data: openMonthsRaw = [] } = useListOpenMonths();
-  // Available months: strictly starting from current month onwards, excluding any closed by admin
+  // Available months: rolling 12 months matching Admin Open Months (open by default unless closed by admin)
   const openMonths = useMemo(() => {
     const rawMap = new Map<string, boolean>();
     for (const m of (openMonthsRaw as any[])) {
@@ -284,7 +285,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
     }
     const months: string[] = [];
     const [currYear, currMon] = currentMonthStr.split("-").map(Number);
-    for (let i = 0; i < 122; i++) {
+    for (let i = 0; i < 12; i++) {
       const d = new Date(currYear, currMon - 1 + i, 1);
       const mStr = format(d, "yyyy-MM");
       const isOpen = rawMap.has(mStr) ? rawMap.get(mStr)! : true;
@@ -295,8 +296,32 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
     return months;
   }, [openMonthsRaw, currentMonthStr]);
 
-  const currentMonth = openMonths[monthIdx] ?? currentMonthStr;
-  const { data: availability } = useGetAvailability({ month: currentMonth }, { query: { enabled: !!currentMonth } });
+  const currentMonth = openMonths[monthIdx] ?? openMonths[0] ?? "";
+  const { data: availability } = useGetAvailability(
+    { month: currentMonth },
+    { query: { enabled: !!currentMonth, staleTime: 15_000 } },
+  );
+  const [offlineMonthDays, setOfflineMonthDays] = useState<Record<string, { status: string }> | null>(null);
+
+  useEffect(() => {
+    if (wizType !== "offline" || !currentMonth) return;
+    const controller = new AbortController();
+    fetch(`${BASE}/api/appointments/offline/month-status?month=${currentMonth}`, {
+      credentials: "include",
+      signal: controller.signal,
+    })
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        if (!controller.signal.aborted) {
+          if (data?.schedulingType) setOfflineSchedulingType(data.schedulingType);
+          setOfflineMonthDays(data?.days ?? null);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setOfflineMonthDays(null);
+      });
+    return () => { controller.abort(); };
+  }, [wizType, currentMonth]);
 
   // Offline slot status and consultation type (Time-Based vs Token-Based)
   const [offlineSchedulingType, setOfflineSchedulingType] = useState<"TIME_BASED" | "TOKEN_BASED">("TIME_BASED");
@@ -312,14 +337,15 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
       setOfflineSlotStatus(null);
       return;
     }
-    let cancelled = false;
+    const controller = new AbortController();
     setLoadingOfflineSlots(true);
     fetch(`${import.meta.env.BASE_URL.replace(/\/$/, "")}/api/appointments/offline/slots-status?date=${selectedDate}`, {
       credentials: "include",
+      signal: controller.signal,
     })
       .then(res => res.json())
       .then(data => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           if (data.schedulingType) {
             setOfflineSchedulingType(data.schedulingType);
           }
@@ -331,19 +357,18 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
           });
         }
       })
-      .catch(() => {
-        if (!cancelled) {
-          setOfflineSlotStatus({
-            morning: getDefaultOfflineSession(selectedDate, "morning"),
-            evening: getDefaultOfflineSession(selectedDate, "evening"),
-          });
-        }
+      .catch((err) => {
+        if (err?.name === "AbortError" || controller.signal.aborted) return;
+        setOfflineSlotStatus({
+          morning: getDefaultOfflineSession(selectedDate, "morning"),
+          evening: getDefaultOfflineSession(selectedDate, "evening"),
+        });
       })
       .finally(() => {
-        if (!cancelled) setLoadingOfflineSlots(false);
+        if (!controller.signal.aborted) setLoadingOfflineSlots(false);
       });
 
-    return () => { cancelled = true; };
+    return () => { controller.abort(); };
   }, [selectedDate]);
 
   async function submitOffline() {
@@ -491,20 +516,11 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
 
         const tDates = Array.isArray(tokenDatesData) ? tokenDatesData : [];
         setAvailableTokenDates(tDates);
-
-        if (mode === "TOKEN_BASED") {
-          if (tDates.length > 0) {
-            setSelectedSessionDate(tDates[0]);
-          } else if (groups.length > 0) {
-            setSelectedSessionDate(groups[0].date);
-          }
-        } else {
-          if (groups.length > 0) {
-            setSelectedSessionDate(groups[0].date);
-          } else if (tDates.length > 0) {
-            setSelectedSessionDate(tDates[0]);
-          }
-        }
+        // Do not auto-select any date or session; user selects manually.
+        setSelectedSessionDate(null);
+        setSelectedOnlineSessionRecord(null);
+        setSelectedOnlineSession(null);
+        setOnlineSlot(null);
       })
       .catch(() => setOnlineError("Failed to load slots."))
       .finally(() => setOnlineLoading(false));
@@ -521,65 +537,82 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
     return Array.from(dates).sort();
   }, [onlineSchedulingType, availableTokenDates, dateGroups]);
 
-  // Fetch token session statuses for all available dates in token-based mode
+  // Fetch token session statuses with bounded concurrency (max 2) and abort cleanup
   useEffect(() => {
-    if (wizType === "online" && onlineSchedulingType === "TOKEN_BASED" && availableOnlineDates.length > 0) {
-      setLoadingOnlineStatus(true);
-      Promise.all(
-        availableOnlineDates.map(d =>
-          fetch(`${BASE}/api/online-slots/slots-status?date=${d}`, { credentials: "include" })
-            .then(r => r.json())
-            .then(data => ({ date: d, data }))
-            .catch(() => ({ date: d, data: null }))
-        )
-      )
-        .then(results => {
-          const map: Record<string, any> = {};
-          for (const res of results) {
-            if (res.data) {
-              map[res.date] = res.data;
-            }
-          }
-          setOnlineTokenDatesMap(map);
-          if (selectedSessionDate && map[selectedSessionDate]) {
-            const cur = map[selectedSessionDate];
-            if (Array.isArray(cur.sessions)) setOnlineSessionsList(cur.sessions);
-            if (cur.morning && cur.evening) setOnlineSessionStatus({ morning: cur.morning, evening: cur.evening });
-          }
-        })
-        .catch(() => {})
-        .finally(() => setLoadingOnlineStatus(false));
+    if (wizType !== "online" || onlineSchedulingType !== "TOKEN_BASED" || availableOnlineDates.length === 0) {
+      return undefined;
     }
+    const controller = new AbortController();
+    setLoadingOnlineStatus(true);
+    const queue = [...availableOnlineDates];
+    const map: Record<string, any> = {};
+
+    const worker = async () => {
+      while (queue.length > 0 && !controller.signal.aborted) {
+        const d = queue.shift();
+        if (!d) break;
+        try {
+          const r = await fetch(
+            `${BASE}/api/online-slots/slots-status?date=${d}&schedulingType=${onlineSchedulingType}`,
+            { credentials: "include", signal: controller.signal },
+          );
+          const data = await r.json();
+          if (data) map[d] = data;
+        } catch {
+          // ignore abort or transient per-date errors
+        }
+      }
+    };
+
+    Promise.all([worker(), worker()])
+      .then(() => {
+        if (controller.signal.aborted) return;
+        setOnlineTokenDatesMap(prev => ({ ...prev, ...map }));
+        if (selectedSessionDate && map[selectedSessionDate]) {
+          const cur = map[selectedSessionDate];
+          if (Array.isArray(cur.sessions)) setOnlineSessionsList(cur.sessions);
+          if (cur.morning && cur.evening) setOnlineSessionStatus({ morning: cur.morning, evening: cur.evening });
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadingOnlineStatus(false);
+      });
+
+    return () => { controller.abort(); };
   }, [wizType, onlineSchedulingType, availableOnlineDates]);
 
   useEffect(() => {
     if (wizType === "online" && selectedSessionDate) {
-      const cached = onlineTokenDatesMap[selectedSessionDate];
+      const cacheKey = `${onlineSchedulingType}:${selectedSessionDate}`;
+      const cached = onlineTokenDatesMap[cacheKey] || onlineTokenDatesMap[selectedSessionDate];
       if (cached) {
-        if (cached.schedulingType) setOnlineSchedulingType(cached.schedulingType);
         if (Array.isArray(cached.sessions)) setOnlineSessionsList(cached.sessions);
         if (cached.morning && cached.evening) setOnlineSessionStatus({ morning: cached.morning, evening: cached.evening });
-        return;
+        return undefined;
       }
+      let cancelled = false;
       setLoadingOnlineStatus(true);
-      fetch(`${BASE}/api/online-slots/slots-status?date=${selectedSessionDate}`, { credentials: "include" })
+      fetch(`${BASE}/api/online-slots/slots-status?date=${selectedSessionDate}&schedulingType=${onlineSchedulingType}`, { credentials: "include" })
         .then(r => r.json())
         .then(data => {
-          if (data?.schedulingType) {
-            setOnlineSchedulingType(data.schedulingType);
-          }
+          if (cancelled) return;
           if (Array.isArray(data?.sessions)) {
             setOnlineSessionsList(data.sessions);
           }
           if (data?.morning && data?.evening) {
             setOnlineSessionStatus({ morning: data.morning, evening: data.evening });
           }
-          setOnlineTokenDatesMap(prev => ({ ...prev, [selectedSessionDate]: data }));
+          setOnlineTokenDatesMap(prev => ({ ...prev, [cacheKey]: data }));
         })
         .catch(() => {})
-        .finally(() => setLoadingOnlineStatus(false));
+        .finally(() => {
+          if (!cancelled) setLoadingOnlineStatus(false);
+        });
+      return () => { cancelled = true; };
     }
-  }, [wizType, selectedSessionDate]);
+    return undefined;
+  }, [wizType, selectedSessionDate, onlineSchedulingType]);
 
   function handleTypeSelect(type: WizardType) {
     if (type === "online" && !onlineBookingEnabled) return;
@@ -657,6 +690,8 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
         }
       } else {
         payload.slotId = onlineSlot!.id;
+        payload.date = onlineSlot!.date;
+        payload.autoAllocate = true;
       }
 
       const r = await fetch(`${BASE}/api/online-appointments`, {
@@ -673,10 +708,12 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
         setAssignedOnlineToken(data.token || (data.tokenNumber ? `#${String(data.tokenNumber).padStart(3, "0")}` : null));
         setAssignedOnlineTokenNumber(data.tokenNumber ?? null);
       } else {
+        const allocatedSlot = data.slot || onlineSlot!;
+        setOnlineSlot(allocatedSlot);
         // Optimistically decrease slots available count by removing booked slot
         setDateGroups(prev => prev.map(g =>
-          g.date === onlineSlot!.date
-            ? { ...g, slots: g.slots.filter(s => s.id !== onlineSlot!.id) }
+          g.date === allocatedSlot.date
+            ? { ...g, slots: g.slots.filter(s => s.id !== allocatedSlot.id) }
             : g
         ));
       }
@@ -835,7 +872,8 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                       </div>
                       {currentMonth && (
                         <CalendarGrid month={currentMonth} openMonths={openMonths} availability={availability}
-                          selectedDate={selectedDate} onSelect={d => setSelectedDate(d)} />
+                          monthDays={offlineMonthDays}
+                          selectedDate={selectedDate} onSelect={d => { setSelectedDate(d); setSelectedSlot(null); }} />
                       )}
                     </div>
                   </>
@@ -889,7 +927,10 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                         title: getConsultationTitle(offlineSlotStatus?.evening?.label || "", "Evening Consultation"),
                         status: offlineSlotStatus?.evening,
                       },
-                    ].map((session) => {
+                    ].filter((session) => {
+                      const lbl = session.status?.label || session.label;
+                      return lbl !== "Closed" && lbl !== "Closed on Sunday" && lbl !== "Blocked";
+                    }).map((session) => {
                       const isClosed = session.label === "Closed" || session.label === "Closed on Sunday" || session.status?.label === "Closed" || session.status?.label === "Closed on Sunday";
                       const isSelected = selectedSlot === session.label;
                       const isExceeded = session.status?.isExceeded ?? (isClosed || (selectedDate ? isOfflineSessionExceeded(selectedDate, session.id as "morning" | "evening") : false));
@@ -931,11 +972,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                                   ({session.title})
                                 </span>
                               </div>
-                              {offlineSchedulingType !== "TOKEN_BASED" && (
-                                <span className={`text-[10px] sm:text-[11px] block mt-0.5 ${isSelected ? "text-white/70" : "text-gray-400"}`}>
-                                  15 mins duration per consultation
-                                </span>
-                              )}
+                              
                             </div>
                           </div>
 
@@ -1021,7 +1058,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
 
                 <div className="mb-2.5">
                   <label className="text-xs sm:text-sm font-semibold text-gray-700 block mb-1">
-                    Reason for Visit <span className="text-gray-400 font-normal">(optional)</span>
+                    Reason for Consultation <span className="text-gray-400 font-normal">(optional)</span>
                   </label>
                   <textarea rows={2} value={reason} onChange={e => setReason(e.target.value)}
                     placeholder="e.g. Joint pain, digestive issues, general consultation…"
@@ -1082,40 +1119,30 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                     ) : (
                       <div className="space-y-3 mb-3">
                         {availableOnlineDates.map((date) => {
-                          const dateData = onlineTokenDatesMap[date];
+                          const dateData = onlineTokenDatesMap[`${onlineSchedulingType}:${date}`] || onlineTokenDatesMap[date];
                           const rawSessions = dateData?.sessions || (selectedSessionDate === date ? onlineSessionsList : []);
                           const sessions: any[] = rawSessions.length > 0 ? rawSessions : (dateData?.morning || dateData?.evening ? [
-                            dateData?.morning && {
+                            dateData?.morning?.isAvailable && {
                               id: 1,
-                              label: dateData.morning.label || "10:00 AM – 01:30 PM",
+                              label: dateData.morning.label,
                               total: dateData.morning.total ?? 30,
                               maxTokens: dateData.morning.total ?? 30,
                               booked: dateData.morning.booked ?? 0,
-                              remaining: dateData.morning.remaining ?? 30,
-                              isAvailable: dateData.morning.isAvailable ?? true,
+                              remaining: dateData.morning.remaining ?? 0,
+                              isAvailable: dateData.morning.isAvailable,
                               isExceeded: dateData.morning.isExceeded,
                             },
-                            dateData?.evening && {
+                            dateData?.evening?.isAvailable && {
                               id: 2,
-                              label: dateData.evening.label || "06:00 PM – 10:00 PM",
+                              label: dateData.evening.label,
                               total: dateData.evening.total ?? 40,
                               maxTokens: dateData.evening.total ?? 40,
                               booked: dateData.evening.booked ?? 0,
-                              remaining: dateData.evening.remaining ?? 40,
-                              isAvailable: dateData.evening.isAvailable ?? true,
+                              remaining: dateData.evening.remaining ?? 0,
+                              isAvailable: dateData.evening.isAvailable,
                               isExceeded: dateData.evening.isExceeded,
                             }
-                          ].filter(Boolean) : [
-                            {
-                              id: 1,
-                              label: "10:00 AM – 01:30 PM",
-                              total: 30,
-                              maxTokens: 30,
-                              booked: 0,
-                              remaining: 30,
-                              isAvailable: true,
-                            }
-                          ]);
+                          ].filter(Boolean) : []);
 
                           const totalRemaining = sessions.reduce((acc: number, s: any) => acc + (s.remaining ?? 0), 0);
                           const allUnavailable = sessions.length > 0 && sessions.every((s: any) => !s.isAvailable || (s.remaining ?? 0) <= 0 || s.isExceeded);
@@ -1239,22 +1266,22 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                   </div>
                 ) : (
                   <div>
-                    <StepBar steps={["Choose Slot", "Upload Docs", "Confirm"]} current={0} />
+                    <StepBar steps={["Choose Session", "Upload Docs", "Confirm"]} current={0} />
                     <p className="text-base sm:text-lg font-bold text-gray-900 mb-0.5 flex items-center gap-2">
-                      <Video size={18} className="text-[#D95B2F]" /> Choose a Slot
+                      <Video size={18} className="text-[#D95B2F]" /> Choose an Online Session
                     </p>
-                    <p className="text-xs sm:text-sm text-gray-500 mb-3">Video consultation · Sunday slots only</p>
+                    <p className="text-xs sm:text-sm text-gray-500 mb-3">Video consultation · Time-based scheduling</p>
 
                     {onlineError && <ErrorBanner msg={onlineError} />}
 
                     {onlineLoading ? (
                       <div className="flex items-center gap-2 text-gray-500 py-8 justify-center text-xs sm:text-sm">
-                        <Loader2 size={16} className="animate-spin" /> Loading available slots…
+                        <Loader2 size={16} className="animate-spin" /> Loading available sessions…
                       </div>
-                    ) : (dateGroups.length === 0 || dateGroups.every(g => g.slots.filter(s => !s.isBooked && !isSlotExceeded(g.date, s.startTime) && !s.isExceeded).length === 0)) ? (
+                    ) : dateGroups.length === 0 ? (
                       <div className="text-center py-8 bg-gray-50 rounded-2xl border border-gray-200">
                         <Video size={28} className="mx-auto mb-2 text-red-400" />
-                        <p className="text-sm sm:text-base font-bold text-red-600">Slots are not available</p>
+                        <p className="text-sm sm:text-base font-bold text-red-600">No Slots Available</p>
                         <p className="text-xs text-gray-400 mt-1">All online consultation slots are currently booked or have ended. Please check back later.</p>
                       </div>
                     ) : (
@@ -1265,6 +1292,8 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                           const sessionTimeRange = group.slots.length > 0
                             ? `${fmtTime(group.slots[0].startTime)} – ${fmtTime(group.slots[group.slots.length - 1].endTime)}`
                             : "Online Session";
+                          const isSelected = Boolean(onlineSlot && onlineSlot.date === group.date);
+
                           return (
                             <div key={group.date} className="bg-gray-50 rounded-2xl border border-gray-200 overflow-hidden">
                               <div className="px-4 py-2.5 sm:px-5 sm:py-3.5 border-b border-gray-200 flex items-center justify-between bg-white">
@@ -1272,81 +1301,73 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                                   <p className="font-bold text-gray-900 text-xs sm:text-sm">{fmtDate(group.date)}</p>
                                   <p className={`text-[11px] sm:text-xs mt-0.5 font-medium ${allUnavailable ? "text-[#D95B2F] font-semibold" : "text-gray-500"}`}>
                                     {sessionTimeRange} <span className="ml-1">
-                                      {allUnavailable ? "· 0 available slots" : `· ${availableSlots.length} available slots`}
+                                      {allUnavailable ? "· 0 Slots Available" : `· ${availableSlots.length} ${availableSlots.length === 1 ? "Slot" : "Slots"} Available`}
                                     </span>
                                   </p>
                                 </div>
-                                {allUnavailable && (
+                                {allUnavailable ? (
                                   <span className="text-[10px] sm:text-[11px] font-bold text-[#D95B2F] bg-red-50 border border-red-200 px-2.5 py-0.5 rounded-full">
-                                    Slots are not available
+                                    No Slots Available
                                   </span>
-                                )}
+                                ) : isSelected ? (
+                                  <span className="text-[10px] sm:text-[11px] font-semibold text-[#D95B2F] bg-orange-50 px-2 py-0.5 rounded-full border border-orange-200">
+                                    Selected
+                                  </span>
+                                ) : null}
                               </div>
 
                               <div className="p-3 sm:p-4">
-                                {allUnavailable ? (
-                                  <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-600 flex items-center gap-2 mb-2">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-red-500 shrink-0" />
-                                    <span>Slots are not available for this date. All consultation slots have been booked or time slots have passed.</span>
-                                  </div>
-                                ) : null}
-                                <div>
-                                  <div className="flex items-center justify-between mb-2 sm:mb-2.5">
-                                    <p className="text-[11px] sm:text-xs font-bold text-gray-700 flex items-center gap-1.5">
-                                      <Clock size={13} className="text-[#D95B2F]" />
-                                      Select Consultation Timing (15 mins):
-                                    </p>
-                                    {onlineSlot && onlineSlot.date === group.date && (
-                                      <span className="text-[10px] sm:text-[11px] font-semibold text-[#D95B2F] bg-red-50 px-2 py-0.5 rounded-full border border-red-200">
-                                        Selected: {fmtTime(onlineSlot.startTime)}
-                                      </span>
-                                    )}
-                                  </div>
-                                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 sm:gap-2.5">
-                                    {group.slots.map((slot) => {
-                                      const isExceeded = isSlotExceeded(group.date, slot.startTime) || slot.isExceeded;
-                                      const isSlotAvailable = !slot.isBooked && !isExceeded;
-                                      const isSlotSelected = onlineSlot?.id === slot.id;
-                                      return (
-                                        <button
-                                          key={slot.id}
-                                          type="button"
-                                          disabled={!isSlotAvailable}
-                                          onClick={() => {
-                                            if (isSlotAvailable) setOnlineSlot(slot);
-                                          }}
-                                          className={`p-2.5 sm:p-3 rounded-xl border text-left transition-all flex flex-col justify-between ${
-                                            !isSlotAvailable
-                                              ? "bg-gray-100/70 border-gray-200 text-gray-400 cursor-not-allowed opacity-60"
-                                              : isSlotSelected
-                                              ? "bg-[#D95B2F]/10 border-[#D95B2F] text-[#D95B2F] shadow-xs ring-2 ring-[#D95B2F]/30 cursor-pointer"
-                                              : "bg-white border-gray-200 hover:border-red-400 hover:bg-orange-50/30 text-gray-800 cursor-pointer"
-                                          }`}
-                                        >
-                                          <div className="flex items-center justify-between w-full">
-                                            <span className="text-xs font-bold leading-tight">
-                                              {fmtTime(slot.startTime)} – {fmtTime(slot.endTime)}
-                                            </span>
-                                            {isSlotSelected && (
-                                              <CheckCircle2 size={13} className="text-[#D95B2F] shrink-0 ml-1" />
-                                            )}
-                                          </div>
-                                          <span className={`text-[10px] mt-1 font-medium ${
-                                            !isSlotAvailable
-                                              ? "text-red-500 font-semibold"
-                                              : isSlotSelected
-                                              ? "text-[#D95B2F]"
-                                              : "text-gray-400"
-                                          }`}>
-                                            {!isSlotAvailable
-                                              ? (slot.isBooked ? "Booked" : "Time passed")
-                                              : "15 mins duration"}
-                                          </span>
-                                        </button>
-                                      );
-                                    })}
-                                  </div>
+                                <div className="flex items-center justify-between mb-2">
+                                  <p className="text-[11px] sm:text-xs font-bold text-gray-700 flex items-center gap-1.5">
+                                    <Clock size={13} className="text-[#D95B2F]" /> Select Online Session:
+                                  </p>
                                 </div>
+
+                                <button
+                                  type="button"
+                                  disabled={allUnavailable}
+                                  onClick={() => {
+                                    if (!allUnavailable) {
+                                      setOnlineSlot(availableSlots[0]);
+                                    }
+                                  }}
+                                  className={`w-full p-3.5 sm:p-4 rounded-xl border text-left transition-all flex items-center justify-between gap-3 ${
+                                    allUnavailable
+                                      ? "bg-gray-100/70 border-gray-200 text-gray-400 cursor-not-allowed opacity-60"
+                                      : isSelected
+                                      ? "bg-[#D95B2F] border-[#D95B2F] text-white shadow-md ring-2 ring-[#D95B2F]/25 cursor-pointer"
+                                      : "bg-white border-gray-200 hover:border-[#D95B2F]/50 hover:bg-orange-50/40 text-gray-800 cursor-pointer"
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-3 min-w-0">
+                                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                                      isSelected ? "bg-white/20 text-white" : "bg-orange-50 text-[#D95B2F]"
+                                    }`}>
+                                      <Video size={18} />
+                                    </div>
+                                    <div className="min-w-0">
+                                      <p className={`text-sm sm:text-base font-bold leading-tight ${isSelected ? "text-white" : "text-gray-900"}`}>
+                                        {sessionTimeRange}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    <span
+                                      className={`text-xs font-bold px-3 py-1 rounded-full ${
+                                        allUnavailable
+                                          ? "bg-red-50 text-red-600 border border-red-200"
+                                          : isSelected
+                                          ? "bg-white text-[#D95B2F]"
+                                          : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                      }`}
+                                    >
+                                      {allUnavailable
+                                        ? "No Slots Available"
+                                        : `${availableSlots.length} ${availableSlots.length === 1 ? "Slot" : "Slots"} Available`}
+                                    </span>
+                                    {isSelected && <CheckCircle2 size={16} className="text-white shrink-0" />}
+                                  </div>
+                                </button>
                               </div>
                             </div>
                           );

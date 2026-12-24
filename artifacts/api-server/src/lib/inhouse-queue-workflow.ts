@@ -17,15 +17,19 @@ export function selectInhouseQueueCandidates<T extends InhouseQueueCandidate>(
   return rows
     .filter((row) =>
       resolveSession(row) === sessionName &&
-      row.status === "arrived" &&
       row.paymentStatus === "paid" &&
-      Boolean(row.arrivedAt)
+      ((row.status === "arrived" && Boolean(row.arrivedAt)) ||
+        ((row.status === "pending" || row.status === "rescheduled") &&
+          (Boolean(row.rescheduleChosen) || row.status === "rescheduled")))
     )
     .sort((a, b) => {
       const priority = Number(b.rescheduleChosen === "priority") - Number(a.rescheduleChosen === "priority");
       if (priority) return priority;
-      const arrival = new Date(a.arrivedAt!).getTime() - new Date(b.arrivedAt!).getTime();
-      return arrival || a.id - b.id;
+      const resched = Number(Boolean(b.rescheduleChosen)) - Number(Boolean(a.rescheduleChosen));
+      if (resched) return resched;
+      const aTime = a.arrivedAt ? new Date(a.arrivedAt).getTime() : new Date(a.createdAt).getTime();
+      const bTime = b.arrivedAt ? new Date(b.arrivedAt).getTime() : new Date(b.createdAt).getTime();
+      return (aTime - bTime) || a.id - b.id;
     })
     .slice(0, availableSlots);
 }

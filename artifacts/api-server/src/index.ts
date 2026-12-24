@@ -16,6 +16,9 @@ if (fs.existsSync(rootEnv)) {
 
 import app from "./app";
 import { startVerificationReminderWorker } from "./lib/verification-reminders";
+import { startAppointmentReminderWorker } from "./lib/appointment-reminders";
+import { startNotificationRetryWorker } from "./lib/notification-service";
+import { ensureNotificationsTables } from "./migrations/ensure_notifications_tables";
 import { ensureWebsiteVisitorsTable } from "./migrations/create_website_visitors";
 import { ensureDonationsTable } from "./migrations/ensure_donations_table";
 import { ensureAccountDeletionRequestsTable } from "./migrations/ensure_account_deletion_requests";
@@ -93,6 +96,9 @@ app.listen(port, "0.0.0.0", () => {
   );
 
   startVerificationReminderWorker();
+  startAppointmentReminderWorker();
+  startNotificationRetryWorker();
+  ensureNotificationsTables().catch((err) => console.error("ensureNotificationsTables error:", err));
   ensureWebsiteVisitorsTable().catch((err) => console.error("ensureWebsiteVisitorsTable error:", err));
   ensureDonationsTable().catch((err) => console.error("ensureDonationsTable error:", err));
   ensureAccountDeletionRequestsTable().catch((err) => console.error("ensureAccountDeletionRequestsTable error:", err));

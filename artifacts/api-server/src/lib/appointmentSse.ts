@@ -116,3 +116,58 @@ export function broadcastPermissionUpdate(apptId: number, participants: object[]
 export function broadcastDirectCallUpdated(payload: object) {
   broadcast("direct_call_updated", payload);
 }
+
+// ── Patient Portal Notification SSE ──────────────────────────────────────────
+const patientNotificationClients = new Map<number, Set<Response>>();
+
+export function registerPatientNotificationResponse(patientId: number, res: Response): () => void {
+  let set = patientNotificationClients.get(patientId);
+  if (!set) {
+    set = new Set();
+    patientNotificationClients.set(patientId, set);
+  }
+  set.add(res);
+
+  return () => {
+    const current = patientNotificationClients.get(patientId);
+    if (current) {
+      current.delete(res);
+      if (current.size === 0) patientNotificationClients.delete(patientId);
+    }
+  };
+}
+
+export function addPatientNotificationSseClient(patientId: number, res: Response) {
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
+  res.flushHeaders();
+
+  const keepAlive = setInterval(() => {
+    res.write(": keep-alive\n\n");
+  }, 25_000);
+
+  const cleanup = registerPatientNotificationResponse(patientId, res);
+
+  res.on("close", () => {
+    clearInterval(keepAlive);
+    cleanup();
+  });
+}
+
+export function broadcastPatientNotification(
+  patientId: number,
+  payload: { type: "new_notification" | "notifications_read"; notification?: any; unreadCount?: number }
+) {
+  const clients = patientNotificationClients.get(patientId);
+  if (!clients || clients.size === 0) return;
+  const msg = `event: patient_notification\ndata: ${JSON.stringify(payload)}\n\n`;
+  for (const client of clients) {
+    try {
+      client.write(msg);
+    } catch {
+      clients.delete(client);
+    }
+  }
+}

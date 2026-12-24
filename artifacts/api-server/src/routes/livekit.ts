@@ -156,6 +156,19 @@ router.get("/doctor-token/:apptId", async (req: any, res) => {
 // ── GET /api/livekit/guest-token/:apptId ─────────────────────
 router.get("/guest-token/:apptId", async (req, res) => {
   const apptId = parseInt(req.params.apptId, 10);
+  if (isNaN(apptId)) { res.status(400).json({ error: "bad_id" }); return; }
+
+  const { verifyGuestInviteToken } = await import("../lib/guest-invite");
+  const inviteToken = typeof req.query.token === "string"
+    ? req.query.token
+    : typeof req.headers["x-guest-token"] === "string"
+      ? req.headers["x-guest-token"]
+      : "";
+  if (!verifyGuestInviteToken(inviteToken, apptId)) {
+    res.status(401).json({ error: "unauthorized", message: "Valid guest invitation token required." });
+    return;
+  }
+
   const [appt] = await db.select().from(onlineAppointmentsTable)
     .where(eq(onlineAppointmentsTable.id, apptId));
 

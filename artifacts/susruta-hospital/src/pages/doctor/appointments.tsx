@@ -10,13 +10,16 @@ import {
   ChevronDown, ChevronUp, Mail, MailCheck, StickyNote, Save, ClipboardList,
   Stethoscope, CloudUpload, FilePlus2, Heart, IndianRupee, Search, ArrowLeft, ExternalLink,
   Printer, Plus, Link as LinkIcon, AlertTriangle, Building2, UserCheck, FlaskConical, FileEdit, Trash2, Contact,
-  Pencil
+  Pencil, Bell, Play, Square
 } from "lucide-react";
 import { useActiveCall } from "@/context/ActiveCallContext";
+import { subscribeSse } from "@/lib/sse-manager";
+import { PatientAvatar } from "@/components/PatientAvatar";
 import { DocumentViewer } from "@/components/document-viewer/DocumentViewer";
 import type { ViewerDocument } from "@/components/document-viewer/types";
 import logoImg from "@assets/logo_1773840200056.png";
 import { cn } from "@/lib/utils";
+import { normalizeAppointmentStatus } from "@/lib/appointment-status";
 import { todayIST, fmtDateFromTs, fmtTimeIST, fmtDonationDateTime } from "@/lib/ist";
 import { playDoctorCallAlert } from "@/lib/sound";
 import type { PrintPrescriptionData } from "@/lib/prescription-download";
@@ -65,6 +68,7 @@ type OnlineAppt = {
   documents: DocFile[];
   patientDocs: DocFile[];
   joinEnabled: boolean;
+  nextNotifiedAt?: string | null;
   createdAt: string;
   date: string;
   timeLabel: string;
@@ -367,7 +371,7 @@ function isPdf(f: DocFile) {
 const STATUS_PILL: Record<string, string> = {
   pending:   "bg-[#fef3c7] text-[#b45309] border border-amber-200/80 font-bold",
   confirmed: "bg-[#fef3c7] text-[#b45309] border border-amber-200/80 font-bold",
-  arrived:   "bg-[#ccfbf1] text-[#0f766e] border border-teal-200/80 font-bold",
+  booked:    "bg-[#fef3c7] text-[#b45309] border border-amber-200/80 font-bold",
   reschedule_proposed: "bg-orange-100 text-orange-800 border border-orange-200/80 font-bold",
   reschedule_accepted: "bg-[#e0e7ff] text-[#4338ca] border border-indigo-200/80 font-bold",
   completed: "bg-[#d1fae5] text-[#047857] border border-emerald-200/80 font-bold",
@@ -376,11 +380,13 @@ const STATUS_PILL: Record<string, string> = {
 const STATUS_LABEL: Record<string, string> = {
   pending:   "Pending",
   confirmed: "Pending",
-  arrived:   "Arrived",
+  booked:    "Booked",
   reschedule_proposed: "Rescheduled",
   reschedule_accepted: "Reschedule Accepted",
   completed: "Completed",
   cancelled: "Cancelled",
+  no_show:   "No-Show",
+  expired:   "Expired",
 };
 
 // ── Drag-resize hook (desktop/tablet) ─────────────────────────────
@@ -2066,7 +2072,7 @@ function DigitalPrescriptionForm({
                       <span>Dinner</span>
                     </div>
                   </div>
-                  <div className="flex items-center justify-center font-bold px-2 py-3 border-l border-[#DFD9CE]">Duration</div>
+                  <div className="flex items-center justify-center font-bold px-2 py-3 border-l border-[#DFD9CE]">Medical Duration</div>
                   <div className="flex items-center justify-center font-bold px-2 py-3 border-l border-[#DFD9CE]">Quantity</div>
                   <div className="flex items-center justify-center font-bold px-2 py-3 border-l border-[#DFD9CE]">Action</div>
                 </div>
@@ -3403,90 +3409,80 @@ export default function DoctorPortal() {
 
   // Real-time SSE listener for online appointments
   useEffect(() => {
-    const es = new EventSource(`${BASE}/api/doctor/online-appointments/sse`, { withCredentials: true });
-    es.addEventListener("new_online_appointment", (e) => {
-      const appt = JSON.parse((e as MessageEvent).data) as OnlineAppt;
-      setOnline(prev => {
-        if (prev.some(a => a.id === appt.id)) return prev;
-        return [appt, ...prev];
-      });
-    });
-    es.addEventListener("appointment_updated", (e) => {
-      const payload = JSON.parse((e as MessageEvent).data) as {
-        id: number; joinEnabled: boolean; status: string; patientName?: string; patientCode?: string | null; roomName?: string;
-      };
-      setOnline(prev => {
-        const found = prev.find(a => a.id === payload.id);
-        const resolvedName = payload.patientName || found?.patient.name || "Patient";
-        const resolvedCode = payload.patientCode || found?.patient.patientCode;
-
-        if (payload.joinEnabled) {
-          if (!isCallActiveRef.current && activeCallRef.current?.apptId !== payload.id) {
-            playDoctorCallAlert(resolvedName);
-            setIncomingOnlineCall({ id: payload.id, patientName: resolvedName, patientCode: resolvedCode });
-          }
-        } else {
-          setIncomingOnlineCall(prevCall => prevCall?.id === payload.id ? null : prevCall);
-        }
-
-        return prev.map(a =>
-          a.id === payload.id ? { ...a, joinEnabled: payload.joinEnabled, status: payload.status } : a
-        );
-      });
-      if (payload.status === "in_progress" || payload.status === "completed" || payload.status === "cancelled") {
-        load(true);
-      }
-    });
-    es.addEventListener("direct_call_updated", (e) => {
-      try {
-        const payload = JSON.parse((e as MessageEvent).data) as {
-          id: number; status: string; roomName?: string; patient?: { name: string; patientCode: string | null };
+    return subscribeSse(`${BASE}/api/doctor/online-appointments/sse`, {
+      new_online_appointment: (e) => {
+        const appt = JSON.parse(e.data) as OnlineAppt;
+        setOnline(prev => {
+          if (prev.some(a => a.id === appt.id)) return prev;
+          return [appt, ...prev];
+        });
+      },
+      appointment_updated: (e) => {
+        const payload = JSON.parse(e.data) as {
+          id: number; joinEnabled: boolean; status: string; patientName?: string; patientCode?: string | null; roomName?: string;
         };
-        if (payload.status === "active") {
-          const patientName = payload.patient?.name || "Patient";
-          const patientCode = payload.patient?.patientCode || null;
-          if (!isCallActiveRef.current && activeCallRef.current?.directCallId !== payload.id) {
-            playDoctorCallAlert(patientName);
-            setIncomingDirectCall({ id: payload.id, patientName, patientCode });
+        setOnline(prev => {
+          const found = prev.find(a => a.id === payload.id);
+          const resolvedName = payload.patientName || found?.patient.name || "Patient";
+          const resolvedCode = payload.patientCode || found?.patient.patientCode;
+
+          if (payload.joinEnabled) {
+            if (!isCallActiveRef.current && activeCallRef.current?.apptId !== payload.id) {
+              playDoctorCallAlert(resolvedName);
+              setIncomingOnlineCall({ id: payload.id, patientName: resolvedName, patientCode: resolvedCode });
+            }
+          } else {
+            setIncomingOnlineCall(prevCall => prevCall?.id === payload.id ? null : prevCall);
           }
-        } else {
-          setIncomingDirectCall(prevCall => prevCall?.id === payload.id ? null : prevCall);
-          setDoctorDirectCallId(prevId => prevId === payload.id ? null : prevId);
+
+          return prev.map(a =>
+            a.id === payload.id ? { ...a, joinEnabled: payload.joinEnabled, status: payload.status } : a
+          );
+        });
+        if (payload.status === "in_progress" || payload.status === "completed" || payload.status === "cancelled") {
+          load(true);
         }
-      } catch (err) {
-        console.error("[Doctor SSE] direct_call_updated error:", err);
-      }
+      },
+      direct_call_updated: (e) => {
+        try {
+          const payload = JSON.parse(e.data) as {
+            id: number; status: string; roomName?: string; patient?: { name: string; patientCode: string | null };
+          };
+          if (payload.status === "active") {
+            const patientName = payload.patient?.name || "Patient";
+            const patientCode = payload.patient?.patientCode || null;
+            if (!isCallActiveRef.current && activeCallRef.current?.directCallId !== payload.id) {
+              playDoctorCallAlert(patientName);
+              setIncomingDirectCall({ id: payload.id, patientName, patientCode });
+            }
+          } else {
+            setIncomingDirectCall(prevCall => prevCall?.id === payload.id ? null : prevCall);
+            setDoctorDirectCallId(prevId => prevId === payload.id ? null : prevId);
+          }
+        } catch (err) {
+          console.error("[Doctor SSE] direct_call_updated error:", err);
+        }
+      },
     });
-    const closeEs = () => es.close();
-    window.addEventListener("pagehide", closeEs);
-    return () => {
-      window.removeEventListener("pagehide", closeEs);
-      es.close();
-    };
   }, []);
 
   // Real-time SSE listener for donations
   useEffect(() => {
-    const es = new EventSource(`${BASE}/api/doctor/donations/sse`, { withCredentials: true });
-    es.addEventListener("donation_updated", (e) => {
-      const payload = JSON.parse((e as MessageEvent).data) as { id: number; status: string; thankYouSent?: boolean };
-      setDonations(prev => prev.map(d =>
-        d.id === payload.id
-          ? { ...d, status: payload.status as "pending" | "verified", ...(payload.thankYouSent !== undefined ? { thankYouSent: payload.thankYouSent } : {}) }
-          : d
-      ));
+    return subscribeSse(`${BASE}/api/doctor/donations/sse`, {
+      donation_updated: (e) => {
+        const payload = JSON.parse(e.data) as { id: number; status: string; thankYouSent?: boolean };
+        setDonations(prev => prev.map(d =>
+          d.id === payload.id
+            ? { ...d, status: payload.status as "pending" | "verified", ...(payload.thankYouSent !== undefined ? { thankYouSent: payload.thankYouSent } : {}) }
+            : d
+        ));
+      },
+      new_donation: (e) => {
+        const d = JSON.parse(e.data) as DonationRow;
+        setDonations(prev => [d, ...prev]);
+        setUnseenDonationsCount(prev => prev + 1);
+      },
     });
-    es.addEventListener("new_donation", (e) => {
-      const d = JSON.parse((e as MessageEvent).data) as DonationRow;
-      setDonations(prev => [d, ...prev]);
-      setUnseenDonationsCount(prev => prev + 1);
-    });
-    const closeEs = () => es.close();
-    window.addEventListener("pagehide", closeEs);
-    return () => {
-      window.removeEventListener("pagehide", closeEs);
-      es.close();
-    };
   }, []);
 
   async function handleCreateCompanion(e: React.FormEvent) {
@@ -3621,6 +3617,74 @@ export default function DoctorPortal() {
     setTimeout(() => setDonationToast(null), 3500);
   }
 
+  const [togglingJoinId, setTogglingJoinId] = useState<number | null>(null);
+  const [notifyingOnlineId, setNotifyingOnlineId] = useState<number | null>(null);
+
+  async function toggleOnlineJoin(id: number, enable: boolean) {
+    if (togglingJoinId === id) return;
+    setTogglingJoinId(id);
+    try {
+      const res = await fetch(`${BASE}/api/online-appointments/admin/${id}/${enable ? "enable-join" : "disable-join"}`, {
+        method: "POST",
+        credentials: "include",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.message || "Failed to update consultation call state.");
+      }
+      setOnline(prev => prev.map(a =>
+        a.id === id
+          ? { ...a, joinEnabled: enable, status: enable ? "confirmed" : "completed" }
+          : enable
+            ? { ...a, joinEnabled: false, status: a.joinEnabled ? "completed" : a.status }
+            : a
+      ));
+      toast({
+        title: enable ? "Patient Called In" : "Session Ended",
+        description: enable
+          ? "Patient can now join the video consultation."
+          : "Online consultation session has been ended.",
+      });
+    } catch (err: any) {
+      toast({
+        title: "Action Failed",
+        description: err?.message || "Failed to update consultation call state.",
+        variant: "destructive",
+      });
+    } finally {
+      setTogglingJoinId(null);
+    }
+  }
+
+  async function notifyNextOnline(id: number) {
+    if (notifyingOnlineId === id) return;
+    setNotifyingOnlineId(id);
+    try {
+      const res = await fetch(`${BASE}/api/online-appointments/admin/${id}/next-notify`, {
+        method: "POST",
+        credentials: "include",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.message || "Failed to notify patient.");
+      }
+      const notifiedAt = data?.notifiedAt || new Date().toISOString();
+      setOnline(prev => prev.map(a => (a.id === id ? { ...a, nextNotifiedAt: notifiedAt } : a)));
+      toast({
+        title: "Patient Notified",
+        description: "The patient has been notified that their consultation is next.",
+      });
+    } catch (err: any) {
+      toast({
+        title: "Notification Failed",
+        description: err?.message || "Failed to notify patient.",
+        variant: "destructive",
+      });
+    } finally {
+      setNotifyingOnlineId(null);
+    }
+  }
+
   async function handleCallEnded(apptId: number) {
     setOnline(prev => prev.map(a => a.id === apptId ? { ...a, joinEnabled: false, status: "completed" } : a));
     try { await doctorFetch(`/online-appointments/${apptId}/complete`, { method: "POST" }); } catch {}
@@ -3628,7 +3692,35 @@ export default function DoctorPortal() {
 
   // Derived datasets
   const upcomingOnline = useMemo(() => online.filter(a => isUpcoming(a.date, a.status)).sort((a, b) => a.date.localeCompare(b.date)), [online]);
-  const upcomingOffline = useMemo(() => offline.filter(a => isUpcoming(a.date, a.status)).sort((a, b) => a.date.localeCompare(b.date)), [offline]);
+  const upcomingOffline = useMemo(() => {
+    const statusOrder = (status: string) => {
+      if (status === "in_progress") return 0;
+      if (status === "in_queue") return 1;
+      return 2;
+    };
+    return offline
+      .filter(a => isUpcoming(a.date, a.status))
+      .sort((a, b) => {
+        const orderDiff = statusOrder(a.status) - statusOrder(b.status);
+        if (orderDiff !== 0) return orderDiff;
+        const dateDiff = a.date.localeCompare(b.date);
+        if (dateDiff !== 0) return dateDiff;
+        const tokA = a.tokenNumber ?? 999999;
+        const tokB = b.tokenNumber ?? 999999;
+        if (tokA !== tokB) return tokA - tokB;
+        return a.id - b.id;
+      });
+  }, [offline]);
+
+  useEffect(() => {
+    if (section !== "offline" || upcomingOffline.length === 0) return;
+    setSelectedApptId((prev) => {
+      if (prev !== null && upcomingOffline.some((a) => a.id === prev)) {
+        return prev;
+      }
+      return upcomingOffline[0].id;
+    });
+  }, [section, upcomingOffline]);
   const rxNeeded = useMemo(() => {
     const onlineNeedingRx = online.filter(a => a.status === "completed" && !a.joinEnabled && !isAppointmentPrescriptionComplete(a));
     const offlineNeedingRx = offline.filter(a => a.status === "completed" && !isAppointmentPrescriptionComplete(a));
@@ -4136,6 +4228,7 @@ export default function DoctorPortal() {
                       visibleOffline.map(appt => {
                       const isSelected = selectedApptId === appt.id;
                       const isInProgress = appt.status === "in_progress";
+                      const isInQueue = appt.status === "in_queue";
                       const pCode = appt.patient?.patientCode || (appt.patient?.id ? `P${String(appt.patient.id).padStart(3, "0")}` : `P${String(appt.id).padStart(3, "0")}`);
                       return (
                         <div
@@ -4145,7 +4238,9 @@ export default function DoctorPortal() {
                             "rounded-xl p-3.5 transition-all cursor-pointer select-none relative border border-transparent shadow-2xs",
                             isInProgress
                               ? "bg-[#FFF8F5]"
-                              : "bg-[#FFFBF5]",
+                              : isInQueue
+                                ? "bg-[#F0F5FF]"
+                                : "bg-[#FFFBF5]",
                             isSelected && "ring-2 ring-[#D95B2F]/40 shadow-sm"
                           )}
                         >
@@ -4155,9 +4250,11 @@ export default function DoctorPortal() {
                               "text-[10px] px-2.5 py-0.5 rounded-md font-semibold shrink-0",
                               isInProgress
                                 ? "bg-orange-100 text-[#D95B2F]"
-                                : "bg-[#FEF3C7] text-[#D97706]"
+                                : isInQueue
+                                  ? "bg-indigo-100 text-indigo-700"
+                                  : "bg-[#FEF3C7] text-[#D97706]"
                             )}>
-                              {isInProgress ? "In Progress" : "Pending"}
+                              {isInProgress ? "In Progress" : isInQueue ? "In Queue" : "Pending"}
                             </span>
                           </div>
                           <div className="flex items-center gap-2 mb-1">
@@ -4248,21 +4345,24 @@ export default function DoctorPortal() {
                             isSelected && "ring-2 ring-[#D95B2F]/40 shadow-sm"
                           )}
                         >
-                          <div className="space-y-1.0">
-                            {/* Row 1 - Name */}
-                            <h3 className="font-bold text-[#1C3A27] text-base">
-                              {patient.name}
-                            </h3>
+                          <div className="flex items-center gap-3 min-w-0">
+                            <PatientAvatar name={patient.name} avatarUrl={(patient as any).avatarUrl} size={40} />
+                            <div className="space-y-1.0 min-w-0">
+                              {/* Row 1 - Name */}
+                              <h3 className="font-bold text-[#1C3A27] text-base truncate">
+                                {patient.name}
+                              </h3>
 
-                            {/* Row 2 - Patient ID */}
-                            <div className="text-sm font-black text-black font-mono tracking-wide rounded-lg inline-block">
-                              {pCode}
+                              {/* Row 2 - Patient ID */}
+                              <div className="text-sm font-black text-black font-mono tracking-wide rounded-lg inline-block">
+                                {pCode}
+                              </div>
+
+                              {/* Row 3 - Visits & Documents */}
+                              <p className="text-xs text-gray-500 font-medium">
+                                {patient.appointments.length} visits&nbsp;&nbsp; •&nbsp;&nbsp; {patient.documents.length} docs
+                              </p>
                             </div>
-
-                            {/* Row 3 - Visits & Documents */}
-                            <p className="text-xs text-gray-500 font-medium">
-                              {patient.appointments.length} visits&nbsp;&nbsp; •&nbsp;&nbsp; {patient.documents.length} docs
-                            </p>
                           </div>
                           <ChevronRight size={18} className="text-[#D95B2F] shrink-0" />
                         </div>
@@ -4527,11 +4627,14 @@ export default function DoctorPortal() {
             <div className="p-6 w-full space-y-6">
               {/* Header Bar */}
               <div className="flex items-center justify-between border-b border-gray-100 pb-5">
-                <div className="flex items-center gap-3">
-                  <div className="text-sm font-black text-[#D95B2F] font-mono tracking-widest bg-[#D95B2F1A] border border-[#1a3d2b]/15 rounded-lg px-2.5 py-1 inline-block shrink-0">
-                    {selectedPatient.patientCode || `A00${selectedPatient.id}`}
+                <div className="flex items-center gap-4">
+                  <PatientAvatar name={selectedPatient.name} avatarUrl={(selectedPatient as any).avatarUrl} size={64} />
+                  <div>
+                    <h1 className="text-xl font-extrabold text-gray-900">{selectedPatient.name}</h1>
+                    <div className="mt-1 text-xs font-black text-[#D95B2F] font-mono tracking-widest bg-[#D95B2F1A] border border-[#1a3d2b]/15 rounded-lg px-2.5 py-0.5 inline-block">
+                      {selectedPatient.patientCode || `A00${selectedPatient.id}`}
+                    </div>
                   </div>
-                  <h1 className="text-xl font-extrabold text-gray-900">{selectedPatient.name}</h1>
                 </div>
               </div>
 
@@ -5023,14 +5126,12 @@ export default function DoctorPortal() {
                             </div>
                             <div className="flex items-center gap-2.5 shrink-0 ml-3">
                               {(() => {
-                                const st = a.status;
+                                const st = normalizeAppointmentStatus(a.status);
                                 const badgeCls =
                                   st === "completed"
                                     ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                                     : st === "cancelled"
                                     ? "bg-slate-100 text-slate-600 border-slate-200"
-                                    : st === "arrived"
-                                    ? "bg-teal-50 text-teal-700 border-teal-200"
                                     : st === "reschedule_proposed" || st === "rescheduled"
                                     ? "bg-orange-50 text-orange-700 border-orange-200"
                                     : st === "reschedule_accepted"
@@ -5115,7 +5216,7 @@ export default function DoctorPortal() {
                   <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
                     {selectedAppt.type === "offline" && selectedAppt.status === "completed" && (
                       <span className="text-xs font-bold text-emerald-600 flex items-center gap-1 mr-1 whitespace-nowrap shrink-0">
-                        <CheckCircle2 size={16} /> Visit Completed
+                        <CheckCircle2 size={16} /> Consultation Completed
                       </span>
                     )}
                     <button
@@ -5131,19 +5232,83 @@ export default function DoctorPortal() {
                     </button>
                   </div>
                 ) : selectedAppt.type === "online" ? (
-                  null
+                  <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
+                    {(selectedAppt.joinEnabled || selectedAppt.status !== "completed") && (
+                      <button
+                        type="button"
+                        disabled={togglingJoinId === selectedAppt.id}
+                        onClick={() => toggleOnlineJoin(selectedAppt.id, !selectedAppt.joinEnabled)}
+                        className={cn(
+                          "px-4 py-2.5 rounded-xl text-xs font-bold transition-all inline-flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-60",
+                          selectedAppt.joinEnabled
+                            ? "bg-red-100 text-red-700 hover:bg-red-200 border border-red-200"
+                            : "bg-emerald-600 text-white hover:bg-emerald-700"
+                        )}
+                      >
+                        {togglingJoinId === selectedAppt.id ? (
+                          <Loader2 size={14} className="animate-spin" />
+                        ) : selectedAppt.joinEnabled ? (
+                          <Square size={13} />
+                        ) : (
+                          <Play size={13} />
+                        )}
+                        <span>{selectedAppt.joinEnabled ? "End Session" : "Call In"}</span>
+                      </button>
+                    )}
+                    {(selectedAppt.status === "pending" || selectedAppt.status === "confirmed") && !selectedAppt.joinEnabled && (
+                      <button
+                        type="button"
+                        disabled={notifyingOnlineId === selectedAppt.id}
+                        onClick={() => notifyNextOnline(selectedAppt.id)}
+                        title={selectedAppt.nextNotifiedAt ? "Re-notify patient" : "Notify patient they are next"}
+                        className="px-4 py-2.5 rounded-xl text-xs font-bold border border-[#F5C2AF] bg-[#FDF2EE] text-[#D65A2F] hover:bg-[#FAE4DC] transition-colors inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        {notifyingOnlineId === selectedAppt.id ? (
+                          <Loader2 size={14} className="animate-spin" />
+                        ) : (
+                          <Bell size={14} />
+                        )}
+                        <span>{selectedAppt.nextNotifiedAt ? "Re-Notify" : "Notify"}</span>
+                      </button>
+                    )}
+                  </div>
                 ) : selectedAppt.status === "completed" ? (
                   <span className="text-xs font-bold text-emerald-600 flex items-center gap-1 mr-1 whitespace-nowrap shrink-0">
-                    <CheckCircle2 size={16} /> Visit Completed
+                    <CheckCircle2 size={16} /> Consultation Completed
                   </span>
                 ) : selectedAppt.status === "in_progress" ? (
-                  <button
-                    onClick={() => markOfflineCompleted(selectedAppt.id)}
-                    className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-4 py-2.5 rounded-xl shadow-sm flex items-center gap-1.5 transition-colors shrink-0 whitespace-nowrap cursor-pointer"
-                  >
-                    <CheckCircle2 size={15} />
-                    <span>Visit Completed</span>
-                  </button>
+                  (() => {
+                    const hasRx = isAppointmentPrescriptionComplete(selectedAppt);
+                    const rxNotes = selectedAppt.prescription?.notes ?? null;
+                    const isDigitalRx = Boolean(
+                      rxNotes &&
+                      (extractDigitalPrescriptionData(rxNotes) ||
+                        parseMedicinesFromNotes(rxNotes).length > 0 ||
+                        cleanDoctorNotes(rxNotes))
+                    );
+                    return (
+                      <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
+                        <button
+                          onClick={() => {
+                            setRxTargetAppt(selectedAppt);
+                            setRxModalMode(hasRx && isDigitalRx ? "digital" : "select");
+                            setShowAddRxModal(true);
+                          }}
+                          className="bg-[#D95B2F] hover:bg-[#C84F27] text-white px-4 py-2.5 rounded-xl font-bold text-xs shadow-sm transition-all flex items-center gap-1.5 active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
+                        >
+                          {hasRx ? <Pencil size={13} /> : <Plus size={14} />}
+                          <span>{hasRx ? "Edit Prescription" : "Add Prescription"}</span>
+                        </button>
+                        <button
+                          onClick={() => markOfflineCompleted(selectedAppt.id)}
+                          className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-4 py-2.5 rounded-xl shadow-sm flex items-center gap-1.5 transition-colors shrink-0 whitespace-nowrap cursor-pointer"
+                        >
+                          <CheckCircle2 size={15} />
+                          <span>Consultation Completed</span>
+                        </button>
+                      </div>
+                    );
+                  })()
                 ) : null}
                 </div>
               </div>
@@ -5192,7 +5357,7 @@ export default function DoctorPortal() {
                         ? "In Progress (With Doctor)"
                         : selectedAppt.status === "in_queue"
                         ? "In Queue"
-                        : STATUS_LABEL[selectedAppt.status] || "Pending"}
+                        : STATUS_LABEL[normalizeAppointmentStatus(selectedAppt.status)] || "Pending"}
                     </p>
                     {selectedAppt.type === "offline" && (
                       <p className="text-xs text-[#64748B] font-medium mt-1">
@@ -5210,7 +5375,7 @@ export default function DoctorPortal() {
               {/* Patient's Chief Complaint / Reason if provided */}
               {selectedAppt.reason && (
                 <section className="bg-amber-50/70 border border-amber-200/80 rounded-2xl p-4">
-                  <p className="text-[10px] font-bold text-amber-700 mb-1">Reason for Visit</p>
+                  <p className="text-[10px] font-bold text-amber-700 mb-1">Reason for Consultation</p>
                   <p className="text-xs text-amber-900 font-medium leading-relaxed">{selectedAppt.reason}</p>
                 </section>
               )}
@@ -5268,61 +5433,284 @@ export default function DoctorPortal() {
               )}
 
               {/* SECTION 2: PATIENT DOCUMENTS */}
-              <section>
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex items-center gap-2">
-                    <FileText size={16} className="text-[#64748b]" />
-                    <h2 className="text-xs font-bold text-[#64748b]">
-                      Patient Documents ({patientDocsList.length})
-                    </h2>
-                  </div>
-                </div>
+              {(() => {
+                const rxItems: Array<{
+                  id: string;
+                  name: string;
+                  uploadedDate: string;
+                  sizeStr: string;
+                  isImg: boolean;
+                  openViewer: () => Promise<void> | void;
+                  handleDownload: () => Promise<void> | void;
+                  handleEdit: () => void;
+                }> = [];
+                const rx = selectedAppt.prescription;
+                const rxPhotoPath = rx?.photoObjectPath ?? null;
+                const rxNotes = rx?.notes ?? (selectedAppt.type === "offline" ? (selectedAppt as any).notes ?? null : null);
+                const digitalData = extractDigitalPrescriptionData(rxNotes);
+                const parsedMeds = parseMedicinesFromNotes(rxNotes);
+                const cleanedNotes = cleanDoctorNotes(rxNotes);
+                const patCode = selectedAppt.patient.patientCode || (selectedAppt.patient.id ? `A${String(selectedAppt.patient.id).padStart(3, "0")}` : "A001");
+                const safePatientName = (selectedAppt.patient.name || "Patient").replace(/\s+/g, "_");
+                const uploadedDate = fmtDateFromTs(rx?.updatedAt || selectedAppt.date);
+                const onEditThisRx = () => {
+                  setRxTargetAppt(selectedAppt);
+                  setRxModalMode(digitalData || cleanedNotes || parsedMeds.length > 0 ? "digital" : "select");
+                  setShowAddRxModal(true);
+                };
 
-                {(() => {
-                  const sortedSlotDocs = [...patientDocsList].sort((a: any, b: any) => {
-                    const tA = new Date(a.createdAt || a.date || 0).getTime();
-                    const tB = new Date(b.createdAt || b.date || 0).getTime();
-                    return tB - tA;
+                if (rxPhotoPath) {
+                  const rawName = rxPhotoPath.split("/").pop() || "";
+                  const hasExt = /\.(pdf|png|jpg|jpeg|webp)$/i.test(rawName);
+                  const fileName = hasExt ? rawName : `Prescription_${safePatientName}_${patCode}`;
+                  const detectedMime = rxPhotoPath.toLowerCase().endsWith(".pdf")
+                    ? "application/pdf"
+                    : rxPhotoPath.toLowerCase().endsWith(".png")
+                      ? "image/png"
+                      : rxPhotoPath.toLowerCase().endsWith(".webp")
+                        ? "image/webp"
+                        : "image/jpeg";
+                  const isImg = detectedMime.startsWith("image/");
+                  const docId = `appt-rx-photo-${selectedAppt.id}`;
+                  const url = resolveStorageUrl(rxPhotoPath);
+                  const downloadUrl = rx?.id
+                    ? `${BASE}/api/doctor/prescriptions/${rx.id}/download?filename=${encodeURIComponent(fileName)}`
+                    : url;
+                  rxItems.push({
+                    id: docId,
+                    name: fileName,
+                    uploadedDate,
+                    sizeStr: "Uploaded",
+                    isImg,
+                    openViewer: () => {
+                      const docsList: ViewerDocument[] = [
+                        { id: docId, name: fileName, url, downloadUrl, contentType: detectedMime, category: "Prescription" },
+                        ...patientDocsList.map((d: any, i: number) => docFileToViewerDoc(d, `slot-doc-${d.id ?? i}`, "Medical Document")),
+                      ];
+                      setViewerState({ documents: docsList, initialDocId: docId });
+                    },
+                    handleDownload: async () => {
+                      const { downloadFileDirectly } = await import("@/lib/prescription-download");
+                      await downloadFileDirectly(downloadUrl, fileName);
+                    },
+                    handleEdit: onEditThisRx,
                   });
+                }
 
-                  return (
-                    <div className={cn("bg-white rounded-2xl border border-gray-200/80 p-5 shadow-sm space-y-2.5", sortedSlotDocs.length > 5 && "max-h-[380px] overflow-y-auto pr-1.5 scrollbar-thin")}>
-                      {sortedSlotDocs.length === 0 ? (
-                        <div className="text-center py-6 text-xs text-gray-400 flex flex-col items-center gap-1.5">
-                          <FileText size={20} className="text-gray-300" />
-                          <span>No patient documents uploaded for this appointment</span>
+                if (digitalData || cleanedNotes || parsedMeds.length > 0) {
+                  const fileName = `Prescription_${safePatientName}_${patCode}.pdf`;
+                  const docId = `appt-rx-digital-${selectedAppt.id}`;
+                  const rxId = rx?.id;
+                  const downloadUrl = rxId
+                    ? `${BASE}/api/doctor/prescriptions/${rxId}/download?filename=${encodeURIComponent(fileName)}`
+                    : `${BASE}/api/doctor/appointments/${selectedAppt.type}/${selectedAppt.id}/prescription/download?filename=${encodeURIComponent(fileName)}`;
+                  const patAge = selectedAppt.patient.age ? String(selectedAppt.patient.age).replace(/\s*(years?|y)\s*$/i, "").trim() : "";
+                  const patGender = selectedAppt.patient.gender || "";
+                  const patAgeGender = [patAge, patGender].filter(Boolean).join(" / ") || "-";
+                  const printData: PrintPrescriptionData = {
+                    patientName: selectedAppt.patient.name || "-",
+                    patientCode: patCode,
+                    age: patAge,
+                    gender: patGender,
+                    ageGender: patAgeGender,
+                    consultDate: `${fmtDate(selectedAppt.date)} • ${selectedAppt.timeLabel}`,
+                    diagnosis: digitalData?.diagnosis || undefined,
+                    formulationRows: digitalData?.formulationRows?.length ? digitalData.formulationRows : undefined,
+                    medicines: parsedMeds,
+                    doctorNotes: digitalData?.notes || cleanedNotes,
+                    signedAt: rx?.updatedAt || undefined,
+                  };
+                  rxItems.push({
+                    id: docId,
+                    name: `Prescription_${safePatientName}_${patCode}`,
+                    uploadedDate,
+                    sizeStr: "125 KB",
+                    isImg: false,
+                    openViewer: async () => {
+                      let previewUrl = downloadUrl;
+                      try {
+                        const { generatePrescriptionPdfBlob } = await import("@/lib/prescription-download");
+                        const blob = await generatePrescriptionPdfBlob(printData);
+                        previewUrl = URL.createObjectURL(blob);
+                      } catch (err) {
+                        console.warn("Falling back to server PDF URL for viewer:", err);
+                      }
+                      const docsList: ViewerDocument[] = [
+                        { id: docId, name: fileName, url: previewUrl, downloadUrl, contentType: "application/pdf", category: "Prescription" },
+                        ...patientDocsList.map((d: any, i: number) => docFileToViewerDoc(d, `slot-doc-${d.id ?? i}`, "Medical Document")),
+                      ];
+                      setViewerState({ documents: docsList, initialDocId: docId });
+                    },
+                    handleDownload: async () => {
+                      const { downloadPrescriptionPdf } = await import("@/lib/prescription-download");
+                      await downloadPrescriptionPdf(printData, fileName);
+                    },
+                    handleEdit: onEditThisRx,
+                  });
+                }
+
+                const sortedSlotDocs = [...patientDocsList].sort((a: any, b: any) => {
+                  const tA = new Date(a.createdAt || a.date || 0).getTime();
+                  const tB = new Date(b.createdAt || b.date || 0).getTime();
+                  return tB - tA;
+                });
+                const consultLabel = selectedAppt.type === "online" ? "Online Consultation" : "Offline Consultation";
+
+                return (
+                  <>
+                    {/* SECTION 2: PATIENT DOCUMENTS */}
+                    <section>
+                      <div className="flex items-center justify-between mb-3">
+                        <div className="flex items-center gap-2">
+                          <FileText size={16} className="text-[#64748b]" />
+                          <h2 className="text-xs font-bold text-[#64748b]">
+                            Patient Documents ({sortedSlotDocs.length})
+                          </h2>
                         </div>
-                      ) : (
-                        sortedSlotDocs.map((doc, idx) => (
-                          <div
-                            key={idx}
-                            onClick={() => {
-                              const slotViewerDocs: ViewerDocument[] = sortedSlotDocs.map((d: any, i: number) =>
-                                docFileToViewerDoc(d, `slot-doc-${d.id ?? i}`, "Medical Document")
-                              );
-                              setViewerState({
-                                documents: slotViewerDocs,
-                                initialDocId: `slot-doc-${doc.id ?? idx}`,
-                              });
-                            }}
-                            className="bg-[#f8fafc] border border-gray-200/80 rounded-xl px-4 py-3.5 flex items-center justify-between hover:bg-slate-100/70 transition-all cursor-pointer group"
-                          >
-                            <div className="flex items-center gap-3 min-w-0">
-                              <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-500 flex items-center justify-center shrink-0">
-                                <FileText size={16} />
-                              </div>
-                              <span className="text-sm font-semibold text-[#1e293b] truncate group-hover:text-[#D95B2F] transition-colors">
-                                {doc.name}
-                              </span>
-                            </div>
-                            <Eye size={16} className="text-gray-400 group-hover:text-gray-600 shrink-0 ml-2" />
+                      </div>
+
+                      <div className={cn("bg-white rounded-2xl border border-gray-200/80 p-5 shadow-sm space-y-2.5", sortedSlotDocs.length > 5 && "max-h-[380px] overflow-y-auto pr-1.5 scrollbar-thin")}>
+                        {sortedSlotDocs.length === 0 ? (
+                          <div className="text-center py-6 text-xs text-gray-400 flex flex-col items-center gap-1.5">
+                            <FileText size={20} className="text-gray-300" />
+                            <span>No patient documents uploaded for this appointment</span>
                           </div>
-                        ))
-                      )}
-                    </div>
-                  );
-                })()}
-              </section>
+                        ) : (
+                          sortedSlotDocs.map((doc, idx) => (
+                            <div
+                              key={idx}
+                              onClick={() => {
+                                const slotViewerDocs: ViewerDocument[] = sortedSlotDocs.map((d: any, i: number) =>
+                                  docFileToViewerDoc(d, `slot-doc-${d.id ?? i}`, "Medical Document")
+                                );
+                                setViewerState({
+                                  documents: slotViewerDocs,
+                                  initialDocId: `slot-doc-${doc.id ?? idx}`,
+                                });
+                              }}
+                              className="bg-[#f8fafc] border border-gray-200/80 rounded-xl px-4 py-3.5 flex items-center justify-between hover:bg-slate-100/70 transition-all cursor-pointer group"
+                            >
+                              <div className="flex items-center gap-3 min-w-0">
+                                <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-500 flex items-center justify-center shrink-0">
+                                  <FileText size={16} />
+                                </div>
+                                <span className="text-sm font-semibold text-[#1e293b] truncate group-hover:text-[#D95B2F] transition-colors">
+                                  {doc.name}
+                                </span>
+                              </div>
+                              <Eye size={16} className="text-gray-400 group-hover:text-gray-600 shrink-0 ml-2" />
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </section>
+
+                    {/* SECTION 3: PRESCRIPTION */}
+                    {rxItems.length > 0 && (
+                      <section>
+                        <div className="flex items-center justify-between mb-3">
+                          <div className="flex items-center gap-2">
+                            <FlaskConical size={16} className="text-[#64748b]" />
+                            <h2 className="text-xs font-bold text-[#64748b]">
+                              Prescription History ({rxItems.length})
+                            </h2>
+                          </div>
+                        </div>
+
+                        <div className="space-y-2.5">
+                          {rxItems.map((rxItem) => (
+                            <div
+                              key={rxItem.id}
+                              onClick={() => rxItem.openViewer()}
+                              className="bg-white border border-gray-200/90 rounded-2xl p-4 space-y-3 hover:border-gray-300 hover:bg-slate-50/60 transition-all shadow-2xs cursor-pointer group"
+                            >
+                              <div className="flex items-center justify-between">
+                                <div className="flex items-center gap-3.5 min-w-0">
+                                  <div className={cn(
+                                    "w-10 h-10 rounded-xl flex items-center justify-center shrink-0",
+                                    rxItem.isImg ? "bg-blue-50 text-blue-500" : "bg-red-50 text-red-500"
+                                  )}>
+                                    {rxItem.isImg ? <ImageIcon size={20} /> : <FileText size={20} />}
+                                  </div>
+                                  <div className="min-w-0">
+                                    <h4 className="text-sm font-bold text-gray-900 truncate group-hover:text-[#D95B2F] transition-colors">
+                                      {rxItem.name}
+                                    </h4>
+                                    <p className="text-xs text-gray-400 font-medium mt-0.5">
+                                      Uploaded {rxItem.uploadedDate} • {rxItem.sizeStr} • Prescription
+                                    </p>
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0 ml-3">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      rxItem.openViewer();
+                                    }}
+                                    className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-xl transition-colors cursor-pointer"
+                                    title="View Document"
+                                  >
+                                    <Eye size={18} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      rxItem.handleEdit();
+                                    }}
+                                    className="p-2 text-gray-400 hover:text-[#D95B2F] hover:bg-orange-50 rounded-xl transition-colors cursor-pointer"
+                                    title="Edit Prescription"
+                                  >
+                                    <Pencil size={18} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={downloadingDocId === rxItem.id}
+                                    onClick={async (e) => {
+                                      e.stopPropagation();
+                                      if (downloadingDocId) return;
+                                      setDownloadingDocId(rxItem.id);
+                                      try {
+                                        await rxItem.handleDownload();
+                                      } catch (err: any) {
+                                        toast({
+                                          title: "Download Failed",
+                                          description: err?.message || "Failed to download prescription PDF. Please try again.",
+                                          variant: "destructive",
+                                        });
+                                      } finally {
+                                        setDownloadingDocId(null);
+                                      }
+                                    }}
+                                    className="p-2 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+                                    title="Download Prescription"
+                                  >
+                                    {downloadingDocId === rxItem.id ? (
+                                      <Loader2 size={18} className="animate-spin text-[#D95B2F]" />
+                                    ) : (
+                                      <Download size={18} />
+                                    )}
+                                  </button>
+                                </div>
+                              </div>
+                              <div className="pt-2.5 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
+                                <span>
+                                  <strong className="text-gray-700 font-semibold">Appointment:</strong>{" "}
+                                  {fmtDateShort(selectedAppt.date)} • {selectedAppt.timeLabel}
+                                </span>
+                                <span>
+                                  <strong className="text-gray-700 font-semibold">Consultation:</strong> {consultLabel}
+                                </span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </section>
+                    )}
+                  </>
+                );
+              })()}
 
             </div>
           ) : (

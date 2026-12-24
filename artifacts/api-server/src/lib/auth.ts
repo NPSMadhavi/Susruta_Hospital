@@ -34,38 +34,56 @@ export async function deleteAdminSession(token: string): Promise<void> {
 export async function requireAdmin(req: Request, res: Response, next: NextFunction): Promise<void> {
   const token = req.cookies?.admin_session || req.headers.authorization?.replace("Bearer ", "");
   if (!token) {
-    if (process.env.NODE_ENV !== "production") {
-      const [latest] = await db
-        .select()
-        .from(adminSessionsTable)
-        .where(gt(adminSessionsTable.expiresAt, new Date()))
-        .orderBy(adminSessionsTable.id)
-        .limit(1);
-      if (latest) {
-        (req as any).adminSession = latest;
-        return next();
-      }
-    }
     res.status(401).json({ error: "unauthorized", message: "Admin access required" });
     return;
   }
   const session = await getAdminSession(token);
   if (!session) {
-    if (process.env.NODE_ENV !== "production") {
-      const [latest] = await db
-        .select()
-        .from(adminSessionsTable)
-        .where(gt(adminSessionsTable.expiresAt, new Date()))
-        .orderBy(adminSessionsTable.id)
-        .limit(1);
-      if (latest) {
-        (req as any).adminSession = latest;
-        return next();
-      }
-    }
     res.status(401).json({ error: "unauthorized", message: "Admin access required" });
     return;
   }
   (req as any).adminSession = session;
   next();
+}
+
+export async function requireAdminOrDoctorOrPharmacy(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const adminToken = req.cookies?.admin_session || req.headers.authorization?.replace("Bearer ", "");
+  if (adminToken && (await getAdminSession(adminToken))) {
+    (req as any).actorRole = "admin";
+    next();
+    return;
+  }
+
+  const { verifyDoctorSession } = await import("./doctor-auth");
+  const doctorToken = req.cookies?.doctor_session;
+  if (doctorToken && (await verifyDoctorSession(doctorToken))) {
+    (req as any).actorRole = "doctor";
+    next();
+    return;
+  }
+
+  const { verifyPharmacySession } = await import("./pharmacy-auth");
+  const pharmacyToken = req.cookies?.pharmacy_session;
+  if (pharmacyToken && (await verifyPharmacySession(pharmacyToken))) {
+    (req as any).actorRole = "pharmacy";
+    next();
+    return;
+  }
+
+  // If authenticated as another role (e.g. patient or inhouse_admin), return 403 Forbidden
+  const { verifyPatientSession } = await import("./patient-auth");
+  const patientToken = req.cookies?.patient_session;
+  if (patientToken && (await verifyPatientSession(patientToken))) {
+    res.status(403).json({ error: "forbidden", message: "Insufficient permissions for medicine catalog." });
+    return;
+  }
+
+  const { verifyInHouseAdminSession, INHOUSE_ADMIN_COOKIE } = await import("./inhouse-admin-auth");
+  const inhouseToken = req.cookies?.[INHOUSE_ADMIN_COOKIE];
+  if (inhouseToken && (await verifyInHouseAdminSession(inhouseToken))) {
+    res.status(403).json({ error: "forbidden", message: "Insufficient permissions for medicine catalog." });
+    return;
+  }
+
+  res.status(401).json({ error: "unauthorized", message: "Authentication required." });
 }

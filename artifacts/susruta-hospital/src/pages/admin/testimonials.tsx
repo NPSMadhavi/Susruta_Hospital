@@ -7,9 +7,11 @@ import {
   CheckCircle2, EyeOff, Loader2, X, Plus, MessageSquareQuote,
   RefreshCw,
   Pencil,
+  MessageSquare,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AdminPagination } from "@/components/admin/AdminPagination";
+import { useToast } from "@/hooks/use-toast";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 const PAGE_SIZE = 10;
@@ -230,6 +232,57 @@ export default function AdminTestimonials() {
       }
     } catch (e) {
       console.error("Failed to toggle publish status:", e);
+    }
+  };
+
+  const { toast } = useToast();
+  const [testimonialsEnabled, setTestimonialsEnabled] = useState<boolean>(true);
+  const [loadingSectionToggle, setLoadingSectionToggle] = useState<boolean>(true);
+  const [savingSectionToggle, setSavingSectionToggle] = useState<boolean>(false);
+
+  useEffect(() => {
+    fetch(`${BASE}/api/admin/settings`, { credentials: "include" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data && typeof data.testimonialsEnabled === "boolean") {
+          setTestimonialsEnabled(data.testimonialsEnabled);
+        }
+      })
+      .catch(() => {})
+      .finally(() => setLoadingSectionToggle(false));
+  }, []);
+
+  const handleToggleTestimonialsSection = async () => {
+    if (savingSectionToggle) return;
+    const prev = testimonialsEnabled;
+    const next = !prev;
+    setTestimonialsEnabled(next);
+    setSavingSectionToggle(true);
+    try {
+      const res = await fetch(`${BASE}/api/admin/settings`, {
+        method: "PATCH",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ testimonialsEnabled: next }),
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.message || "Failed to update setting");
+      }
+      await queryClient.invalidateQueries({ queryKey: ["/api/admin/settings"] });
+      await queryClient.invalidateQueries({ queryKey: ["/api/settings"] });
+      toast({
+        title: `Testimonials section ${next ? "enabled" : "disabled"}`,
+      });
+    } catch (err: any) {
+      setTestimonialsEnabled(prev);
+      toast({
+        title: "Failed to update Testimonials section",
+        description: err?.message || "Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setSavingSectionToggle(false);
     }
   };
 
@@ -457,6 +510,44 @@ export default function AdminTestimonials() {
           </div>
         </div>
       )}
+
+      {/* Show Testimonials Section Toggle Card */}
+      <div className="bg-white rounded-2xl border border-border shadow-xs px-4 py-3.5 mb-4 flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3 min-w-0">
+          
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-sm font-bold text-foreground">
+                Show Testimonials Section
+              </span>
+              
+            </div>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Display patient reviews on the public website.
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          role="switch"
+          aria-checked={testimonialsEnabled}
+          aria-label="Show Testimonials Section"
+          disabled={loadingSectionToggle || savingSectionToggle}
+          onClick={handleToggleTestimonialsSection}
+          className={cn(
+            "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-60",
+            testimonialsEnabled ? "bg-emerald-600" : "bg-gray-300"
+          )}
+        >
+          <span
+            className={cn(
+              "inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform",
+              testimonialsEnabled ? "translate-x-5" : "translate-x-0.5"
+            )}
+          />
+        </button>
+      </div>
 
       {/* Filter and Search Bar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 mb-4">

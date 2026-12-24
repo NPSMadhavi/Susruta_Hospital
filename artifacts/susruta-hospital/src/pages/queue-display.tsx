@@ -10,6 +10,7 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { Loader2, Maximize2, Minimize2 } from "lucide-react";
 import logoImg from "@assets/logo_1773840200056.png";
+import { subscribeSse, isSseConnected } from "@/lib/sse-manager";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 const MAX_QUEUE = 3;
@@ -143,31 +144,21 @@ export default function QueueDisplay() {
     fetchQueue();
   }, [fetchQueue]);
 
-  // SSE subscription + polling fallback
+  // SSE subscription + fallback polling when disconnected
   useEffect(() => {
-    let es: EventSource | null = null;
-    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    const sseUrl = `${BASE}/api/appointments/queue-display/stream`;
+    const unsubscribe = subscribeSse(
+      sseUrl,
+      { queue_changed: () => fetchQueue() },
+      { withCredentials: false },
+    );
 
-    const connect = () => {
-      if (es) es.close();
-      es = new EventSource(`${BASE}/api/appointments/queue-display/stream`);
-      es.addEventListener("queue_changed", () => fetchQueue());
-      es.onerror = () => {
-        es?.close();
-        es = null;
-        reconnectTimer = setTimeout(connect, 5_000);
-      };
-    };
-
-    connect();
-    const poll = setInterval(fetchQueue, 15_000);
-    const onHide = () => { es?.close(); es = null; };
-    window.addEventListener("pagehide", onHide);
+    const poll = setInterval(() => {
+      if (!isSseConnected(sseUrl)) fetchQueue();
+    }, 30_000);
 
     return () => {
-      window.removeEventListener("pagehide", onHide);
-      es?.close();
-      if (reconnectTimer) clearTimeout(reconnectTimer);
+      unsubscribe();
       clearInterval(poll);
     };
   }, [fetchQueue]);

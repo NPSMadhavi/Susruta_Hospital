@@ -328,7 +328,7 @@ const scrollTo = (
                 "B.A.M.S. (Gold Medalist) · M.D. · Ph.D.",
                 "Fellow — Rashtriya Ayurveda Vidyapeeth",
                 "Governing Body Member, CCRAS New Delhi",
-                "30+ Years of Clinical Excellence",
+                "40+ Years of Clinical Excellence",
               ].map((item, i) => (
                 <div key={i} className="flex items-start gap-2.5 text-[13px] md:text-[14px] text-[#0A2B21]">
                   <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-[#D95B2F]/70 flex-shrink-0" />

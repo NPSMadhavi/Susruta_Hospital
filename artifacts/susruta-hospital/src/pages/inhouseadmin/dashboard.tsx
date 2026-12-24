@@ -1,10 +1,13 @@
 ﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
+import { subscribeSse } from "@/lib/sse-manager";
 import {
   AlertCircle,
   Banknote,
   Calendar,
   CalendarClock,
+  Check,
+  Clock,
   Loader2,
   Moon,
   Plus,
@@ -16,10 +19,13 @@ import {
   Sun,
   Trash2,
   UserCheck,
+  Users,
   X,
   XCircle,
 } from "lucide-react";
 import { InHouseAdminLayout } from "@/components/inhouseadmin/InHouseAdminLayout";
+import { RescheduleCalendar } from "@/components/RescheduleCalendar";
+import { normalizeAppointmentStatus } from "@/lib/appointment-status";
 import {
   OfflineReceiptModal,
   type ReceiptAppointment,
@@ -27,7 +33,7 @@ import {
 import { cn } from "@/lib/utils";
 import { todayIST, fmtTimeIST, getDefaultOfflineSession } from "@/lib/ist";
 import { formatToken } from "@/lib/token-utils";
-import { compareAppointmentsByStatusAndDate } from "@/lib/appointment-sort";
+import { compareAppointmentsByStatusAndDate, compareRescheduledPriority } from "@/lib/appointment-sort";
 import { useToast } from "@/hooks/use-toast";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -60,7 +66,6 @@ type SessionFilter = "all" | "morning" | "evening";
 type StatusFilter =
   | "all"
   | "pending"
-  | "arrived"
   | "in_queue"
   | "in_progress"
   | "completed"
@@ -68,13 +73,16 @@ type StatusFilter =
 
 const STATUS_LABELS: Record<string, string> = {
   pending: "Pending",
-  arrived: "Arrived",
+  confirmed: "Pending",
+  booked: "Booked",
   rescheduled: "Rescheduled",
   reschedule_proposed: "Rescheduled",
   in_queue: "In Queue",
   in_progress: "In Progress",
   completed: "Completed",
   cancelled: "Cancelled",
+  no_show: "No-Show",
+  expired: "Expired",
 };
 
 const STATUS_FILTER_TABS: Array<{ key: StatusFilter; label: string }> = [
@@ -88,8 +96,11 @@ const STATUS_PILL_STYLES: Record<string, { bg: string }> = {
   pending: {
     bg: "bg-amber-50 text-amber-800 border-amber-200",
   },
-  arrived: {
-    bg: "bg-teal-50 text-teal-800 border-teal-200",
+  confirmed: {
+    bg: "bg-amber-50 text-amber-800 border-amber-200",
+  },
+  booked: {
+    bg: "bg-amber-50 text-amber-800 border-amber-200",
   },
   rescheduled: {
     bg: "bg-orange-50 text-orange-800 border-orange-200",
@@ -208,12 +219,13 @@ export default function InHouseAdminDashboard() {
   // Bulk Reschedule Modal state (In-House Admin only)
   const [bulkRescheduleOpen, setBulkRescheduleOpen] = useState(false);
   const [selectedRescheduleIds, setSelectedRescheduleIds] = useState<number[]>([]);
-  const [rescheduleTargetDate, setRescheduleTargetDate] = useState<string>(() => todayIST());
-  const [rescheduleTargetSession, setRescheduleTargetSession] = useState<"morning" | "evening">("morning");
+  const [rescheduleTargetDate, setRescheduleTargetDate] = useState<string>("");
+  const [rescheduleTargetSession, setRescheduleTargetSession] = useState<"morning" | "evening" | null>(null);
   const [rescheduleSlots, setRescheduleSlots] = useState<{
-    morning: { label: string; isAvailable: boolean };
-    evening: { label: string; isAvailable: boolean };
+    morning: { label: string; isAvailable: boolean; remaining?: number; schedulingType?: "TIME_BASED" | "TOKEN_BASED" };
+    evening: { label: string; isAvailable: boolean; remaining?: number; schedulingType?: "TIME_BASED" | "TOKEN_BASED" };
   } | null>(null);
+  const [rescheduleSearch, setRescheduleSearch] = useState("");
   const [loadingRescheduleSlots, setLoadingRescheduleSlots] = useState(false);
   const [reschedulingBulk, setReschedulingBulk] = useState(false);
   const [rescheduleError, setRescheduleError] = useState("");
@@ -293,36 +305,18 @@ export default function InHouseAdminDashboard() {
   }, [fetchAppointments, selectedDate]);
 
   // Real-time SSE sync with Doctor Portal & other admin tabs
+  const selectedDateRef = useRef(selectedDate);
+  selectedDateRef.current = selectedDate;
+  const fetchAppointmentsRef = useRef(fetchAppointments);
+  fetchAppointmentsRef.current = fetchAppointments;
+
   useEffect(() => {
-    let es: EventSource | null = null;
-    const connect = () => {
-      if (es) es.close();
-      es = new EventSource(`${API}/appointments/stream`, { withCredentials: true });
-      es.addEventListener("queue_updated", () => {
-        fetchAppointments(true, selectedDate);
-      });
-    };
-    const onPageHide = () => {
-      if (es) {
-        es.close();
-        es = null;
-      }
-    };
-    const onPageShow = (e: PageTransitionEvent) => {
-      if (e.persisted) {
-        connect();
-        fetchAppointments(true, selectedDate);
-      }
-    };
-    connect();
-    window.addEventListener("pagehide", onPageHide);
-    window.addEventListener("pageshow", onPageShow);
-    return () => {
-      window.removeEventListener("pagehide", onPageHide);
-      window.removeEventListener("pageshow", onPageShow);
-      if (es) es.close();
-    };
-  }, [fetchAppointments, selectedDate]);
+    return subscribeSse(`${API}/appointments/stream`, {
+      queue_updated: () => {
+        fetchAppointmentsRef.current(true, selectedDateRef.current);
+      },
+    });
+  }, []);
 
   // Keyboard shortcut: `/` to focus search
   useEffect(() => {
@@ -392,14 +386,13 @@ export default function InHouseAdminDashboard() {
     const counts: Record<StatusFilter, number> = {
       all: sessionAndSearchMatched.length,
       pending: 0,
-      arrived: 0,
       in_queue: 0,
       in_progress: 0,
       completed: 0,
       cancelled: 0,
     };
     for (const a of sessionAndSearchMatched) {
-      const st = a.status as StatusFilter;
+      const st = normalizeAppointmentStatus(a.status) as StatusFilter;
       if (st in counts && st !== "all") {
         counts[st] += 1;
       }
@@ -420,8 +413,20 @@ export default function InHouseAdminDashboard() {
     const base =
       statusFilter === "all"
         ? sessionAndSearchMatched
-        : sessionAndSearchMatched.filter((a) => a.status === statusFilter);
+        : sessionAndSearchMatched.filter((a) => {
+            const norm = normalizeAppointmentStatus(a.status);
+            const lifecycleStatus =
+              norm === "confirmed" ||
+              norm === "rescheduled" ||
+              norm === "reschedule_proposed" ||
+              norm === "reschedule_accepted"
+                ? "pending"
+                : norm;
+            return lifecycleStatus === statusFilter;
+          });
     return [...base].sort((a, b) => {
+      const reschedTop = compareRescheduledPriority(a, b);
+      if (reschedTop !== 0) return reschedTop;
       const primary = compareAppointmentsByStatusAndDate(a.status, a.date, b.status, b.date);
       if (primary !== 0) return primary;
       if (sessionFilter === "all") {
@@ -472,49 +477,46 @@ export default function InHouseAdminDashboard() {
       });
       if (res.ok) {
         const data = await res.json();
+        const isSunday = new Date(dateStr + "T12:00:00+05:30").getDay() === 0;
+        const sundayHasSlots = !isSunday || Boolean(data.hasCreatedSundaySlots);
         const defM = getDefaultOfflineSession(dateStr, "morning");
         const defE = getDefaultOfflineSession(dateStr, "evening");
         const m = data.morning ?? defM;
         const e = data.evening ?? defE;
-        const morningAvailable = !morningEnded && Boolean(m.isAvailable && !m.isExceeded && (m.remaining ?? 0) > 0 && m.label !== "Closed" && m.label !== "Closed on Sunday");
-        const eveningAvailable = !eveningEnded && Boolean(e.isAvailable && !e.isExceeded && (e.remaining ?? 0) > 0 && e.label !== "Closed" && e.label !== "Closed on Sunday");
+        const morningAvailable = sundayHasSlots && !morningEnded && Boolean(m.isAvailable && !m.isExceeded && (m.remaining ?? 0) > 0 && m.label !== "Closed" && m.label !== "Closed on Sunday" && m.label !== "Blocked");
+        const eveningAvailable = sundayHasSlots && !eveningEnded && Boolean(e.isAvailable && !e.isExceeded && (e.remaining ?? 0) > 0 && e.label !== "Closed" && e.label !== "Closed on Sunday" && e.label !== "Blocked");
         setRescheduleSlots({
           morning: {
             label: (m.label || defM.label).replace(/\s*-\s*/g, " – "),
             isAvailable: morningAvailable,
+            remaining: sundayHasSlots && typeof m.remaining === "number" ? m.remaining : 0,
+            schedulingType: m.schedulingType || data.schedulingType,
           },
           evening: {
             label: (e.label || defE.label).replace(/\s*-\s*/g, " – "),
             isAvailable: eveningAvailable,
+            remaining: sundayHasSlots && typeof e.remaining === "number" ? e.remaining : 0,
+            schedulingType: e.schedulingType || data.schedulingType,
           },
         });
-        if (!morningAvailable && eveningAvailable) {
-          setRescheduleTargetSession("evening");
-        }
       } else {
         setRescheduleSlots(null);
-        if (morningEnded && !eveningEnded) {
-          setRescheduleTargetSession("evening");
-        }
       }
     } catch {
       setRescheduleSlots(null);
-      if (morningEnded && !eveningEnded) {
-        setRescheduleTargetSession("evening");
-      }
     } finally {
       setLoadingRescheduleSlots(false);
     }
   }, [isMorningEndedForDate, isEveningEndedForDate]);
 
   const openBulkRescheduleModal = () => {
-    const defaultTarget = selectedDate >= todayDate ? selectedDate : todayDate;
     setSelectedRescheduleIds(pendingAppointments.map((a) => a.id));
-    setRescheduleTargetDate(defaultTarget);
-    setRescheduleTargetSession(isMorningEndedForDate(defaultTarget) ? "evening" : "morning");
+    setRescheduleTargetDate("");
+    setRescheduleTargetSession(null);
+    setRescheduleSlots(null);
+    setRescheduleSearch("");
     setRescheduleError("");
     setBulkRescheduleOpen(true);
-    loadRescheduleSlots(defaultTarget);
   };
 
   const toggleRescheduleId = (id: number) => {
@@ -531,6 +533,18 @@ export default function InHouseAdminDashboard() {
     }
     if (!rescheduleTargetDate || rescheduleTargetDate < todayDate) {
       setRescheduleError("Please select today or an upcoming date.");
+      return;
+    }
+    if (
+      rescheduleSlots &&
+      !rescheduleSlots.morning.isAvailable &&
+      !rescheduleSlots.evening.isAvailable
+    ) {
+      setRescheduleError("No consultation sessions available for this date.");
+      return;
+    }
+    if (!rescheduleTargetSession) {
+      setRescheduleError("Please select a consultation session.");
       return;
     }
     if (rescheduleTargetSession === "morning" && isMorningEndedForDate(rescheduleTargetDate)) {
@@ -585,7 +599,7 @@ export default function InHouseAdminDashboard() {
         title,
         description: (
           <span className="inline-flex items-start gap-2 text-xs text-[#222222]/85">
-            <AlertCircle size={14} className="text-[#DC2626] shrink-0 mt-0.5" />
+            <AlertCircle size={14} className="text-black shrink-0 mt-0.5" />
             <span>{description}</span>
           </span>
         ),
@@ -593,28 +607,6 @@ export default function InHouseAdminDashboard() {
     },
     [toast]
   );
-
-  const handleMarkArrived = async (apptId: number) => {
-    if (updatingId === apptId) return;
-    setUpdatingId(apptId);
-    try {
-      const res = await fetch(`${API}/appointments/${apptId}/arrive`, {
-        method: "PATCH",
-        credentials: "include",
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.message || "Failed to mark as arrived.");
-      await fetchAppointments(true, selectedDate);
-      toast({
-        title: "Marked as Arrived",
-        description: "Arrival confirmed. The patient will enter the queue automatically when paid and a slot is available.",
-      });
-    } catch (err: any) {
-      showErrorToast("Action failed", err?.message || "Could not mark appointment as arrived.");
-    } finally {
-      setUpdatingId(null);
-    }
-  };
 
   const handleCancelConfirm = async () => {
     if (!cancelTarget || updatingId === cancelTarget.id) return;
@@ -1006,10 +998,24 @@ export default function InHouseAdminDashboard() {
                     const token = getDisplayToken(appt);
                     const session = getSessionForAppointment(appt);
                     const isPaid = appt.paymentStatus === "paid";
-                    const stStyle = STATUS_PILL_STYLES[appt.status] || {
+                    const normalizedStatus = normalizeAppointmentStatus(appt.status);
+                    const displayStatus =
+                      normalizedStatus === "confirmed" ||
+                      normalizedStatus === "rescheduled" ||
+                      normalizedStatus === "reschedule_proposed" ||
+                      normalizedStatus === "reschedule_accepted"
+                        ? "pending"
+                        : normalizedStatus;
+                    const stStyle = STATUS_PILL_STYLES[displayStatus] || {
                       bg: "bg-slate-100 text-slate-700 border-slate-200",
                     };
-                    const statusLabel = STATUS_LABELS[appt.status] || appt.status;
+                    const statusLabel = STATUS_LABELS[displayStatus] || displayStatus;
+                    const isRescheduled =
+                      appt.rescheduleChosen === "priority" ||
+                      appt.status === "rescheduled" ||
+                      appt.status === "reschedule_proposed" ||
+                      appt.status === "reschedule_accepted" ||
+                      Boolean(appt.rescheduleChosen);
                     const isUpdating = updatingId === appt.id;
                     return (
                       <tr
@@ -1039,7 +1045,7 @@ export default function InHouseAdminDashboard() {
                           <span className="font-semibold text-[#1E293B] text-sm">
                             {appt.patientName}
                           </span>
-                          {appt.rescheduleChosen === "priority" && (
+                          {isRescheduled && (
                             <span className="ml-2 inline-flex items-center rounded-full bg-orange-50 px-2 py-0.5 text-[10px] font-semibold text-orange-700 border border-orange-200">
                               Rescheduled
                             </span>
@@ -1100,20 +1106,19 @@ export default function InHouseAdminDashboard() {
                         {/* Actions (Dynamic workflow buttons) */}
                         <td className="py-3.5 px-5 whitespace-nowrap text-left">
                           <div className="inline-flex items-center justify-start gap-2">
-                            {appt.status === "pending" && !appt.arrivedAt && appt.date === todayDate && (
+                            {["pending", "confirmed", "booked", "rescheduled"].includes(displayStatus) && !isPaid && (
                               <>
                                 <button
                                   type="button"
                                   disabled={isUpdating}
-                                  onClick={() => handleMarkArrived(appt.id)}
-                                  className="inline-flex items-center gap-1.5 bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold px-3 py-1.5 rounded-full transition-colors shadow-sm cursor-pointer disabled:opacity-50"
+                                  onClick={() => {
+                                    setSelectedPayMode("cash");
+                                    setPayModalAppt(appt);
+                                  }}
+                                  className="inline-flex items-center gap-1.5 bg-primary hover:bg-primary/90 text-white text-xs font-bold px-3 py-1.5 rounded-full transition-colors shadow-sm cursor-pointer disabled:opacity-50"
                                 >
-                                  {isUpdating ? (
-                                    <Loader2 size={12} className="animate-spin" />
-                                  ) : (
-                                    <UserCheck size={12} />
-                                  )}
-                                  Arrived
+                                  <Banknote size={12} />
+                                  Mark as Paid
                                 </button>
                                 <button
                                   type="button"
@@ -1127,22 +1132,7 @@ export default function InHouseAdminDashboard() {
                               </>
                             )}
 
-                            {(appt.status === "arrived" || (appt.status === "pending" && Boolean(appt.arrivedAt))) && !isPaid && (
-                              <button
-                                type="button"
-                                disabled={isUpdating}
-                                onClick={() => {
-                                  setSelectedPayMode("cash");
-                                  setPayModalAppt(appt);
-                                }}
-                                className="inline-flex items-center gap-1.5 bg-primary hover:bg-primary/90 text-white text-xs font-bold px-3 py-1.5 rounded-full transition-colors shadow-sm cursor-pointer disabled:opacity-50"
-                              >
-                                <Banknote size={12} />
-                                Mark as Paid
-                              </button>
-                            )}
-
-                            {(appt.status === "arrived" || (appt.status === "pending" && Boolean(appt.arrivedAt))) && isPaid && (
+                            {displayStatus === "pending" && isPaid && (
                               <>
                                 <button
                                   type="button"
@@ -1176,7 +1166,7 @@ export default function InHouseAdminDashboard() {
                                   ) : (
                                     <Send size={13} />
                                   )}
-                                  Send to Doctor
+                                  Consult Doctor
                                 </button>
                               </>
                             )}
@@ -1390,12 +1380,6 @@ export default function InHouseAdminDashboard() {
                     : "Unpaid"}
                 </span>
               </div>
-              {detailAppt.arrivedAt && (
-                <div className="flex justify-between gap-4">
-                  <span className="text-[#64748B] font-medium">Arrived At</span>
-                  <span className="text-[#1E293B]">{fmtTimeIST(detailAppt.arrivedAt)}</span>
-                </div>
-              )}
               {detailAppt.reason && (
                 <div className="pt-2 border-t border-[#F3F0EA]">
                   <span className="text-[#64748B] font-medium block mb-1">Reason</span>
@@ -1424,189 +1408,335 @@ export default function InHouseAdminDashboard() {
       )}
 
       {/* Bulk Reschedule Modal (In-House Admin only) */}
-      {bulkRescheduleOpen && (
+      {bulkRescheduleOpen && (() => {
+        const filteredPending = pendingAppointments.filter((a) => {
+          const q = rescheduleSearch.trim().toLowerCase();
+          if (!q) return true;
+          return (
+            (a.patientName || "").toLowerCase().includes(q) ||
+            (a.patientPhone || "").toLowerCase().includes(q)
+          );
+        });
+        const allSelected =
+          pendingAppointments.length > 0 && selectedRescheduleIds.length === pendingAppointments.length;
+        const morningDisabled =
+          isMorningEndedForDate(rescheduleTargetDate) ||
+          (rescheduleSlots ? !rescheduleSlots.morning.isAvailable : false);
+        const eveningDisabled =
+          isEveningEndedForDate(rescheduleTargetDate) ||
+          (rescheduleSlots ? !rescheduleSlots.evening.isAvailable : false);
+        const morningTimeLabel = rescheduleSlots?.morning.label || "10:00 AM – 01:30 PM";
+        const eveningTimeLabel = rescheduleSlots?.evening.label || "06:00 PM – 10:00 PM";
+        const selectedSessionTimeLabel =
+          rescheduleTargetSession === "morning" ? morningTimeLabel : eveningTimeLabel;
+        const formattedTargetDate = rescheduleTargetDate
+          ? new Date(rescheduleTargetDate + "T00:00:00+05:30").toLocaleDateString("en-GB", {
+              day: "2-digit",
+              month: "short",
+              year: "numeric",
+            })
+          : "Select date";
+
+        return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
-          <div className="relative bg-white rounded-3xl border border-[#EAE6DF] shadow-2xl w-full max-w-lg p-6 max-h-[90vh] flex flex-col">
+          <div className="relative bg-white rounded-3xl border border-[#EAE6DF] shadow-2xl w-full max-w-3xl p-6 max-h-[90vh] flex flex-col">
             <button
               type="button"
               onClick={() => setBulkRescheduleOpen(false)}
               disabled={reschedulingBulk}
               aria-label="Close reschedule dialog"
-              className="absolute top-4 right-4 p-1.5 rounded-full text-[#64748B] hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+              className="absolute top-5 right-5 p-1.5 rounded-full text-[#64748B] hover:text-[#1E293B] hover:bg-gray-100 transition-colors cursor-pointer"
             >
               <X size={20} />
             </button>
 
-            <div className="pr-8 mb-4">
-              <h3 className="font-sans font-bold text-xl text-[#1E293B]">
-                Reschedule Pending Appointments
-              </h3>
-              <p className="text-xs text-[#64748B] mt-1">
-                {pendingAppointments.length} pending{" "}
-                {pendingAppointments.length === 1 ? "patient" : "patients"} on{" "}
-                {formatLongISTDate(selectedDate)}. Rescheduled patients will appear first on the target day.
-              </p>
+            {/* Header */}
+            <div className="flex items-start gap-3.5 pr-8 mb-5">
+              <div className="w-10 h-10 rounded-full bg-[#FDF2EE] border border-[#F8D8CC] text-[#D95B2F] flex items-center justify-center shrink-0 mt-0.5">
+                <CalendarClock size={20} />
+              </div>
+              <div>
+                <h3 className="font-sans font-bold text-lg text-[#1E293B] leading-snug">
+                  Reschedule Pending Appointments
+                </h3>
+                <p className="text-xs text-[#64748B] mt-0.5">
+                  Select patients and choose a new date and time.
+                </p>
+              </div>
             </div>
 
             {rescheduleError && (
-              <div className="mb-3 p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
+              <div className="mb-3 p-2.5 rounded-xl bg-white border border-gray-200 text-black text-xs font-medium">
                 {rescheduleError}
               </div>
             )}
 
-            {/* Pending Patients Selection List */}
-            <div className="mb-4">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-bold text-[#1E293B]">
-                  Select Pending Patients ({selectedRescheduleIds.length}/{pendingAppointments.length})
-                </span>
-                {pendingAppointments.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (selectedRescheduleIds.length === pendingAppointments.length) {
-                        setSelectedRescheduleIds([]);
-                      } else {
-                        setSelectedRescheduleIds(pendingAppointments.map((a) => a.id));
-                      }
-                    }}
-                    className="text-xs font-semibold text-[#D95B2F] hover:underline cursor-pointer"
-                  >
-                    {selectedRescheduleIds.length === pendingAppointments.length ? "Deselect All" : "Select All"}
-                  </button>
+            <div className="overflow-y-auto pr-1 space-y-5 flex-1">
+              {/* Selected Patients Card (NO tokens, NO Deselect All) */}
+              <div className="rounded-2xl border border-[#EFECE6] overflow-hidden bg-white">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-[#FDF2EE] border-b border-[#F5E1D8]">
+                  <div className="flex items-center gap-2 text-xs font-bold text-[#1E293B]">
+                    <Users size={15} className="text-[#D95B2F]" />
+                    <span>Selected Patients ({selectedRescheduleIds.length})</span>
+                  </div>
+                  {pendingAppointments.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (allSelected) setSelectedRescheduleIds([]);
+                        else setSelectedRescheduleIds(pendingAppointments.map((a) => a.id));
+                      }}
+                      className="flex items-center gap-2 text-xs font-semibold cursor-pointer"
+                    >
+                      <span className={allSelected ? "text-[#D95B2F] font-bold" : "text-[#475569]"}>
+                        Select All
+                      </span>
+                      <span
+                        className={cn(
+                          "w-4 h-4 rounded flex items-center justify-center border transition-colors",
+                          allSelected
+                            ? "bg-[#D95B2F] border-[#D95B2F] text-white"
+                            : "bg-white border-gray-300 text-transparent"
+                        )}
+                      >
+                        <Check size={11} strokeWidth={3} />
+                      </span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Search Input */}
+                <div className="p-2.5 border-b border-[#F3F0EA] bg-white">
+                  <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-[#E5E2DC] bg-[#FAF9F6]/60 focus-within:border-[#D95B2F] focus-within:bg-white transition-colors">
+                    <Search size={14} className="text-[#94A3B8] shrink-0" />
+                    <input
+                      type="text"
+                      value={rescheduleSearch}
+                      onChange={(e) => setRescheduleSearch(e.target.value)}
+                      placeholder="Search patient by name..."
+                      className="w-full bg-transparent text-xs text-[#1E293B] placeholder:text-[#94A3B8] outline-none"
+                    />
+                  </div>
+                </div>
+
+                {/* Patient List (Checkbox, Name, Date • Time — NO token) */}
+                {filteredPending.length === 0 ? (
+                  <div className="p-5 text-center text-xs text-[#64748B]">
+                    {pendingAppointments.length === 0
+                      ? `No pending appointments found for ${selectedDate}.`
+                      : "No patients match your search."}
+                  </div>
+                ) : (
+                  <div className="max-h-36 overflow-y-auto divide-y divide-[#F3F0EA]">
+                    {filteredPending.map((appt) => {
+                      const checked = selectedRescheduleIds.includes(appt.id);
+                      const sess = getSessionForAppointment(appt);
+                      const apptDateLabel = appt.date
+                        ? new Date(appt.date + "T00:00:00+05:30").toLocaleDateString("en-GB", {
+                            day: "2-digit",
+                            month: "short",
+                            year: "numeric",
+                          })
+                        : "—";
+                      const apptTimeLabel =
+                        appt.timeSlot ||
+                        (sess === "morning" ? "10:00 AM" : sess === "evening" ? "06:00 PM" : "—");
+                      return (
+                        <label
+                          key={appt.id}
+                          className={cn(
+                            "flex items-center justify-between gap-3 px-4 py-2.5 cursor-pointer transition-colors text-xs",
+                            checked ? "bg-[#FDF2EE]/40" : "hover:bg-[#FAF9F6]"
+                          )}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleRescheduleId(appt.id)}
+                              className="w-4 h-4 accent-[#D95B2F] rounded cursor-pointer shrink-0"
+                            />
+                            <span className="font-semibold text-[#1E293B] truncate">
+                              {appt.patientName}
+                            </span>
+                          </div>
+                          <span className="text-[#475569] whitespace-nowrap shrink-0">
+                            {apptDateLabel} &bull; {apptTimeLabel}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
                 )}
               </div>
 
-              {pendingAppointments.length === 0 ? (
-                <div className="p-6 text-center rounded-2xl border border-[#EFECE6] bg-[#FAF9F6] text-xs text-[#64748B]">
-                  No pending appointments found for {selectedDate}.
+              {/* 2-Column Date Calendar + Available Consultation Sessions */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
+                <div>
+                  <label className="flex items-center gap-2 text-xs font-bold text-[#1E293B] mb-2.5">
+                    <Calendar size={14} className="text-[#D95B2F]" />
+                    <span>Select New Appointment Date</span>
+                  </label>
+                  <RescheduleCalendar
+                    value={rescheduleTargetDate}
+                    minDate={todayDate}
+                    onChange={(val) => {
+                      setRescheduleTargetDate(val);
+                      setRescheduleTargetSession(null);
+                      if (val) loadRescheduleSlots(val);
+                    }}
+                  />
                 </div>
-              ) : (
-                <div className="max-h-48 overflow-y-auto rounded-2xl border border-[#EFECE6] divide-y divide-[#F3F0EA]">
-                  {pendingAppointments.map((appt) => {
-                    const checked = selectedRescheduleIds.includes(appt.id);
-                    const sess = getSessionForAppointment(appt);
-                    return (
-                      <label
-                        key={appt.id}
+
+                <div>
+                  <div className="flex items-center gap-2 text-xs font-bold text-[#1E293B] mb-2.5">
+                    <Clock size={14} className="text-[#1E293B]" />
+                    <span>
+                      Available Consultation Sessions{" "}
+                      {loadingRescheduleSlots && (
+                        <span className="text-[11px] font-normal text-[#64748B]">(checking...)</span>
+                      )}
+                    </span>
+                  </div>
+                  {!rescheduleTargetDate ? (
+                    <div className="p-4 rounded-2xl border border-[#E5E2DC] bg-[#FAF9F6] text-xs text-[#64748B] text-center">
+                      Select a date on the calendar to view available sessions.
+                    </div>
+                  ) : morningDisabled && eveningDisabled ? (
+                    <div className="p-4 rounded-2xl border border-[#E5E2DC] bg-[#FAF9F6] text-xs text-[#64748B] text-center">
+                      No consultation sessions available for this date.
+                    </div>
+                  ) : (
+                  <div className="space-y-2.5">
+                    {/* Morning Session Card */}
+                    {!morningDisabled && (
+                    <button
+                      type="button"
+                      onClick={() => setRescheduleTargetSession("morning")}
+                      className={cn(
+                        "w-full text-left p-4 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-3",
+                        rescheduleTargetSession === "morning"
+                          ? "border-[#D95B2F] bg-[#D95B2F] text-white shadow-sm"
+                          : "border-[#E5E2DC] bg-white text-[#1E293B] hover:border-[#D95B2F]/50 hover:bg-orange-50/40"
+                      )}
+                    >
+                      <div>
+                        <div className={cn("text-sm font-bold", rescheduleTargetSession === "morning" ? "text-white" : "text-[#1E293B]")}>
+                          {morningTimeLabel}
+                        </div>
+                        <div className={cn("text-xs mt-0.5", rescheduleTargetSession === "morning" ? "text-white/90" : "text-[#64748B]")}>
+                          Morning Consultation
+                        </div>
+                      </div>
+                      <span
                         className={cn(
-                          "flex items-center gap-3 px-3.5 py-2.5 cursor-pointer transition-colors",
-                          checked ? "bg-[#FDF2EE]/60" : "hover:bg-[#FAF9F6]"
+                          "text-xs font-bold px-3 py-1 rounded-full shrink-0",
+                          rescheduleTargetSession === "morning"
+                            ? "bg-white text-[#D95B2F]"
+                            : "bg-emerald-50 text-emerald-700 border border-emerald-200"
                         )}
                       >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleRescheduleId(appt.id)}
-                          className="w-4 h-4 accent-[#D95B2F] rounded cursor-pointer shrink-0"
-                        />
-                        <span className="bg-[#FDF2EE] text-[#D95B2F] font-mono font-semibold text-[11px] px-2 py-0.5 rounded-full shrink-0">
-                          {appt.patientCode || "—"}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs font-semibold text-[#1E293B] truncate">
-                            {appt.patientName}
-                          </div>
-                          <div className="text-[11px] text-[#64748B] truncate">
-                            {sess === "morning" ? "Morning" : sess === "evening" ? "Evening" : "Consultation"} &bull; {appt.patientPhone}
-                          </div>
+                        {(() => {
+                          const rem = rescheduleSlots?.morning.remaining ?? 0;
+                          const isTok = rescheduleSlots?.morning.schedulingType === "TOKEN_BASED";
+                          return `${rem} ${rem === 1 ? (isTok ? "Token" : "Slot") : (isTok ? "Tokens" : "Slots")} Available`;
+                        })()}
+                      </span>
+                    </button>
+                    )}
+
+                    {/* Evening Session Card */}
+                    {!eveningDisabled && (
+                    <button
+                      type="button"
+                      onClick={() => setRescheduleTargetSession("evening")}
+                      className={cn(
+                        "w-full text-left p-4 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-3",
+                        rescheduleTargetSession === "evening"
+                          ? "border-[#D95B2F] bg-[#D95B2F] text-white shadow-sm"
+                          : "border-[#E5E2DC] bg-white text-[#1E293B] hover:border-[#D95B2F]/50 hover:bg-orange-50/40"
+                      )}
+                    >
+                      <div>
+                        <div className={cn("text-sm font-bold", rescheduleTargetSession === "evening" ? "text-white" : "text-[#1E293B]")}>
+                          {eveningTimeLabel}
                         </div>
-                      </label>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* Target Date & Session */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-5">
-              <div>
-                <label className="text-xs font-semibold text-[#475569] mb-1 block">
-                  Reschedule To Date
-                </label>
-                <input
-                  type="date"
-                  min={todayDate}
-                  value={rescheduleTargetDate}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setRescheduleTargetDate(val);
-                    if (val) loadRescheduleSlots(val);
-                  }}
-                  className="w-full h-10 px-3 rounded-xl border border-[#E5E2DC] text-xs font-semibold text-[#1E293B] outline-none focus:border-[#D95B2F]"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-semibold text-[#475569] mb-1 block">
-                  Target Session {loadingRescheduleSlots && <span className="text-[10px] text-[#64748B]">(checking...)</span>}
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    disabled={isMorningEndedForDate(rescheduleTargetDate) || (rescheduleSlots ? !rescheduleSlots.morning.isAvailable : false)}
-                    onClick={() => setRescheduleTargetSession("morning")}
-                    className={cn(
-                      "h-10 px-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
-                      rescheduleTargetSession === "morning"
-                        ? "border-[#D95B2F] bg-[#FDF2EE] text-[#D95B2F]"
-                        : "border-[#E5E2DC] bg-white text-[#475569] hover:bg-[#FAF9F6]"
+                        <div className={cn("text-xs mt-0.5", rescheduleTargetSession === "evening" ? "text-white/90" : "text-[#64748B]")}>
+                          Evening Consultation
+                        </div>
+                      </div>
+                      <span
+                        className={cn(
+                          "text-xs font-bold px-3 py-1 rounded-full shrink-0",
+                          rescheduleTargetSession === "evening"
+                            ? "bg-white text-[#D95B2F]"
+                            : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                        )}
+                      >
+                        {(() => {
+                          const rem = rescheduleSlots?.evening.remaining ?? 0;
+                          const isTok = rescheduleSlots?.evening.schedulingType === "TOKEN_BASED";
+                          return `${rem} ${rem === 1 ? (isTok ? "Token" : "Slot") : (isTok ? "Tokens" : "Slots")} Available`;
+                        })()}
+                      </span>
+                    </button>
                     )}
-                  >
-                    <Sun size={13} />
-                    Morning
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isEveningEndedForDate(rescheduleTargetDate) || (rescheduleSlots ? !rescheduleSlots.evening.isAvailable : false)}
-                    onClick={() => setRescheduleTargetSession("evening")}
-                    className={cn(
-                      "h-10 px-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
-                      rescheduleTargetSession === "evening"
-                        ? "border-[#D95B2F] bg-[#FDF2EE] text-[#D95B2F]"
-                        : "border-[#E5E2DC] bg-white text-[#475569] hover:bg-[#FAF9F6]"
-                    )}
-                  >
-                    <Moon size={13} />
-                    Evening
-                  </button>
+                  </div>
+                  )}
                 </div>
               </div>
             </div>
 
-            <div className="flex gap-3 mt-auto">
+            {/* Footer */}
+            <div className="flex items-center justify-end gap-3 pt-4 mt-4 border-t border-[#F3F0EA]">
               <button
                 type="button"
                 onClick={() => setBulkRescheduleOpen(false)}
                 disabled={reschedulingBulk}
-                className="flex-1 py-2.5 border border-[#E5E2DC] rounded-xl text-xs font-semibold text-[#64748B] hover:bg-[#FAF9F6] transition-colors cursor-pointer"
+                className="px-6 py-2.5 border border-[#E5E2DC] rounded-full text-xs font-semibold text-[#1E293B] bg-white hover:bg-[#FAF9F6] transition-colors cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={handleBulkRescheduleSave}
-                disabled={reschedulingBulk || selectedRescheduleIds.length === 0 || !rescheduleTargetDate}
-                className="flex-1 py-2.5 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-xs font-bold disabled:opacity-60 transition-colors shadow-sm cursor-pointer inline-flex items-center justify-center gap-1.5"
+                disabled={
+                  reschedulingBulk ||
+                  selectedRescheduleIds.length === 0 ||
+                  !rescheduleTargetDate ||
+                  !rescheduleTargetSession ||
+                  (morningDisabled && eveningDisabled)
+                }
+                className="px-7 py-2.5 bg-[#EA580C] hover:bg-[#D95B2F] text-white rounded-full text-xs font-bold disabled:opacity-60 transition-colors shadow-sm cursor-pointer inline-flex items-center gap-1.5"
               >
                 {reschedulingBulk && <Loader2 size={13} className="animate-spin" />}
-                Reschedule ({selectedRescheduleIds.length})
+                Reschedule
               </button>
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Cancel Appointment Confirmation Modal */}
       {cancelTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl border border-[#EAE6DF] shadow-2xl w-full max-w-sm p-6 space-y-4">
-            <div className="flex items-center gap-3">
+          <div className="relative bg-white rounded-2xl border border-[#EAE6DF] shadow-2xl w-full max-w-sm p-6 space-y-4">
+            <button
+              type="button"
+              onClick={() => setCancelTarget(null)}
+              disabled={updatingId === cancelTarget.id}
+              aria-label="Close cancel dialog"
+              className="absolute top-4 right-4 p-1.5 rounded-full text-[#64748B] hover:text-[#1E293B] hover:bg-gray-100 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <X size={18} />
+            </button>
+            <div className="flex items-center gap-3 pr-8">
               <div className="w-10 h-10 rounded-full bg-red-50 text-red-600 flex items-center justify-center shrink-0">
                 <XCircle size={18} />
               </div>
               <div>
-                <h3 className="text-base font-bold text-[#1E293B]">Cancel Appointment</h3>
+                <h3 className="text-base font-bold text-[#1E293B]">Confirm</h3>
                 <p className="text-xs text-[#64748B]">
                   {cancelTarget.patientName} &bull; {cancelTarget.patientCode || "—"}
                 </p>
@@ -1623,16 +1753,16 @@ export default function InHouseAdminDashboard() {
                 disabled={updatingId === cancelTarget.id}
                 className="px-4 py-2 rounded-xl border border-[#E5E2DC] text-xs font-semibold text-[#475569] hover:bg-[#FAF9F6] cursor-pointer"
               >
-                Keep Appointment
+                Keep
               </button>
               <button
                 type="button"
                 onClick={handleCancelConfirm}
                 disabled={updatingId === cancelTarget.id}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#D95B2F] hover:bg-[#D95B2F]/90 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
               >
                 {updatingId === cancelTarget.id && <Loader2 size={13} className="animate-spin" />}
-                Cancel Appointment
+                Confirm
               </button>
             </div>
           </div>
@@ -1642,8 +1772,17 @@ export default function InHouseAdminDashboard() {
       {/* Delete Confirmation Modal */}
       {deleteTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl border border-[#EAE6DF] shadow-2xl w-full max-w-sm p-6 space-y-4">
-            <div className="flex items-center gap-3">
+          <div className="relative bg-white rounded-2xl border border-[#EAE6DF] shadow-2xl w-full max-w-sm p-6 space-y-4">
+            <button
+              type="button"
+              onClick={() => setDeleteTarget(null)}
+              disabled={deleting}
+              aria-label="Close delete dialog"
+              className="absolute top-4 right-4 p-1.5 rounded-full text-[#64748B] hover:text-[#1E293B] hover:bg-gray-100 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <X size={18} />
+            </button>
+            <div className="flex items-center gap-3 pr-8">
               <div className="w-10 h-10 rounded-full bg-red-50 text-red-600 flex items-center justify-center shrink-0">
                 <Trash2 size={18} />
               </div>

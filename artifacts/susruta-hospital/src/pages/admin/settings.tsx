@@ -375,13 +375,6 @@ export default function AdminSettings() {
                 description="When off, online consultations are hidden and disabled for patients."
                 disabled={featureUpdating === "appointmentBookingEnabled"}
               />
-              <Toggle
-                checked={!!form.testimonialsEnabled}
-                onChange={(v) => toggleWebsiteFeature("testimonialsEnabled", v)}
-                label="Show Testimonials Section"
-                description="Display patient reviews on the public website."
-                disabled={featureUpdating === "testimonialsEnabled"}
-              />
             </Card>
           </div>
         )}
@@ -394,7 +387,7 @@ export default function AdminSettings() {
                 <CheckCircle2 size={15} className="text-emerald-600 shrink-0 mt-0.5" />
                 <div className="text-sm text-emerald-800 space-y-1">
                   <p className="font-semibold">LiveKit video rooms are active</p>
-                  <p className="text-xs text-emerald-700">When you click "Enable Join" on an appointment, a private video room is created instantly. The patient joins directly from their dashboard — no external app needed.</p>
+                  <p className="text-xs text-emerald-700">When you click "Call In" on an appointment, a private video room is created instantly. The patient joins directly from their dashboard — no external app needed.</p>
                   <p className="text-xs text-emerald-700">Caregivers can join via a shareable guest link shown to the patient. Up to 3 participants per call.</p>
                 </div>
               </div>

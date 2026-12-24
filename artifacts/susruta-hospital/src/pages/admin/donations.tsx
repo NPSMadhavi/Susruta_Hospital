@@ -4,6 +4,7 @@ import { Heart, CheckCircle2, Clock, Mail, MailCheck, ChevronDown, IndianRupee, 
 import { cn } from "@/lib/utils";
 import { AdminPagination } from "@/components/admin/AdminPagination";
 import { fmtDonationDateTime } from "@/lib/ist";
+import { subscribeSse } from "@/lib/sse-manager";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -65,26 +66,26 @@ export default function AdminDonations() {
 
   // ── Live SSE updates ──────────────────────────────────────────
   useEffect(() => {
-    const es = new EventSource(`${BASE}/api/admin/donations/sse`, { withCredentials: true });
-    es.addEventListener("donation_updated", (e) => {
-      const payload = JSON.parse((e as MessageEvent).data) as { id: number; status: string; thankYouSent?: boolean };
-      setDonations(prev => prev.map(d =>
-        d.id === payload.id
-          ? { ...d, status: payload.status as "pending" | "verified", ...(payload.thankYouSent !== undefined ? { thankYouSent: payload.thankYouSent } : {}) }
-          : d
-      ));
+    return subscribeSse(`${BASE}/api/admin/donations/sse`, {
+      donation_updated: (e) => {
+        const payload = JSON.parse(e.data) as { id: number; status: string; thankYouSent?: boolean };
+        setDonations(prev => prev.map(d =>
+          d.id === payload.id
+            ? { ...d, status: payload.status as "pending" | "verified", ...(payload.thankYouSent !== undefined ? { thankYouSent: payload.thankYouSent } : {}) }
+            : d
+        ));
+      },
+      new_donation: (e) => {
+        const d = JSON.parse(e.data) as Donation;
+        setDonations(prev => [d, ...prev]);
+        // Mark as seen immediately since admin is active on the donations page
+        fetch(`${BASE}/api/admin/donations/mark-seen`, {
+          method: "PATCH",
+          credentials: "include",
+        }).catch(() => {});
+        window.dispatchEvent(new CustomEvent("susruta:donation_count_change", { detail: { count: 0 } }));
+      },
     });
-    es.addEventListener("new_donation", (e) => {
-      const d = JSON.parse((e as MessageEvent).data) as Donation;
-      setDonations(prev => [d, ...prev]);
-      // Mark as seen immediately since admin is active on the donations page
-      fetch(`${BASE}/api/admin/donations/mark-seen`, {
-        method: "PATCH",
-        credentials: "include",
-      }).catch(() => {});
-      window.dispatchEvent(new CustomEvent("susruta:donation_count_change", { detail: { count: 0 } }));
-    });
-    return () => es.close();
   }, []);
 
   async function toggleVerify(d: Donation) {

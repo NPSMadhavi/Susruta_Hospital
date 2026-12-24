@@ -2,7 +2,11 @@ import { Router } from "express";
 import { db, blockedDatesTable, openMonthsTable, appointmentsTable, customDayTimingsTable, onlineSlotSessionsTable, onlineSlotsTable, onlineAppointmentsTable, siteSettingsTable, patientsTable } from "@workspace/db";
 import { eq, and, sql, ne, inArray, isNotNull } from "drizzle-orm";
 import { requireAdmin } from "../lib/auth";
-import { sendSlotAvailabilityUpdateBroadcastEmail, sendBlockedDateNotificationEmail } from "../lib/email";
+import {
+  type AffectedAppointmentItem,
+  dispatchDateBlockedNotifications,
+  dispatchScheduleChangeNotifications,
+} from "../lib/notification-service";
 import { ensureSiteSettingsAndInhouseSchema } from "../migrations/ensure_site_settings_and_inhouse_schema";
 
 const router = Router();
@@ -383,6 +387,15 @@ router.post("/custom-timings", requireAdmin, async (req, res) => {
     .from(customDayTimingsTable)
     .where(eq(customDayTimingsTable.date, date));
 
+  // Capture previous timings before saving
+  const [settingsRow] = await db.select().from(siteSettingsTable).limit(1);
+  const prevMorningEnabled = existing ? existing.morningEnabled : (settingsRow?.timeMorningEnabled ?? true);
+  const prevMorningStart = existing ? existing.morningStart : (settingsRow?.timeMorningStart ?? "10:00 AM");
+  const prevMorningEnd = existing ? existing.morningEnd : (settingsRow?.timeMorningEnd ?? "01:30 PM");
+  const prevEveningEnabled = existing ? existing.eveningEnabled : (settingsRow?.timeEveningEnabled ?? true);
+  const prevEveningStart = existing ? existing.eveningStart : (settingsRow?.timeEveningStart ?? "06:00 PM");
+  const prevEveningEnd = existing ? existing.eveningEnd : (settingsRow?.timeEveningEnd ?? "10:00 PM");
+
   let resultRecord: any;
 
   if (existing) {
@@ -427,15 +440,79 @@ router.post("/custom-timings", requireAdmin, async (req, res) => {
     resultRecord = created;
   }
 
-  // Notify registered patients via email about updated offline consultation timings
-  sendSlotAvailabilityUpdateBroadcastEmail({
-    date,
-    type: "offline",
-    morningSession: morningEnabled ? `${morningStart} - ${morningEnd}` : "Closed",
-    eveningSession: eveningEnabled ? `${eveningStart} - ${eveningEnd}` : "Closed",
-    intervalMinutes: Number(slotIntervalMinutes) || 30,
-    note: note || undefined,
-  }).catch(() => {});
+  // Build previous & new timing summaries and identify affected appointments
+  const prevMorningLabel = prevMorningEnabled ? `Morning ${prevMorningStart} – ${prevMorningEnd}` : "Morning Closed";
+  const prevEveningLabel = prevEveningEnabled ? `Evening ${prevEveningStart} – ${prevEveningEnd}` : "Evening Closed";
+  const newMorningLabel = morningEnabled ? `Morning ${morningStart} – ${morningEnd}` : "Morning Closed";
+  const newEveningLabel = eveningEnabled ? `Evening ${eveningStart} – ${eveningEnd}` : "Evening Closed";
+
+  const morningBlocked = prevMorningEnabled && !Boolean(morningEnabled);
+  const eveningBlocked = prevEveningEnabled && !Boolean(eveningEnabled);
+  const morningTimingChanged =
+    Boolean(morningEnabled) && (prevMorningStart !== morningStart || prevMorningEnd !== morningEnd || !prevMorningEnabled);
+  const eveningTimingChanged =
+    Boolean(eveningEnabled) && (prevEveningStart !== eveningStart || prevEveningEnd !== eveningEnd || !prevEveningEnabled);
+
+  const isMorningAppt = (a: typeof existingAppts[number]) =>
+    a.sessionName === "morning" ||
+    a.timeSlot.includes("10 AM") ||
+    a.timeSlot.includes("1:30 PM") ||
+    a.timeSlot.includes("1 PM") ||
+    a.timeSlot.includes("9 AM") ||
+    a.timeSlot.includes("Morning") ||
+    a.timeSlot.startsWith("08:") ||
+    a.timeSlot.startsWith("09:") ||
+    a.timeSlot.startsWith("10:") ||
+    a.timeSlot.startsWith("11:") ||
+    a.timeSlot.startsWith("12:") ||
+    a.timeSlot.startsWith("13:") ||
+    a.timeSlot.startsWith("01:") ||
+    a.timeSlot.startsWith("1:");
+
+  const affectedAppointments: AffectedAppointmentItem[] = [];
+  for (const a of existingAppts) {
+    if (a.status === "completed") continue;
+    const inMorning = isMorningAppt(a);
+    const affected =
+      (inMorning && (morningBlocked || morningTimingChanged)) ||
+      (!inMorning && (eveningBlocked || eveningTimingChanged));
+    if (affected) {
+      affectedAppointments.push({
+        patientId: a.patientId,
+        patientName: a.patientName,
+        patientEmail: a.patientEmail,
+        appointmentId: a.id,
+        appointmentType: "offline",
+        date: a.date,
+        timeSlot: a.timeSlot,
+        sessionName: inMorning ? "Morning" : "Evening",
+      });
+    }
+  }
+
+  const blockedSession =
+    morningBlocked && !eveningBlocked
+      ? { sessionName: "Morning", blockedTiming: `${prevMorningStart} – ${prevMorningEnd}` }
+      : eveningBlocked && !morningBlocked
+      ? { sessionName: "Evening", blockedTiming: `${prevEveningStart} – ${prevEveningEnd}` }
+      : null;
+
+  const affectedSessions: string[] = [];
+  if (morningBlocked || morningTimingChanged) affectedSessions.push("Morning");
+  if (eveningBlocked || eveningTimingChanged) affectedSessions.push("Evening");
+
+  setImmediate(() => {
+    dispatchScheduleChangeNotifications({
+      date,
+      previousTiming: `${prevMorningLabel} | ${prevEveningLabel}`,
+      newTiming: `${newMorningLabel} | ${newEveningLabel}`,
+      affectedSessionsLabel: affectedSessions.join(", ") || undefined,
+      blockedSession,
+      affectedAppointments,
+    }).catch((err) => {
+      console.error("[custom-timings] Notification dispatch error:", err?.message || err);
+    });
+  });
 
   res.status(existing ? 200 : 201).json({ ...resultRecord, createdAt: resultRecord.createdAt.toISOString() });
 });
@@ -455,213 +532,129 @@ router.get("/blocked-dates", requireAdmin, async (_req, res) => {
 });
 
 router.post("/blocked-dates", requireAdmin, async (req, res) => {
-  const { date, reason } = req.body;
-  if (!date) {
-    res.status(400).json({ error: "missing_date", message: "Date is required" });
+  const { date, dates, reason } = req.body || {};
+  const targetDates: string[] = Array.isArray(dates)
+    ? Array.from(new Set(dates.map((d: any) => String(d || "").trim().slice(0, 10)).filter((d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d))))
+    : date && /^\d{4}-\d{2}-\d{2}$/.test(String(date).trim())
+    ? [String(date).trim().slice(0, 10)]
+    : [];
+
+  if (targetDates.length === 0) {
+    res.status(400).json({ error: "missing_date", message: "At least one valid date (YYYY-MM-DD) is required." });
     return;
   }
 
-  let blockedRecord: any;
-  const [existing] = await db.select().from(blockedDatesTable).where(eq(blockedDatesTable.date, date));
-  if (existing) {
-    const [updated] = await db
-      .update(blockedDatesTable)
-      .set({ reason: reason ?? null, deleteColumn: 0 })
-      .where(eq(blockedDatesTable.date, date))
-      .returning();
-    blockedRecord = updated;
-  } else {
-    const [blocked] = await db
-      .insert(blockedDatesTable)
-      .values({ date, reason: reason ?? null, deleteColumn: 0 })
-      .returning();
-    blockedRecord = blocked;
+  const savedRecords: any[] = [];
+  let hadExisting = false;
+
+  for (const d of targetDates) {
+    const [existing] = await db.select().from(blockedDatesTable).where(eq(blockedDatesTable.date, d));
+    if (existing) {
+      hadExisting = true;
+      const [updated] = await db
+        .update(blockedDatesTable)
+        .set({ reason: reason ?? null, deleteColumn: 0 })
+        .where(eq(blockedDatesTable.date, d))
+        .returning();
+      savedRecords.push(updated);
+    } else {
+      const [blocked] = await db
+        .insert(blockedDatesTable)
+        .values({ date: d, reason: reason ?? null, deleteColumn: 0 })
+        .returning();
+      savedRecords.push(blocked);
+    }
   }
 
-  // ── Notify Registered Patients on this Blocked Date ─────────
-  let emailsSent = 0;
-  try {
-    // 1. Fetch active Offline Appointments on this date
-    const offlineAppts = await db
-      .select({
-        id: appointmentsTable.id,
-        patientName: appointmentsTable.patientName,
-        patientEmail: appointmentsTable.patientEmail,
-        patientPhone: appointmentsTable.patientPhone,
-        patientId: appointmentsTable.patientId,
-        date: appointmentsTable.date,
-        timeSlot: appointmentsTable.timeSlot,
-        tokenNumber: appointmentsTable.tokenNumber,
-        schedulingType: appointmentsTable.schedulingType,
-        status: appointmentsTable.status,
-      })
-      .from(appointmentsTable)
-      .where(
-        and(
-          eq(appointmentsTable.date, date),
-          eq(appointmentsTable.deleteColumn, 0),
-          ne(appointmentsTable.status, "cancelled")
-        )
-      );
+  // Collect affected offline & online appointments on all blocked dates (never auto-cancel/reschedule)
+  const offlineAppts = await db
+    .select({
+      id: appointmentsTable.id,
+      patientName: appointmentsTable.patientName,
+      patientEmail: appointmentsTable.patientEmail,
+      patientId: appointmentsTable.patientId,
+      date: appointmentsTable.date,
+      timeSlot: appointmentsTable.timeSlot,
+      sessionName: appointmentsTable.sessionName,
+      status: appointmentsTable.status,
+    })
+    .from(appointmentsTable)
+    .where(
+      and(
+        inArray(appointmentsTable.date, targetDates),
+        eq(appointmentsTable.deleteColumn, 0),
+        ne(appointmentsTable.status, "cancelled"),
+        ne(appointmentsTable.status, "completed")
+      )
+    );
 
-    // 2. Fetch active Online Appointments on this date
-    const onlineAppts = await db
-      .select({
-        id: onlineAppointmentsTable.id,
-        patientId: onlineAppointmentsTable.patientId,
-        slotId: onlineAppointmentsTable.slotId,
-        status: onlineAppointmentsTable.status,
-        schedulingType: onlineAppointmentsTable.schedulingType,
-        tokenNumber: onlineAppointmentsTable.tokenNumber,
-        sessionName: onlineAppointmentsTable.sessionName,
-        slotDate: onlineSlotsTable.date,
-        slotStartTime: onlineSlotsTable.startTime,
-        slotEndTime: onlineSlotsTable.endTime,
-        patientName: patientsTable.name,
-        patientEmail: patientsTable.email,
-      })
-      .from(onlineAppointmentsTable)
-      .innerJoin(onlineSlotsTable, eq(onlineAppointmentsTable.slotId, onlineSlotsTable.id))
-      .innerJoin(patientsTable, eq(onlineAppointmentsTable.patientId, patientsTable.id))
-      .where(
-        and(
-          eq(onlineSlotsTable.date, date),
-          eq(onlineAppointmentsTable.deleteColumn, 0),
-          eq(onlineSlotsTable.deleteColumn, 0),
-          ne(onlineAppointmentsTable.status, "cancelled")
-        )
-      );
+  const onlineAppts = await db
+    .select({
+      id: onlineAppointmentsTable.id,
+      patientId: onlineAppointmentsTable.patientId,
+      sessionName: onlineAppointmentsTable.sessionName,
+      slotDate: onlineSlotsTable.date,
+      slotStartTime: onlineSlotsTable.startTime,
+      slotEndTime: onlineSlotsTable.endTime,
+      patientName: patientsTable.name,
+      patientEmail: patientsTable.email,
+      status: onlineAppointmentsTable.status,
+    })
+    .from(onlineAppointmentsTable)
+    .innerJoin(onlineSlotsTable, eq(onlineAppointmentsTable.slotId, onlineSlotsTable.id))
+    .innerJoin(patientsTable, eq(onlineAppointmentsTable.patientId, patientsTable.id))
+    .where(
+      and(
+        inArray(onlineSlotsTable.date, targetDates),
+        eq(onlineAppointmentsTable.deleteColumn, 0),
+        eq(onlineSlotsTable.deleteColumn, 0),
+        ne(onlineAppointmentsTable.status, "cancelled"),
+        ne(onlineAppointmentsTable.status, "completed")
+      )
+    );
 
-    // 3. Fetch ALL registered patients in the database
-    const allRegisteredPatients = await db
-      .select({
-        id: patientsTable.id,
-        name: patientsTable.name,
-        email: patientsTable.email,
-      })
-      .from(patientsTable)
-      .where(
-        and(
-          eq(patientsTable.deleteColumn, 0),
-          isNotNull(patientsTable.email),
-          ne(patientsTable.email, "")
-        )
-      );
+  const affectedAppointments: AffectedAppointmentItem[] = [
+    ...offlineAppts.map((a) => ({
+      patientId: a.patientId,
+      patientName: a.patientName,
+      patientEmail: a.patientEmail,
+      appointmentId: a.id,
+      appointmentType: "offline" as const,
+      date: a.date,
+      timeSlot: a.timeSlot,
+      sessionName: a.sessionName,
+    })),
+    ...onlineAppts.map((a) => ({
+      patientId: a.patientId,
+      patientName: a.patientName || "Patient",
+      patientEmail: a.patientEmail,
+      appointmentId: a.id,
+      appointmentType: "online" as const,
+      date: a.slotDate,
+      timeSlot: a.slotStartTime && a.slotEndTime ? `${a.slotStartTime} – ${a.slotEndTime}` : "Online Video Consultation",
+      sessionName: a.sessionName,
+    })),
+  ];
 
-    // Fallback: collect any patient emails from patientsTable for offline appts with missing email
-    const missingEmailPatientIds = offlineAppts
-      .filter((a) => (!a.patientEmail || !a.patientEmail.trim()) && a.patientId)
-      .map((a) => a.patientId!);
+  // Dispatch general notifications+emails to ALL registered patients and personalized ones to affected patients in background
+  setImmediate(() => {
+    dispatchDateBlockedNotifications({
+      dates: targetDates,
+      reason: reason ?? undefined,
+      affectedAppointments,
+    }).catch((err) => {
+      console.error("[blocked-dates] Notification dispatch error:", err?.message || err);
+    });
+  });
 
-    const patientEmailMap: Record<number, string> = {};
-    if (missingEmailPatientIds.length > 0) {
-      const patientRows = await db
-        .select({ id: patientsTable.id, email: patientsTable.email })
-        .from(patientsTable)
-        .where(inArray(patientsTable.id, missingEmailPatientIds));
-      for (const p of patientRows) {
-        if (p.email) patientEmailMap[p.id] = p.email;
-      }
-    }
-
-    // Build recipient map keyed by normalized lowercase email
-    interface RecipientInfo {
-      to: string;
-      patientName: string;
-      hasAppointment: boolean;
-      type?: "offline" | "online";
-      timeSlot?: string;
-      tokenNumber?: number | string | null;
-    }
-
-    const recipientMap = new Map<string, RecipientInfo>();
-
-    // Step A: Add all registered patients in the hospital
-    for (const p of allRegisteredPatients) {
-      const email = p.email?.trim();
-      if (!email || !email.includes("@")) continue;
-      const key = email.toLowerCase();
-      recipientMap.set(key, {
-        to: email,
-        patientName: p.name || "Patient",
-        hasAppointment: false,
-      });
-    }
-
-    // Step B: Mark / add patients who have an active Offline appointment on this blocked date
-    for (const appt of offlineAppts) {
-      const email = (appt.patientEmail || (appt.patientId ? patientEmailMap[appt.patientId] : null))?.trim();
-      if (!email || !email.includes("@")) continue;
-      const key = email.toLowerCase();
-      const existing = recipientMap.get(key);
-      recipientMap.set(key, {
-        to: email,
-        patientName: appt.patientName || existing?.patientName || "Patient",
-        hasAppointment: true,
-        type: "offline",
-        timeSlot: appt.timeSlot ?? undefined,
-        tokenNumber: appt.tokenNumber,
-      });
-    }
-
-    // Step C: Mark / add patients who have an active Online appointment on this blocked date
-    for (const appt of onlineAppts) {
-      const email = appt.patientEmail?.trim();
-      if (!email || !email.includes("@")) continue;
-      const key = email.toLowerCase();
-      const existing = recipientMap.get(key);
-      const timeStr = appt.slotStartTime && appt.slotEndTime
-        ? `${appt.slotStartTime} – ${appt.slotEndTime}`
-        : appt.sessionName || "Online Video Consultation";
-
-      recipientMap.set(key, {
-        to: email,
-        patientName: appt.patientName || existing?.patientName || "Patient",
-        hasAppointment: true,
-        type: "online",
-        timeSlot: timeStr,
-        tokenNumber: appt.tokenNumber,
-      });
-    }
-
-    // Step D: Send emails in batches of 5
-    const recipients = Array.from(recipientMap.values());
-    const BATCH_SIZE = 5;
-    for (let i = 0; i < recipients.length; i += BATCH_SIZE) {
-      const batch = recipients.slice(i, i + BATCH_SIZE);
-      const results = await Promise.allSettled(
-        batch.map((rec) =>
-          sendBlockedDateNotificationEmail({
-            to: rec.to,
-            patientName: rec.patientName,
-            date,
-            reason: reason ?? undefined,
-            hasAppointment: rec.hasAppointment,
-            type: rec.type,
-            timeSlot: rec.timeSlot,
-            tokenNumber: rec.tokenNumber,
-          })
-        )
-      );
-      for (const r of results) {
-        if (r.status === "fulfilled" && r.value === true) {
-          emailsSent++;
-        } else if (r.status === "rejected") {
-          console.error("[blocked-dates] Failed to send email batch item:", r.reason?.message || r.reason);
-        }
-      }
-    }
-  } catch (err: any) {
-    console.error("[blocked-dates] Notification error:", err?.message || err);
-  }
-
-  res.status(existing ? 200 : 201).json({
-    ...blockedRecord,
-    createdAt: blockedRecord.createdAt.toISOString(),
-    emailsSent,
-    message: emailsSent > 0
-      ? `Date blocked successfully. Notification emails sent to ${emailsSent} registered patient(s).`
-      : `Date blocked successfully.`,
+  const primary = savedRecords[0];
+  res.status(hadExisting && savedRecords.length === 1 ? 200 : 201).json({
+    ...primary,
+    dates: targetDates,
+    blockedRecords: savedRecords.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })),
+    createdAt: primary.createdAt.toISOString(),
+    affectedCount: affectedAppointments.length,
+    message: `Blocked ${targetDates.length} date(s). General notifications and emails are being sent to all registered patients, and ${affectedAppointments.length} affected appointment(s) will receive personalized reschedule instructions.`,
   });
 });
 

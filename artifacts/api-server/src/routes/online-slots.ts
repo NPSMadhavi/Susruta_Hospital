@@ -628,12 +628,23 @@ router.get("/slots-status", async (req, res): Promise<void> => {
   const minute = parseInt(parts.find(p => p.type === "minute")?.value || "0", 10);
   const currentMinutes = hour * 60 + minute;
 
+  const requestedType =
+    req.query.schedulingType === "TOKEN_BASED" || req.query.schedulingType === "TIME_BASED"
+      ? req.query.schedulingType
+      : (settings?.onlineSchedulingType || "TIME_BASED");
+
   const sessions = await db
     .select()
     .from(onlineSlotSessionsTable)
-    .where(and(eq(onlineSlotSessionsTable.date, date), eq(onlineSlotSessionsTable.deleteColumn, 0)));
+    .where(
+      and(
+        eq(onlineSlotSessionsTable.date, date),
+        eq(onlineSlotSessionsTable.deleteColumn, 0),
+        eq(onlineSlotSessionsTable.schedulingType, requestedType)
+      )
+    );
 
-  const dateSchedulingType = sessions[0]?.schedulingType || settings?.onlineSchedulingType || "TIME_BASED";
+  const dateSchedulingType = requestedType;
 
   const morningSession = sessions.find(s => s.sessionName === "morning" || timeToMinutes(s.startTime) < 12 * 60);
   const eveningSession = sessions.find(s => s.sessionName === "evening" || timeToMinutes(s.startTime) >= 12 * 60);
@@ -669,10 +680,7 @@ router.get("/slots-status", async (req, res): Promise<void> => {
     return acc;
   }, {});
 
-  const tokenSessions = sessions.filter(s => s.schedulingType === "TOKEN_BASED" || s.intervalMinutes === 0);
-  const targetSessions = (dateSchedulingType === "TOKEN_BASED" && tokenSessions.length > 0)
-    ? tokenSessions
-    : sessions;
+  const targetSessions = sessions;
 
   const dynamicSessions = targetSessions
     .sort((a, b) => a.startTime.localeCompare(b.startTime))
@@ -722,7 +730,7 @@ router.get("/slots-status", async (req, res): Promise<void> => {
   ).length;
   const morningRemaining = Math.max(0, morningTotal - morningBooked);
   const morningEnabled = settings?.onlineTokenMorningEnabled ?? true;
-  const morningAvailable = morningEnabled && !isPastMorning && morningRemaining > 0 && Boolean(morningSession || schedulingType === "TOKEN_BASED");
+  const morningAvailable = morningEnabled && !isPastMorning && morningRemaining > 0 && Boolean(morningSession);
 
   // Evening calculations
   const eveningStart = eveningSession ? eveningSession.startTime : normalizeTimeTo24H(settings?.onlineTokenEveningStart || "06:00 PM");
@@ -737,7 +745,7 @@ router.get("/slots-status", async (req, res): Promise<void> => {
   ).length;
   const eveningRemaining = Math.max(0, eveningTotal - eveningBooked);
   const eveningEnabled = settings?.onlineTokenEveningEnabled ?? true;
-  const eveningAvailable = eveningEnabled && !isPastEvening && eveningRemaining > 0 && Boolean(eveningSession || schedulingType === "TOKEN_BASED");
+  const eveningAvailable = eveningEnabled && !isPastEvening && eveningRemaining > 0 && Boolean(eveningSession);
 
   let maxMorningToken = 0;
   let maxEveningToken = 0;

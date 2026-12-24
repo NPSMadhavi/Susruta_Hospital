@@ -1,35 +1,69 @@
+import { normalizeAppointmentStatus } from "./appointment-status";
+
 /**
  * Shared appointment status priority order across Admin and In-House Admin portals:
  * 1. In Progress
  * 2. In Queue
- * 3. Arrived
- * 4. Pending (including legacy "confirmed")
- * 5. Rescheduled (rescheduled, reschedule_proposed, reschedule_accepted)
- * 6. Cancelled
- * 7. Completed
+ * 3. Pending (including confirmed/booked)
+ * 4. Rescheduled (rescheduled, reschedule_proposed, reschedule_accepted)
+ * 5. Cancelled
+ * 6. Completed
  */
 export function getAppointmentStatusRank(status?: string | null): number {
-  switch (status) {
+  switch (normalizeAppointmentStatus(status)) {
     case "in_progress":
       return 0;
     case "in_queue":
       return 1;
-    case "arrived":
-      return 2;
     case "pending":
     case "confirmed":
-      return 3;
+    case "booked":
     case "rescheduled":
     case "reschedule_proposed":
     case "reschedule_accepted":
-      return 4;
+      return 2;
     case "cancelled":
-      return 5;
+      return 3;
     case "completed":
-      return 6;
-    default:
       return 4;
+    default:
+      return 2;
   }
+}
+
+export function isRescheduledAppointment(appt: {
+  status?: string | null;
+  rescheduleChosen?: string | null;
+}): boolean {
+  const norm = normalizeAppointmentStatus(appt.status);
+  return (
+    appt.rescheduleChosen === "priority" ||
+    Boolean(appt.rescheduleChosen) ||
+    norm === "rescheduled" ||
+    norm === "reschedule_proposed" ||
+    norm === "reschedule_accepted"
+  );
+}
+
+/**
+ * Places active (non-completed, non-cancelled) rescheduled appointments at the top
+ * of the appointment table while keeping completed/cancelled records in their normal section.
+ */
+export function compareRescheduledPriority(
+  a: { status?: string | null; rescheduleChosen?: string | null },
+  b: { status?: string | null; rescheduleChosen?: string | null }
+): number {
+  const aNorm = normalizeAppointmentStatus(a.status);
+  const bNorm = normalizeAppointmentStatus(b.status);
+  const aInProgress = aNorm === "in_progress" ? 1 : 0;
+  const bInProgress = bNorm === "in_progress" ? 1 : 0;
+  if (aInProgress !== bInProgress) return bInProgress - aInProgress;
+
+  const aTerminal = ["completed", "cancelled"].includes(aNorm);
+  const bTerminal = ["completed", "cancelled"].includes(bNorm);
+  const aTop = !aTerminal && isRescheduledAppointment(a) ? 1 : 0;
+  const bTop = !bTerminal && isRescheduledAppointment(b) ? 1 : 0;
+  return bTop - aTop;
 }
 
 /**

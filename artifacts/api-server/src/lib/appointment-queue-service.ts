@@ -204,7 +204,7 @@ export async function promoteInhouseQueue(
         queuePosition: candidate.queuePosition ?? ++queuePosition,
         notes: JSON.stringify(notes),
       })
-      .where(and(eq(appointmentsTable.id, candidate.id), eq(appointmentsTable.status, "arrived")))
+      .where(and(eq(appointmentsTable.id, candidate.id), inArray(appointmentsTable.status, ["arrived", "pending", "rescheduled"])))
       .returning();
     if (updated) {
       promoted.push(updated);
@@ -334,9 +334,6 @@ export async function payAppointmentLifecycle(
     if (appt.status === "completed" && !appt.isCompanion) {
       return { errorStatus: 400 as const, error: "invalid_status", message: "Appointment is already completed." };
     }
-    if (!appt.arrivedAt && appt.status !== "arrived" && !appt.isCompanion) {
-      return { errorStatus: 409 as const, error: "arrival_required", message: "Confirm the patient's arrival before recording payment." };
-    }
 
     // Idempotent guard: never create duplicate payment records or re-transition
     if (appt.paymentStatus === "paid") {
@@ -377,8 +374,7 @@ export async function payAppointmentLifecycle(
       !appt.isCompanion &&
       !["in_progress", "completed"].includes(appt.status) &&
       appt.date === today &&
-      sessionKey === activeSession &&
-      Boolean(appt.arrivedAt);
+      sessionKey === activeSession;
 
     const hasValidPreassignedToken =
       appt.rescheduleChosen === "priority" || Boolean(appt.isCompanion);

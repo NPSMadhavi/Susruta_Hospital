@@ -396,8 +396,8 @@ export function DigitalPrescriptionPages({ data }: { data: PrintPrescriptionData
                     <col style={{ width: "9%" }} />
                     <col style={{ width: "9%" }} />
                     <col style={{ width: "9%" }} />
-                    <col style={{ width: "13.5%" }} />
-                    <col style={{ width: "13.5%" }} />
+                    <col style={{ width: "15.5%" }} />
+                    <col style={{ width: "11.5%" }} />
                   </colgroup>
 
                   <thead>
@@ -460,12 +460,13 @@ export function DigitalPrescriptionPages({ data }: { data: PrintPrescriptionData
                         style={{
                           borderRight: "1px solid #DFD9CE",
                           borderBottom: "1px solid #DFD9CE",
-                          padding: "8px 4px",
+                          padding: "6px 6px",
                           verticalAlign: "middle",
-                          whiteSpace: "nowrap",
+                          whiteSpace: "normal",
+                          lineHeight: "1.25",
                         }}
                       >
-                        Duration
+                        Medical Duration
                       </th>
                       <th
                         rowSpan={2}

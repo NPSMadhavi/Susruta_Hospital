@@ -34,7 +34,7 @@ export const translations: TranslationMap = {
   "form.name": { en: "Name", te: "పేరు" },
   "form.phone": { en: "Phone Number", te: "ఫోన్ నంబర్" },
   "form.email": { en: "Email", te: "ఈమెయిల్" },
-  "form.reason": { en: "Reason for Visit", te: "సందర్శనకు కారణం" },
+  "form.reason": { en: "Reason for Consultation", te: "కన్సల్టేషన్ కోసం కారణం" },
   "form.month": { en: "Select Month", te: "నెల ఎంచుకోండి" },
   "form.date": { en: "Select Date", te: "తేదీ ఎంచుకోండి" },
   "form.time": { en: "Select Time", te: "సమయం ఎంచుకోండి" },

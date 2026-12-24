@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { db, medicinesTable } from "@workspace/db";
 import { eq, desc, or, ilike, and } from "drizzle-orm";
-import { requireAdmin } from "../lib/auth";
+import { requireAdmin, requireAdminOrDoctorOrPharmacy } from "../lib/auth";
 import { ensureTableExists, generateMedicineId } from "../lib/prescription-medicine-resolver";
 
 const router = Router();
@@ -9,7 +9,7 @@ const router = Router();
 ensureTableExists();
 
 // ── GET /api/medicines/next-id — Pre-fetch next medicine ID ─
-router.get("/next-id", async (_req, res) => {
+router.get("/next-id", requireAdmin, async (_req, res) => {
   try {
     const nextId = await generateMedicineId();
     res.json({ nextId });
@@ -19,7 +19,7 @@ router.get("/next-id", async (_req, res) => {
 });
 
 // ── GET /api/medicines — Retrieve all medicines ───────────────
-router.get("/", async (req, res) => {
+router.get("/", requireAdminOrDoctorOrPharmacy, async (req, res) => {
   try {
     await ensureTableExists();
     const query = typeof req.query.q === "string" ? req.query.q.trim() : (typeof req.query.search === "string" ? req.query.search.trim() : "");

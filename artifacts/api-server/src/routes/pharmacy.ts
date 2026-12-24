@@ -227,7 +227,7 @@ router.patch("/orders/:id/shipping", requirePharmacy, async (req, res) => {
 });
 
 // ── GET /api/pharmacy/settings (QR code) ─────────────────────
-router.get("/settings", async (_req, res) => {
+router.get("/settings", requirePharmacy, async (_req, res) => {
   const [settings] = await db.select().from(siteSettingsTable);
   res.json({ phonepeQrObjectPath: settings?.phonepeQrObjectPath ?? null });
 });

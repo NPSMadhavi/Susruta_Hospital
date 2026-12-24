@@ -19,7 +19,7 @@ async function req(path: string, opts: RequestInit = {}, recaptchaToken?: string
 
 export const patientApi = {
   register: (
-    body: { name: string; age: number; gender: string; address: string; email: string; phone: string; countryCode: string; password: string; recaptchaToken?: string },
+    body: { name: string; dateOfBirth: string; gender: string; address: string; email: string; phone: string; countryCode: string; password: string; recaptchaToken?: string },
     recaptchaToken?: string
   ) =>
     req(
@@ -79,14 +79,23 @@ export const patientApi = {
   chooseReschedule: (id: number, chosenDate: string, chosenTime?: string, slotId?: number, type?: string) =>
     req(`/appointments/${id}/choose-reschedule`, { method: "PATCH", body: JSON.stringify({ chosenDate, chosenTime, slotId, type }) }),
 
+  selfReschedule: (
+    id: number,
+    body: { type: "physical" | "online"; date?: string; timeSlot?: string; sessionName?: "MORNING" | "EVENING"; slotId?: number }
+  ) =>
+    req(`/appointments/${id}/self-reschedule`, { method: "PATCH", body: JSON.stringify(body) }),
+
   updateName: (name: string) =>
     req("/profile/name", { method: "PATCH", body: JSON.stringify({ name }) }),
 
-  updateDetails: (body: { age?: number; gender?: string; address?: string }) =>
+  updateDetails: (body: { dateOfBirth?: string; gender?: string; address?: string }) =>
     req("/profile/details", { method: "PATCH", body: JSON.stringify(body) }),
 
   updateAddress: (address: string) =>
     req("/profile/address", { method: "PATCH", body: JSON.stringify({ address }) }),
+
+  updateAvatar: (avatarUrl: string | null) =>
+    req("/profile/avatar", { method: "PATCH", body: JSON.stringify({ avatarUrl }) }),
 
   requestEmailOtp: (newEmail: string) =>
     req("/profile/request-email-otp", { method: "POST", body: JSON.stringify({ newEmail }) }),

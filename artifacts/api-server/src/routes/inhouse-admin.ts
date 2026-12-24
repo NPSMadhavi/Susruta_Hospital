@@ -28,7 +28,8 @@ import {
 import { batchFindPatientsByPhoneOrEmail, searchPatients } from "../lib/patient-id";
 import { logAuditEvent } from "../lib/audit-logger";
 import { canStartInhouseConsultation, selectInhouseQueueCandidates } from "../lib/inhouse-queue-workflow";
-import { sendAppointmentRescheduleEmail } from "../lib/email";
+import { sendAppointmentEventEmail, sendAppointmentRescheduleEmail, sendPaymentEventEmail } from "../lib/email";
+import { dispatchPatientEvent, NOTIFICATION_EVENT_TYPES } from "../lib/notification-service";
 import { getFrontendUrl, notifyPatientAppointmentUpdated } from "./patient";
 import {
   MAX_ACTIVE_QUEUE_PER_SESSION,
@@ -295,13 +296,10 @@ async function fetchSerializedAppointments(whereClause: any, orderByClauses: any
         tokensToInsert.push({ token: uploadToken, patientId: a.patientId, appointmentId: a.id, expiresAt });
       }
 
-      const uploadUrl = uploadToken
-        ? `${frontendUrl}/portal/document-upload?token=${uploadToken}`
-        : null;
-      const base = serializeAppt(a, uploadToken, uploadUrl);
+      const base = serializeAppt(a);
       return {
         ...base,
-        status: base.status === "confirmed" ? "pending" : base.status,
+        status: ["confirmed", "rescheduled", "reschedule_proposed", "reschedule_accepted"].includes(base.status) ? "pending" : base.status,
         age: a.age ?? null,
         gender: a.gender ?? null,
         address: a.address ?? null,
@@ -330,6 +328,8 @@ router.get("/appointments", requireInHouseAdmin, async (req, res) => {
     const orderClauses = isAllDates
       ? [
           asc(appointmentsTable.date),
+          sql`CASE WHEN ${appointmentsTable.status} = 'in_progress' THEN 0 ELSE 1 END ASC`,
+          sql`CASE WHEN (${appointmentsTable.rescheduleChosen} IS NOT NULL OR ${appointmentsTable.status} IN ('rescheduled', 'reschedule_proposed', 'reschedule_accepted')) AND ${appointmentsTable.status} NOT IN ('completed', 'cancelled') THEN 0 ELSE 1 END ASC`,
           sql`CASE WHEN ${appointmentsTable.rescheduleChosen} = 'priority' THEN 0 ELSE 1 END ASC`,
           sql`${appointmentsTable.queuePosition} ASC NULLS LAST`,
           sql`${appointmentsTable.queueEnteredAt} ASC NULLS LAST`,
@@ -338,6 +338,8 @@ router.get("/appointments", requireInHouseAdmin, async (req, res) => {
           asc(appointmentsTable.id),
         ]
       : [
+          sql`CASE WHEN ${appointmentsTable.status} = 'in_progress' THEN 0 ELSE 1 END ASC`,
+          sql`CASE WHEN (${appointmentsTable.rescheduleChosen} IS NOT NULL OR ${appointmentsTable.status} IN ('rescheduled', 'reschedule_proposed', 'reschedule_accepted')) AND ${appointmentsTable.status} NOT IN ('completed', 'cancelled') THEN 0 ELSE 1 END ASC`,
           sql`CASE WHEN ${appointmentsTable.rescheduleChosen} = 'priority' THEN 0 ELSE 1 END ASC`,
           sql`${appointmentsTable.queuePosition} ASC NULLS LAST`,
           sql`${appointmentsTable.queueEnteredAt} ASC NULLS LAST`,
@@ -586,6 +588,7 @@ router.post("/appointments/bulk-reschedule", requireInHouseAdmin, async (req, re
       ? "10:00 AM – 01:30 PM"
       : "06:00 PM – 10:00 PM";
 
+  const existingById = new Map<number, { date: string; timeSlot: string }>();
   const updatedList = await db.transaction(async (tx) => {
     await lockInhouseQueue(tx, date);
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`token_alloc_${date}`}))`);
@@ -599,6 +602,7 @@ router.post("/appointments/bulk-reschedule", requireInHouseAdmin, async (req, re
     const results = [];
     for (const appt of existingRows) {
       if (!["pending", "confirmed"].includes(appt.status)) continue;
+      existingById.set(appt.id, { date: appt.date, timeSlot: appt.timeSlot });
       let notesObj: Record<string, any> = {};
       if (appt.notes) {
         try {
@@ -652,6 +656,9 @@ router.post("/appointments/bulk-reschedule", requireInHouseAdmin, async (req, re
 
       if (updated) results.push(updated);
     }
+    if (date === today && results.length > 0) {
+      await promoteInhouseQueue(tx, today);
+    }
     return results;
   });
 
@@ -661,8 +668,33 @@ router.post("/appointments/bulk-reschedule", requireInHouseAdmin, async (req, re
   }
 
   for (const u of updatedList) {
-    if (u.patientId) {
-      notifyPatientAppointmentUpdated(u.patientId);
+    const oldInfo = existingById.get(u.id);
+    if (u.patientId || u.patientEmail) {
+      if (u.patientId) notifyPatientAppointmentUpdated(u.patientId);
+      dispatchPatientEvent({
+        patientId: u.patientId,
+        recipientEmail: u.patientEmail,
+        appointmentId: u.id,
+        appointmentType: "offline",
+        notificationType: NOTIFICATION_EVENT_TYPES.APPOINTMENT_RESCHEDULED,
+        title: "Appointment Rescheduled",
+        message: `Your offline consultation has been rescheduled${oldInfo ? ` from ${oldInfo.date} (${oldInfo.timeSlot})` : ""} to ${u.date} (${u.timeSlot}).`,
+        relatedEntity: "appointment",
+        navTarget: `appointments:${u.id}`,
+        dedupeKey: `inhouse_bulk_resched:${u.id}:${u.date}:${u.timeSlot}:${Date.now()}`,
+        sendEmail: (email) =>
+          sendAppointmentEventEmail({
+            to: email,
+            patientName: u.patientName,
+            eventType: "APPOINTMENT_RESCHEDULED",
+            consultationType: "offline",
+            date: u.date,
+            timeSlot: u.timeSlot,
+            statusLabel: "Rescheduled",
+            previousDate: oldInfo?.date,
+            previousTimeSlot: oldInfo?.timeSlot,
+          }),
+      }).catch(() => {});
     }
     broadcastInHouseQueueUpdated({ id: u.id, status: u.status });
     notifyAdminAppointmentUpdated({ id: u.id, status: u.status });
@@ -819,6 +851,30 @@ router.patch("/appointments/:id/pay", requireInHouseAdmin, async (req, res) => {
     }
 
     const serialized = await getFullAppointment(id, req);
+    if (serialized?.patientId || serialized?.patientEmail) {
+      dispatchPatientEvent({
+        patientId: serialized.patientId,
+        recipientEmail: serialized.patientEmail,
+        appointmentId: id,
+        appointmentType: "offline",
+        notificationType: NOTIFICATION_EVENT_TYPES.PAYMENT_SUCCESS,
+        title: "Payment Successful",
+        message: `Payment received (${String(mode).toUpperCase()}) for your offline consultation on ${serialized.date}.`,
+        relatedEntity: "payment",
+        navTarget: `appointments:${id}`,
+        dedupeKey: `payment_success:offline:${id}`,
+        sendEmail: (email) =>
+          sendPaymentEventEmail({
+            to: email,
+            patientName: serialized.patientName,
+            eventType: "PAYMENT_SUCCESS",
+            date: serialized.date,
+            timeSlot: serialized.timeSlot,
+            paymentMode: String(mode).toUpperCase(),
+            amount: typeof amount === "number" ? amount : undefined,
+          }),
+      }).catch(() => {});
+    }
     res.json(serialized);
   } catch (err: any) {
     console.error("[In-House Admin Pay Error]:", err);
@@ -869,6 +925,28 @@ router.patch("/appointments/:id/confirm", requireInHouseAdmin, async (req, res) 
   if (!result.alreadyConfirmed && result.updated) {
     if (result.updated.patientId) notifyPatientAppointmentUpdated(result.updated.patientId);
     broadcastInHouseQueueUpdated({ id: result.updated.id, status: result.updated.status });
+    dispatchPatientEvent({
+      patientId: result.updated.patientId,
+      recipientEmail: result.updated.patientEmail,
+      appointmentId: result.updated.id,
+      appointmentType: "offline",
+      notificationType: NOTIFICATION_EVENT_TYPES.APPOINTMENT_CONFIRMED,
+      title: "Appointment Confirmed",
+      message: `Your offline consultation on ${result.updated.date} (${result.updated.timeSlot}) is confirmed.`,
+      relatedEntity: "appointment",
+      navTarget: `appointments:${result.updated.id}`,
+      dedupeKey: `appt_confirmed:offline:${result.updated.id}`,
+      sendEmail: (email) =>
+        sendAppointmentEventEmail({
+          to: email,
+          patientName: result.updated.patientName,
+          eventType: "APPOINTMENT_CONFIRMED",
+          consultationType: "offline",
+          date: result.updated.date,
+          timeSlot: result.updated.timeSlot,
+          statusLabel: "Confirmed",
+        }),
+    }).catch(() => {});
   }
   const serialized = await getFullAppointment(id, req);
   res.json(serialized);
@@ -1014,6 +1092,30 @@ router.patch("/appointments/:id/cancel", requireInHouseAdmin, async (req, res) =
     notifyAdminAppointmentUpdated({ id: result.updated.id, status: "cancelled" });
     broadcastAppointmentUpdated({ id: result.updated.id, status: "cancelled" });
     await broadcastInhousePromotions(result.promoted || []);
+    if (result.updated.patientId || result.updated.patientEmail) {
+      dispatchPatientEvent({
+        patientId: result.updated.patientId,
+        recipientEmail: result.updated.patientEmail,
+        appointmentId: result.updated.id,
+        appointmentType: "offline",
+        notificationType: NOTIFICATION_EVENT_TYPES.APPOINTMENT_CANCELLED,
+        title: "Appointment Cancelled",
+        message: `Your offline consultation on ${result.updated.date} (${result.updated.timeSlot}) has been cancelled.`,
+        relatedEntity: "appointment",
+        navTarget: `appointments:${result.updated.id}`,
+        dedupeKey: `appt_cancelled:offline:${result.updated.id}`,
+        sendEmail: (email) =>
+          sendAppointmentEventEmail({
+            to: email,
+            patientName: result.updated.patientName,
+            eventType: "APPOINTMENT_CANCELLED",
+            consultationType: "offline",
+            date: result.updated.date,
+            timeSlot: result.updated.timeSlot,
+            statusLabel: "Cancelled",
+          }),
+      }).catch(() => {});
+    }
   }
   const serialized = await getFullAppointment(id, req);
   res.json(serialized);

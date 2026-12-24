@@ -123,11 +123,14 @@ export default function AdminDashboard() {
   };
 
   const formatStatus = (s: string) => {
-    if (s === "confirmed") return "Pending";
-    if (s === "in_queue") return "In Queue";
-    if (s === "in_progress") return "In Progress";
-    if (s === "reschedule_proposed" || s === "reschedule_accepted") return "Rescheduled";
-    return s ? s.charAt(0).toUpperCase() + s.slice(1) : "Pending";
+    const normalized = (s || "").trim().toLowerCase();
+    if (!normalized || normalized === "confirmed" || normalized === "arrived" || normalized === "pending") return "Pending";
+    if (normalized === "booked") return "Booked";
+    if (normalized === "in_queue") return "In Queue";
+    if (normalized === "in_progress") return "In Progress";
+    if (normalized === "reschedule_proposed" || normalized === "reschedule_accepted" || normalized === "rescheduled") return "Rescheduled";
+    if (normalized === "no_show" || normalized === "no-show") return "No-Show";
+    return normalized.charAt(0).toUpperCase() + normalized.slice(1);
   };
 
   const normalizedOffline = appointments.map((a: any) => ({

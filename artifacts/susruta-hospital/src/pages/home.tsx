@@ -26,6 +26,7 @@ import {
 import { format, parseISO, getDaysInMonth, startOfMonth, getDay } from "date-fns";
 import drPhoto from "@assets/Dr_Murali_Krishna_1773837837953.jpeg";
 import { executeRecaptcha, RecaptchaLegalNotice } from "@/lib/recaptcha";
+import { todayIST } from "@/lib/ist";
 
 // ─── Checker grid background image (CSS gradients) ───────────
 const CHECKER_BG: React.CSSProperties = {
@@ -171,8 +172,8 @@ const HERO_TEXTS: Array<{ en: string; te: string }> = [
     te: "పురాతన జ్ఞానంతో ఆధునిక సంరక్షణతో స్వస్థత పొందండి",
   },
   {
-    en: "30+ Years of Ayurvedic Excellence",
-    te: "30+ సంవత్సరాల ఆయుర్వేద శ్రేష్ఠత",
+    en: "40+ Years of Ayurvedic Excellence",
+    te: "40+ సంవత్సరాల ఆయుర్వేద శ్రేష్ఠత",
   },
   {
     en: "Trusted Healing in the Heart of Tirupati",
@@ -504,7 +505,7 @@ function HeroSection({ lang }: { lang: "en" | "te" }) {
           >
             {[
               {
-                num: "30+",
+                num: "40+",
                 label: "YEARS OF EXPERIENCE",
               },
               {
@@ -614,7 +615,6 @@ function AboutSection({ lang }: { lang: "en" | "te" }) {
                 text-[#101A2D]
                 text-[30px]
                 md:text-[44px]
-                
                 font-semibold
                 mb-4
               "
@@ -624,7 +624,10 @@ function AboutSection({ lang }: { lang: "en" | "te" }) {
                 letterSpacing: "-0.8px",
               }}
             >
-              Meet Dr. P. Murali Krishna
+              Meet Dr. P. Murali Krishna{" "}
+              <span className="text-[14px] md:text-[20px] font-normal tracking-normal">
+                (B.A.M.S. (Gold Medalist) · M.D. · Ph.D.)
+              </span>
             </h2>
 
             <p
@@ -640,7 +643,7 @@ function AboutSection({ lang }: { lang: "en" | "te" }) {
             >
               Dr. P. Murali Krishna is a highly distinguished Ayurvedic
               Physician, Academician and Researcher. He served as Principal of
-              the prestigious S.V. Ayurvedic College, T.T. Devasthanams,
+              the prestigious S.V. Ayurvedic College, Tirumala Tirupati Devasthanams,
               Tirupati, guiding generations of scholars and clinical
               practitioners.
             </p>
@@ -744,7 +747,7 @@ function AboutSection({ lang }: { lang: "en" | "te" }) {
                     fontFamily: "DM Serif Display",
                   }}
                 >
-                  30+
+                  40+
                 </div>
 
                 <div
@@ -900,7 +903,7 @@ function AboutSection({ lang }: { lang: "en" | "te" }) {
                     {[
                       {
                         bold: "Principal (Retd.)",
-                        text: " — S.V. Ayurvedic College & Hospital, T.T. Devasthanams, Tirupati, AP",
+                        text: " — S.V. Ayurvedic College & Hospital, Tirumala Tirupati Devasthanams, Tirupati, AP",
                       },
                       {
                         bold: "Consultant Ayurvedic Specialist",
@@ -1068,7 +1071,7 @@ function WhySusrutaSection() {
       ),
       title: "Expert Doctor",
       desc:
-        "Retired Principal with 3+ decades of experience in clinical Ayurveda and diagnostics.",
+        "Retired Principal with 4+ decades of experience in clinical Ayurveda and diagnostics.",
     },
     {
       icon: (
@@ -2643,6 +2646,22 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
   const galleryViewportRef = useRef<HTMLDivElement>(null);
   const gallerySetRef = useRef<HTMLDivElement>(null);
   const [galleryCopies, setGalleryCopies] = useState(2);
+  const [uploadedGallery, setUploadedGallery] = useState<string[]>([]);
+
+  useEffect(() => {
+    const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+    fetch(`${base}/api/gallery`)
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => {
+        if (Array.isArray(data) && data.length > 0) {
+          setUploadedGallery(data.map((item: { imageUrl: string }) => item.imageUrl).filter(Boolean));
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  // Gallery images come strictly from Admin Gallery API
+  const galleryImages = uploadedGallery;
 
   useEffect(() => {
     const viewport = galleryViewportRef.current;
@@ -2662,15 +2681,7 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
     observer.observe(viewport);
     observer.observe(imageSet);
     return () => observer.disconnect();
-  }, []);
-
-  // Replace these paths only if your existing gallery files use different names.
-  const galleryImages = [
-    "/hospital.png",
-    "/hospital_gallery1.png",
-    "/hospital_gallery2.png",
-    "/hospital_gallery3.png",
-  ];
+  }, [galleryImages.length]);
 
   const handleBookClick = () => {
     window.dispatchEvent(new CustomEvent("open-booking-modal"));
@@ -2690,6 +2701,99 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
   ];
 
   const todayName = dayNames[today.getDay()];
+  const todayDateStr = todayIST();
+
+  const [todaySlotsStatus, setTodaySlotsStatus] = useState<{
+    isBlocked?: boolean;
+    hasCustomTiming?: boolean;
+    morning?: { label?: string; enabled?: boolean; startTime?: string; endTime?: string };
+    evening?: { label?: string; enabled?: boolean; startTime?: string; endTime?: string };
+  } | null>(null);
+
+  const [offlineConfig, setOfflineConfig] = useState<{
+    schedulingType?: string;
+    tokenMorningEnabled?: boolean;
+    tokenMorningStart?: string;
+    tokenMorningEnd?: string;
+    tokenEveningEnabled?: boolean;
+    tokenEveningStart?: string;
+    tokenEveningEnd?: string;
+    timeMorningEnabled?: boolean;
+    timeMorningStart?: string;
+    timeMorningEnd?: string;
+    timeEveningEnabled?: boolean;
+    timeEveningStart?: string;
+    timeEveningEnd?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+    fetch(`${base}/api/appointments/offline/slots-status?date=${encodeURIComponent(todayDateStr)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data) setTodaySlotsStatus(data);
+      })
+      .catch(() => {});
+    fetch(`${base}/api/availability/offline-config`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data) setOfflineConfig(data);
+      })
+      .catch(() => {});
+  }, [todayDateStr]);
+
+  const fmtTime00 = (t?: string) => {
+    if (!t) return "";
+    const m = t.trim().match(/^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)$/i);
+    if (!m) return t;
+    return `${m[1].padStart(2, "0")}:${(m[2] || "00").padStart(2, "0")} ${m[3].toUpperCase()}`;
+  };
+
+  const todayTimingLines = useMemo(() => {
+    if (!todaySlotsStatus) {
+      return todayName === "Sunday"
+        ? ["10:00 AM – 01:00 PM"]
+        : ["10:00 AM – 01:30 PM", "06:00 PM – 10:00 PM"];
+    }
+    const mLabel = todaySlotsStatus.morning?.label;
+    const eLabel = todaySlotsStatus.evening?.label;
+    if (todaySlotsStatus.isBlocked || (mLabel === "Blocked" && eLabel === "Blocked")) {
+      return ["Closed"];
+    }
+    const inactive = new Set(["Closed", "Closed on Sunday", "Blocked", ""]);
+    const active: string[] = [];
+    if (todaySlotsStatus.morning?.enabled !== false && mLabel && !inactive.has(mLabel)) {
+      const mStart = fmtTime00(todaySlotsStatus.morning?.startTime);
+      const mEnd = fmtTime00(todaySlotsStatus.morning?.endTime);
+      active.push(mStart && mEnd ? `${mStart} – ${mEnd}` : mLabel);
+    }
+    if (todaySlotsStatus.evening?.enabled !== false && eLabel && !inactive.has(eLabel)) {
+      const eStart = fmtTime00(todaySlotsStatus.evening?.startTime);
+      const eEnd = fmtTime00(todaySlotsStatus.evening?.endTime);
+      active.push(eStart && eEnd ? `${eStart} – ${eEnd}` : eLabel);
+    }
+    return active.length > 0 ? active : ["Closed"];
+  }, [todaySlotsStatus, todayName]);
+
+  const monSatTimingLines = useMemo(() => {
+    if (!offlineConfig) {
+      return ["10:00 AM – 01:30 PM", "06:00 PM – 10:00 PM"];
+    }
+    const isToken = offlineConfig.schedulingType === "TOKEN_BASED";
+    const mEnabled = isToken ? offlineConfig.tokenMorningEnabled !== false : offlineConfig.timeMorningEnabled !== false;
+    const mStart = fmtTime00((isToken ? offlineConfig.tokenMorningStart : offlineConfig.timeMorningStart) || "10:00 AM");
+    const mEnd = fmtTime00((isToken ? offlineConfig.tokenMorningEnd : offlineConfig.timeMorningEnd) || "01:30 PM");
+    const eEnabled = isToken ? offlineConfig.tokenEveningEnabled !== false : offlineConfig.timeEveningEnabled !== false;
+    const eStart = fmtTime00((isToken ? offlineConfig.tokenEveningStart : offlineConfig.timeEveningStart) || "06:00 PM");
+    const eEnd = fmtTime00((isToken ? offlineConfig.tokenEveningEnd : offlineConfig.timeEveningEnd) || "10:00 PM");
+
+    const lines: string[] = [];
+    if (mEnabled) lines.push(`${mStart} – ${mEnd}`);
+    if (eEnabled) lines.push(`${eStart} – ${eEnd}`);
+    return lines.length > 0 ? lines : ["Closed"];
+  }, [offlineConfig]);
+
+  const isTodayClosed = todayTimingLines.length === 1 && todayTimingLines[0] === "Closed";
 
   return (
     <div className="py-0 bg-[#F5F2E9] overflow-hidden">
@@ -2710,9 +2814,14 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
             animation: gallery-continuous-scroll 25s linear infinite;
             will-change: transform;
           }
+
+          .gallery-continuous-track:hover {
+            animation-play-state: paused;
+          }
         `}
       </style>
 
+      {galleryImages.length > 0 && (
       <div ref={galleryViewportRef} className="w-full overflow-hidden pt-20 pb-14 md:pb-16">
         <div
           className="gallery-continuous-track flex w-max"
@@ -2743,6 +2852,7 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
                     duration-500
                     hover:scale-[1.02]
                     hover:shadow-lg
+                    cursor-pointer
                   "
                 >
                   <img
@@ -2758,6 +2868,7 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
           ))}
         </div>
       </div>
+      )}
 
       {/* ───────────────── CONTACT HEADER ───────────────── */}
       <section id="contact" className="scroll-mt-12">
@@ -2900,7 +3011,7 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
                   </div>
 
                   <span
-                    className="
+                    className={`
                       inline-flex
                       self-start
                       md:self-auto
@@ -2910,33 +3021,49 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
                       py-1
                       rounded-full
                       border
-                      border-[#A7E7C9]
-                      bg-[#F0FFF7]
-                      text-[#16A36C]
+                      ${
+                        isTodayClosed
+                          ? "border-red-200 bg-red-50 text-red-700"
+                          : "border-[#A7E7C9] bg-[#F0FFF7] text-[#16A36C]"
+                      }
                       text-[11px]
                       md:text-[14px]
                       font-semibold
                       whitespace-nowrap
                       ml-[52px]
                       md:ml-0
-                    "
+                    `}
                   >
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#16C784] shrink-0" />
-                    Today ({todayName})
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                        isTodayClosed ? "bg-red-500" : "bg-[#16C784]"
+                      }`}
+                    />
+                    {isTodayClosed ? `Today (Closed)` : `Today (Open)`}
                   </span>
                 </div>
 
                 <div className="pt-4">
                   {/* Today's hours */}
-                  <div className="bg-[#FEF6EE] border border-[#F3CDBB] text-[#D95B2F] rounded-[11px] px-3 py-3 flex justify-between items-center mb-2.5">
+                  <div
+                    className={
+                      isTodayClosed
+                        ? "bg-red-50 border border-red-200 text-red-700 rounded-[11px] px-3 py-3 flex justify-between items-center mb-2.5"
+                        : "bg-[#FEF6EE] border border-[#F3CDBB] text-[#D95B2F] rounded-[11px] px-3 py-3 flex justify-between items-center mb-2.5"
+                    }
+                  >
                     <div className="font-medium text-[14px] md:text-[16px]">
-                      {todayName === "Monday"
+                      {todaySlotsStatus?.hasCustomTiming && !isTodayClosed
+                        ? `${todayName} (Custom Timing)`
+                        : todayName === "Monday"
                         ? "Monday (Special Timing)"
                         : todayName}
                     </div>
 
-                    <div className="font-medium text-[14px] md:text-[16px] text-right">
-                      <div>10:00 AM – 1:30 PM</div>
+                    <div className="font-medium text-[14px] md:text-[16px] text-right space-y-0.5">
+                      {todayTimingLines.map((line, idx) => (
+                        <div key={idx}>{line}</div>
+                      ))}
                     </div>
                   </div>
 
@@ -2946,9 +3073,10 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
                       Monday – Saturday
                     </div>
 
-                    <div className="text-right text-[14px] md:text-[16px] text-[#15392D]">
-                      <div className="mb-1.5">10:00 AM – 1:30 PM</div>
-                      <div>6:00 PM – 10:00 PM</div>
+                    <div className="text-right text-[14px] md:text-[16px] text-[#15392D] space-y-1.5">
+                      {monSatTimingLines.map((line, idx) => (
+                        <div key={idx}>{line}</div>
+                      ))}
                     </div>
                   </div>
 
@@ -2959,7 +3087,7 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
                     </div>
 
                     <div className="text-[#15392D] text-[14px] md:text-[16px]">
-                      10:00 AM – 1:00 PM
+                      10:00 AM – 01:00 PM
                     </div>
                   </div>
                 </div>
@@ -2988,7 +3116,7 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
               <div className="flex-1 min-h-[360px] rounded-[10px] overflow-hidden bg-[#F3F3F3]">
                 <iframe
                   title="Susruta Hospital Location"
-                  src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d975.7361361280826!2d79.41582315119696!3d13.635507331025057!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x3a4d4b0361963cc1%3A0x4b8685de5acab926!2sSUSRUTA%20HOSPITAL!5e0!3m2!1sen!2sin!4v1797390261895!5m2!1sen!2sin"
+                  src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d975.7361361280826!2d79.41582315119696!3d13.635507331025057!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x3a4d4b0361963cc1%3A0x4b8685de5acab926!2sSUSRUTA%20HOSPITAL!5e1!3m2!1sen!2sin!4v1797390261895!5m2!1sen!2sin"
                   width="100%"
                   height="100%"
                   style={{

@@ -18,11 +18,12 @@ const AdminAppointments = lazy(() => import("./pages/admin/appointments"));
 const AdminAvailability = lazy(() => import("./pages/admin/availability"));
 const AdminOfflineRegister = lazy(() => import("./pages/admin/offline-register"));
 const AdminTestimonials = lazy(() => import("./pages/admin/testimonials"));
+const AdminGallery = lazy(() => import("./pages/admin/gallery"));
+const AdminAuditLogs = lazy(() => import("./pages/admin/audit-logs"));
 const AdminSettings = lazy(() => import("./pages/admin/settings"));
 const AdminSubscribers = lazy(() => import("./pages/admin/subscribers"));
 const AdminOnlineSlots = lazy(() => import("./pages/admin/online-slots"));
 const AdminPatients = lazy(() => import("./pages/admin/patients"));
-const AdminAccountDeleteRequests = lazy(() => import("./pages/admin/account-delete-requests"));
 const AdminDonations = lazy(() => import("./pages/admin/donations"));
 const AdminMedicines = lazy(() => import("./pages/admin/medicines"));
 const AdminVisitors = lazy(() => import("./pages/admin/visitors"));
@@ -51,6 +52,8 @@ const queryClient = new QueryClient({
     queries: {
       retry: 1,
       refetchOnWindowFocus: false,
+      staleTime: 60_000,
+      gcTime: 5 * 60_000,
     },
   },
 });
@@ -112,11 +115,12 @@ function Router() {
       <Route path="/admin/availability" component={AdminAvailability} />
       <Route path="/admin/offline-register" component={AdminOfflineRegister} />
       <Route path="/admin/testimonials" component={AdminTestimonials} />
+      <Route path="/admin/gallery" component={AdminGallery} />
+      <Route path="/admin/audit-logs" component={AdminAuditLogs} />
       <Route path="/admin/subscribers" component={AdminSubscribers} />
       <Route path="/admin/online-slots" component={AdminOnlineSlots} />
       <Route path="/admin/online-appointments">{() => <Redirect to="/admin/appointments" />}</Route>
       <Route path="/admin/patients" component={AdminPatients} />
-      <Route path="/admin/account-delete-requests" component={AdminAccountDeleteRequests} />
       <Route path="/admin/medicines" component={AdminMedicines} />
       <Route path="/admin/donations" component={AdminDonations} />
       <Route path="/admin/visitors" component={AdminVisitors} />
@@ -140,7 +144,7 @@ function App() {
         <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
           <ActiveCallProvider>
             <ErrorBoundary>
-              <Suspense fallback={<div role="status" className="min-h-screen flex items-center justify-center text-sm text-muted-foreground">Loading page…</div>}>
+              <Suspense fallback={<div role="status" className="min-h-screen flex items-center justify-center text-sm text-muted-foreground">Loading page...</div>}>
                 <Router />
               </Suspense>
             </ErrorBoundary>

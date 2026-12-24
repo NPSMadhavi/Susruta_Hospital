@@ -1,13 +1,15 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   User, Mail, Phone, Hash, Pencil, CheckCircle2, AlertCircle,
   Loader2, ShieldCheck, X, RotateCcw, KeyRound, MapPin, Download, AlertTriangle, Clock,
-  Calendar, Settings, Shield, Trash2
+  Calendar, Settings, Shield, Trash2, Camera
 } from "lucide-react";
 import { InputOTP, InputOTPGroup, InputOTPSlot, InputOTPSeparator } from "@/components/ui/input-otp";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useScrollLock } from "@/hooks/use-scroll-lock";
 import { patientApi } from "@/lib/patient-api";
+import { useToast } from "@/hooks/use-toast";
+import { ProfileImageLightbox } from "@/components/ProfileImageLightbox";
 import { COUNTRIES, validatePatientPhone, detectCountryFromPhone } from "@workspace/patient-contact";
 import JSZip from "jszip";
 import { generatePrescriptionPdfBlob, type PrintPrescriptionData } from "@/lib/prescription-download";
@@ -19,9 +21,11 @@ export interface PatientProfileData {
   id: number;
   patientCode: string | null;
   name: string;
+  dateOfBirth?: string | null;
   age?: number | null;
   gender?: string | null;
   address?: string | null;
+  avatarUrl?: string | null;
   email: string;
   phone: string | null;
   avatarUrl?: string | null;
@@ -74,6 +78,7 @@ function hasAppointmentPrescription(rx: { photoObjectPath?: string | null; notes
 }
 
 export default function PatientProfile({ patient, onPatientUpdate }: PatientProfileProps) {
+  const { toast } = useToast();
   // Modal states for editing individual personal info fields
   const [editNameModal, setEditNameModal] = useState(false);
   const [nameInput, setNameInput] = useState(patient.name || "");
@@ -81,10 +86,91 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
   const [nameError, setNameError] = useState("");
   const [nameSuccess, setNameSuccess] = useState("");
 
-  const [editAgeModal, setEditAgeModal] = useState(false);
-  const [ageInput, setAgeInput] = useState(patient.age ? String(patient.age) : "");
-  const [savingAge, setSavingAge] = useState(false);
-  const [ageError, setAgeError] = useState("");
+  // Profile Picture upload / edit / lightbox
+  const avatarInputRef = useRef<HTMLInputElement>(null);
+  const [editAvatarModal, setEditAvatarModal] = useState(false);
+  const [previewAnchorRect, setPreviewAnchorRect] = useState<DOMRect | null>(null);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [avatarError, setAvatarError] = useState("");
+
+  async function handleAvatarFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setAvatarError("Please select a valid image file.");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setAvatarError("Image size must be 5 MB or less.");
+      return;
+    }
+
+    setUploadingAvatar(true);
+    setAvatarError("");
+    try {
+      const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+      const urlRes = await fetch(`${base}/api/storage/uploads/request-url`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: file.name,
+          size: file.size,
+          contentType: file.type,
+        }),
+      });
+      if (!urlRes.ok) {
+        const errData = await urlRes.json().catch(() => ({}));
+        throw new Error(errData.message || "Failed to request upload URL.");
+      }
+      const { uploadURL, objectPath } = await urlRes.json();
+
+      const putRes = await fetch(uploadURL, {
+        method: "PUT",
+        headers: { "Content-Type": file.type },
+        body: file,
+      });
+      if (!putRes.ok) {
+        throw new Error("Failed to upload image.");
+      }
+
+      const avatarUrl = `${base}/api/storage${objectPath}`;
+      const res = await patientApi.updateAvatar(avatarUrl);
+      if (res.patient) {
+        onPatientUpdate(res.patient);
+        toast({ title: "Profile picture updated!" });
+        setEditAvatarModal(false);
+      }
+    } catch (err: any) {
+      setAvatarError(err?.message || "Failed to upload profile picture.");
+    } finally {
+      setUploadingAvatar(false);
+      if (avatarInputRef.current) avatarInputRef.current.value = "";
+    }
+  }
+
+  async function handleRemoveAvatar() {
+    setUploadingAvatar(true);
+    setAvatarError("");
+    try {
+      const res = await patientApi.updateAvatar(null);
+      if (res.patient) {
+        onPatientUpdate(res.patient);
+        toast({ title: "Profile picture removed." });
+        setEditAvatarModal(false);
+      }
+    } catch (err: any) {
+      setAvatarError(err?.message || "Failed to remove profile picture.");
+    } finally {
+      setUploadingAvatar(false);
+    }
+  }
+
+  // Edit Date of Birth
+  const [editDobModal, setEditDobModal] = useState(false);
+  const [dobInput, setDobInput] = useState(patient.dateOfBirth || "");
+  const [savingDob, setSavingDob] = useState(false);
+  const [dobError, setDobError] = useState("");
 
   const [editGenderModal, setEditGenderModal] = useState(false);
   const [genderInput, setGenderInput] = useState(patient.gender || "");
@@ -153,7 +239,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
 
   const isAnyProfileModalOpen =
     editNameModal ||
-    editAgeModal ||
+    editDobModal ||
     editGenderModal ||
     editAddressModal ||
     showEmailModal ||
@@ -184,8 +270,8 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
   }, [patient.name, editNameModal]);
 
   useEffect(() => {
-    if (!editAgeModal) setAgeInput(patient.age ? String(patient.age) : "");
-  }, [patient.age, editAgeModal]);
+    if (!editDobModal) setDobInput(patient.dateOfBirth || "");
+  }, [patient.dateOfBirth, editDobModal]);
 
   useEffect(() => {
     if (!editGenderModal) setGenderInput(patient.gender || "");
@@ -227,9 +313,8 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
       const res = await patientApi.updateName(trimmed);
       if (res.patient) {
         onPatientUpdate(res.patient);
-        setNameSuccess("Full name updated successfully!");
+        toast({ title: "Full name updated successfully!" });
         setEditNameModal(false);
-        setTimeout(() => setNameSuccess(""), 3500);
       }
     } catch (err: any) {
       setNameError(err?.message || "Failed to update name. Please try again.");
@@ -238,27 +323,53 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
     }
   }
 
-  // Save Age
-  async function handleSaveAge() {
-    setAgeError("");
-    const parsedAge = Number(ageInput);
-    if (!ageInput || isNaN(parsedAge) || parsedAge < 1 || parsedAge > 120) {
-      setAgeError("Please enter a valid age between 1 and 120.");
+  function calculateAgeFromDob(dob?: string | null): number | null {
+    if (!dob || !/^\d{4}-\d{2}-\d{2}$/.test(dob)) return null;
+    const [y, m, d] = dob.split("-").map(Number);
+    const birth = new Date(y, m - 1, d);
+    const today = new Date();
+    if (isNaN(birth.getTime()) || birth > today) return null;
+    let age = today.getFullYear() - y;
+    const monthDiff = today.getMonth() - (m - 1);
+    if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < d)) {
+      age--;
+    }
+    return age >= 0 && age <= 120 ? age : null;
+  }
+
+  function formatDobDisplay(dob?: string | null): string | null {
+    if (!dob || !/^\d{4}-\d{2}-\d{2}$/.test(dob)) return null;
+    const [y, m, d] = dob.split("-").map(Number);
+    const dt = new Date(y, m - 1, d);
+    if (isNaN(dt.getTime())) return dob;
+    return dt.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+  }
+
+  const computedAge = patient.dateOfBirth ? calculateAgeFromDob(patient.dateOfBirth) : (patient.age ?? null);
+
+  // Save Date of Birth
+  async function handleSaveDob() {
+    setDobError("");
+    if (!dobInput || !/^\d{4}-\d{2}-\d{2}$/.test(dobInput)) {
+      setDobError("Please select a valid date of birth.");
       return;
     }
-    setSavingAge(true);
+    if (calculateAgeFromDob(dobInput) === null) {
+      setDobError("Date of birth must be a valid past date.");
+      return;
+    }
+    setSavingDob(true);
     try {
-      const res = await patientApi.updateDetails({ age: parsedAge });
+      const res = await patientApi.updateDetails({ dateOfBirth: dobInput });
       if (res.patient) {
         onPatientUpdate(res.patient);
-        setDetailsSuccess("Age updated successfully!");
-        setEditAgeModal(false);
-        setTimeout(() => setDetailsSuccess(""), 3500);
+        toast({ title: "Date of Birth updated successfully!" });
+        setEditDobModal(false);
       }
     } catch (err: any) {
-      setAgeError(err?.message || "Failed to update age. Please try again.");
+      setDobError(err?.message || "Failed to update date of birth. Please try again.");
     } finally {
-      setSavingAge(false);
+      setSavingDob(false);
     }
   }
 
@@ -274,9 +385,8 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
       const res = await patientApi.updateDetails({ gender: genderInput });
       if (res.patient) {
         onPatientUpdate(res.patient);
-        setDetailsSuccess("Gender updated successfully!");
+        toast({ title: "Gender updated successfully!" });
         setEditGenderModal(false);
-        setTimeout(() => setDetailsSuccess(""), 3500);
       }
     } catch (err: any) {
       setGenderError(err?.message || "Failed to update gender. Please try again.");
@@ -299,9 +409,8 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
       const res = await patientApi.updateAddress(trimmed);
       if (res.patient) {
         onPatientUpdate(res.patient);
-        setAddressSuccess("Address updated successfully!");
+        toast({ title: "Address updated successfully!" });
         setEditAddressModal(false);
-        setTimeout(() => setAddressSuccess(""), 3500);
       }
     } catch (err: any) {
       setAddressError(err?.message || "Failed to update address. Please try again.");
@@ -349,12 +458,11 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
       const res = await patientApi.verifyEmailOtp(newEmail.trim().toLowerCase(), emailOtp);
       if (res.patient) {
         onPatientUpdate(res.patient);
-        setEmailSuccess("Email updated and verified successfully!");
+        toast({ title: "Email updated and verified successfully!" });
         setShowEmailModal(false);
         setEmailStep("input");
         setNewEmail("");
         setEmailOtp("");
-        setTimeout(() => setEmailSuccess(""), 4000);
       }
     } catch (err: any) {
       setEmailError(err?.message || "Invalid verification code. Please try again.");
@@ -409,12 +517,11 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
       const res = await patientApi.verifyPhoneOtp(formatted, phoneOtp, phoneCountryCode);
       if (res.patient) {
         onPatientUpdate(res.patient);
-        setPhoneSuccess("Phone number updated successfully!");
+        toast({ title: "Phone number updated successfully!" });
         setShowPhoneModal(false);
         setPhoneStep("input");
         setNewPhone("");
         setPhoneOtp("");
-        setTimeout(() => setPhoneSuccess(""), 4000);
       }
     } catch (err: any) {
       setPhoneError(err?.message || "Invalid verification code. Please try again.");
@@ -711,66 +818,66 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
       </div>
 
       {/* Global Success Banners */}
-      {nameSuccess && (
-        <div className="flex items-center gap-3 p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-2xl text-xs sm:text-sm font-semibold animate-in fade-in">
-          <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />
-          <span>{nameSuccess}</span>
-        </div>
-      )}
-      {detailsSuccess && (
-        <div className="flex items-center gap-3 p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-2xl text-xs sm:text-sm font-semibold animate-in fade-in">
-          <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />
-          <span>{detailsSuccess}</span>
-        </div>
-      )}
-      {addressSuccess && (
-        <div className="flex items-center gap-3 p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-2xl text-xs sm:text-sm font-semibold animate-in fade-in">
-          <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />
-          <span>{addressSuccess}</span>
-        </div>
-      )}
-      {emailSuccess && (
-        <div className="flex items-center gap-3 p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-2xl text-xs sm:text-sm font-semibold animate-in fade-in">
-          <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />
-          <span>{emailSuccess}</span>
-        </div>
-      )}
-      {phoneSuccess && (
-        <div className="flex items-center gap-3 p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-2xl text-xs sm:text-sm font-semibold animate-in fade-in">
-          <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />
-          <span>{phoneSuccess}</span>
-        </div>
-      )}
-      {cancelSuccess && (
-        <div className="flex items-center gap-3 p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-2xl text-xs sm:text-sm font-semibold animate-in fade-in">
-          <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />
-          <span>{cancelSuccess}</span>
-        </div>
-      )}
-
       {/* ── Orange Hero Banner Card ── */}
-      <div className="bg-[#D95B2F] text-white rounded-2xl sm:rounded-3xl p-6 sm:p-7 shadow-sm flex items-center gap-5">
-        <div className="w-16 h-16 rounded-full bg-white/20 flex items-center justify-center shrink-0">
-          <span className="text-2xl font-black text-white tracking-wider font-sans">{initials}</span>
-        </div>
-        <div className="min-w-0">
-          <h2 className="text-2xl sm:text-3xl font-black text-white leading-tight truncate font-sans">
-            {patient.name}
-          </h2>
-          <div className="flex flex-wrap items-center gap-2.5 mt-2">
-            <span className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full border border-white/40 bg-white/10 text-xs font-bold text-white font-mono">
-              <Hash size={12} className="text-white" />
-              {patient.patientCode || "—"}
-            </span>
-            {(patient.age || patient.gender) && (
-              <span className="inline-flex items-center px-3 py-0.5 rounded-full border border-white/40 bg-white/10 text-xs font-semibold text-white">
-                {[patient.age ? `${patient.age} Yrs` : null, patient.gender].filter(Boolean).join(" • ")}
+      <div className="bg-[#D95B2F] text-white rounded-2xl sm:rounded-3xl p-6 sm:p-7 shadow-sm flex items-center justify-between gap-4">
+        <div className="flex items-center gap-5 min-w-0">
+          <div className="relative shrink-0">
+            <button
+              type="button"
+              onClick={(e) => {
+                if (patient.avatarUrl) {
+                  setPreviewAnchorRect(e.currentTarget.getBoundingClientRect());
+                } else {
+                  setAvatarError("");
+                  setEditAvatarModal(true);
+                }
+              }}
+              title={patient.avatarUrl ? "View profile picture" : "Upload profile picture"}
+              className={`w-16 h-16 sm:w-18 sm:h-18 rounded-full bg-white/20 flex items-center justify-center overflow-hidden border-2 border-white/40 hover:border-white transition group relative ${
+                patient.avatarUrl ? "cursor-zoom-in" : "cursor-pointer"
+              }`}
+            >
+              {patient.avatarUrl ? (
+                <img
+                  src={patient.avatarUrl}
+                  alt={patient.name}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <span className="text-2xl font-black text-white tracking-wider font-sans">{initials}</span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAvatarError("");
+                setEditAvatarModal(true);
+              }}
+              aria-label="Edit profile picture"
+              className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-white text-[#D95B2F] shadow flex items-center justify-center hover:bg-orange-50 transition cursor-pointer"
+            >
+              <Camera size={12} />
+            </button>
+          </div>
+          <div className="min-w-0">
+            <h2 className="text-2xl sm:text-3xl font-black text-white leading-tight truncate font-sans">
+              {patient.name}
+            </h2>
+            <div className="flex flex-wrap items-center gap-2.5 mt-2">
+              <span className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full border border-white/40 bg-white/10 text-xs font-bold text-white font-mono">
+                <Hash size={12} className="text-white" />
+                {patient.patientCode || "—"}
               </span>
-            )}
-            <span className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full border border-white/40 bg-white/10 text-xs font-semibold text-white">
-              <CheckCircle2 size={13} className="text-emerald-300" />
-              Verified
-            </span>
+              {(patient.age || patient.gender) && (
+                <span className="inline-flex items-center px-3 py-0.5 rounded-full border border-white/40 bg-white/10 text-xs font-semibold text-white">
+                  {[patient.age ? `${patient.age} Yrs` : null, patient.gender].filter(Boolean).join(" • ")}
+                </span>
+              )}
+              <span className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full border border-white/40 bg-white/10 text-xs font-semibold text-white">
+                <CheckCircle2 size={13} className="text-emerald-300" />
+                Verified
+              </span>
+            </div>
           </div>
         </div>
       </div>
@@ -828,7 +935,49 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
               </div>
             </div>
 
-            {/* 2. Age */}
+            {/* 2. Date of Birth */}
+            <div className="py-3.5">
+              <div className="flex items-start gap-3">
+                <div className="w-8 h-8 rounded-xl bg-slate-100 flex items-center justify-center text-slate-500 shrink-0 mt-0.5">
+                  <Calendar size={16} />
+                </div>
+
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-gray-500">
+                      Date of Birth
+                    </span>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDobInput(patient.dateOfBirth || "");
+                        setDobError("");
+                        setEditDobModal(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-bold text-[#D95B2F] bg-[#FFF2EC] border border-[#FCD9C8] hover:bg-[#FEE5D8] transition-colors shrink-0 active:scale-95 cursor-pointer font-sans"
+                    >
+                      <Pencil size={12} />
+                      Edit
+                    </button>
+                  </div>
+
+                  <p className="mt-1">
+                    <span className="font-bold text-sm text-gray-900">
+                      {patient.dateOfBirth ? (
+                        formatDobDisplay(patient.dateOfBirth)
+                      ) : (
+                        <span className="text-gray-400 font-normal italic">
+                          Not provided
+                        </span>
+                      )}
+                    </span>
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* 3. Age (auto-calculated from Date of Birth, read-only) */}
             <div className="py-3.5">
               <div className="flex items-start gap-3">
                 <div className="w-8 h-8 rounded-xl bg-slate-100 flex items-center justify-center text-slate-500 shrink-0 mt-0.5">
@@ -840,25 +989,12 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                     <span className="text-xs font-semibold text-gray-500">
                       Age
                     </span>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAgeInput(patient.age ? String(patient.age) : "");
-                        setAgeError("");
-                        setEditAgeModal(true);
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-bold text-[#D95B2F] bg-[#FFF2EC] border border-[#FCD9C8] hover:bg-[#FEE5D8] transition-colors shrink-0 active:scale-95 cursor-pointer font-sans"
-                    >
-                      <Pencil size={12} />
-                      Edit
-                    </button>
                   </div>
 
                   <p className="mt-1">
                     <span className="font-bold text-sm text-gray-900">
-                      {patient.age ? (
-                        `${patient.age} Years`
+                      {computedAge !== null ? (
+                        `${computedAge} Years`
                       ) : (
                         <span className="text-gray-400 font-normal italic">
                           Not provided
@@ -1083,186 +1219,82 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
         </div>
       </div>
 
-      {/* ── Bottom Full-Width Card: Account Settings ── */}
-      <div className="bg-white rounded-2xl sm:rounded-3xl border border-gray-100 shadow-sm p-6 sm:p-7 space-y-5">
-        <div className="flex items-center gap-3">
-          <Shield size={20} className="text-gray-700" />
-          <div>
-            <h3 className="text-base font-bold text-gray-900 font-sans">Account Settings</h3>
-            <p className="text-xs text-gray-400 font-medium font-sans">Manage your account status and permanent data preferences.</p>
-          </div>
-        </div>
+      {previewAnchorRect && patient.avatarUrl && (
+        <ProfileImageLightbox
+          src={patient.avatarUrl}
+          alt={patient.name}
+          anchorRect={previewAnchorRect}
+          onClose={() => setPreviewAnchorRect(null)}
+        />
+      )}
 
-        <div className="space-y-4 pt-1">
-          {/* 1. Deactivate Account Box */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 sm:p-5 rounded-2xl border border-amber-300 bg-white hover:bg-amber-50/20 transition-colors">
-            <div className="flex items-center gap-3.5">
-              <div className="w-9 h-9 rounded-full bg-amber-100 flex items-center justify-center text-amber-600 shrink-0 font-bold">
-                <AlertCircle size={18} />
+      {/* ── EDIT PROFILE PICTURE MODAL ── */}
+      <Dialog open={editAvatarModal} onOpenChange={setEditAvatarModal}>
+        <DialogContent className="max-w-md rounded-3xl bg-white p-6 font-sans border-0 shadow-2xl">
+          <div className="space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-orange-100 flex items-center justify-center text-[#D95B2F] shrink-0">
+                <Camera size={20} />
               </div>
               <div>
-                <h4 className="text-sm sm:text-base font-bold text-gray-900 font-sans">Deactivate Account</h4>
-                <p className="text-xs text-gray-500 font-sans mt-0.5">
-                  Temporarily deactivate your account. You can reactivate it later.
-                </p>
+                <DialogTitle className="text-lg font-bold text-gray-900" style={{ fontFamily: "'DM Sans'" }}>
+                  {patient.avatarUrl ? "Edit Profile Picture" : "Upload Profile Picture"}
+                </DialogTitle>
+                <DialogDescription className="text-xs text-gray-500">
+                  Choose an image (JPG, PNG, WebP up to 5 MB).
+                </DialogDescription>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setDeactivateError("");
-                setShowDeactivateModal(true);
-              }}
-              className="px-6 py-2 rounded-xl border border-amber-500 text-amber-600 hover:bg-amber-50 text-xs font-bold transition-all shadow-sm active:scale-95 shrink-0 font-sans cursor-pointer self-start sm:self-auto"
-            >
-              Deactivate
-            </button>
-          </div>
 
-          {/* 2. Delete Account Box / 15-day Grace Period Status */}
-          {pendingDeletionRequest ? (
-            (() => {
-              const isCancellationActive =
-                pendingDeletionRequest.isCancellationActive ??
-                (pendingDeletionRequest.status === "PENDING" &&
-                 pendingDeletionRequest.cancellationDeadline &&
-                 new Date(pendingDeletionRequest.cancellationDeadline).getTime() > Date.now());
-
-              const daysRemaining =
-                typeof pendingDeletionRequest.daysRemaining === "number"
-                  ? pendingDeletionRequest.daysRemaining
-                  : (pendingDeletionRequest.cancellationDeadline
-                      ? Math.max(0, Math.ceil((new Date(pendingDeletionRequest.cancellationDeadline).getTime() - Date.now()) / (1000 * 60 * 60 * 24)))
-                      : 0);
-
-              return (
-                <div className={`p-5 rounded-2xl border space-y-3 font-sans transition-all ${
-                  isCancellationActive ? "bg-amber-50/40 border-amber-200/70" : "bg-red-50/40 border-red-200/70"
-                }`}>
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className={`w-2.5 h-2.5 rounded-full ${
-                        isCancellationActive ? "bg-amber-500 animate-pulse" : "bg-red-500"
-                      }`} />
-                      <h4 className="text-sm font-bold text-gray-900 font-sans">
-                        Account Deletion Request Pending
-                      </h4>
-                    </div>
-                    {isCancellationActive ? (
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold self-start sm:self-auto font-sans">
-                        <Clock size={12} className="text-amber-700" />
-                        {daysRemaining} {daysRemaining === 1 ? "day" : "days"} remaining
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-100 text-red-900 border border-red-200 text-xs font-bold self-start sm:self-auto font-sans">
-                        <AlertCircle size={12} className="text-red-700" />
-                        Cancellation Period Expired
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="space-y-1 text-xs font-sans">
-                    <p className="font-semibold text-gray-900">
-                      Your account deletion request is pending.
-                    </p>
-                    {isCancellationActive ? (
-                      <p className="text-gray-600">
-                        You can cancel this request within 15 days.
-                      </p>
-                    ) : (
-                      <p className="text-red-700 font-medium">
-                        The 15-day cancellation period has expired. This request can no longer be cancelled and is awaiting administrator processing.
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Request Date and Cancellation Deadline */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 py-2.5 px-3.5 bg-white/80 rounded-xl border border-gray-200/70 text-xs font-sans">
-                    <div>
-                      <span className="text-gray-500">Request Date: </span>
-                      <span className="font-bold text-gray-900">
-                        {fmtFullDate(pendingDeletionRequest.createdAt)}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-gray-500">Cancellation Deadline: </span>
-                      <span className="font-bold text-gray-900">
-                        {fmtFullDate(pendingDeletionRequest.cancellationDeadline)}
-                        {!isCancellationActive && " (Expired)"}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="pt-2 flex flex-wrap items-center gap-3">
-                    {/* Cancel Deletion Request button - only while 15-day period is active */}
-                    {isCancellationActive && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCancelError("");
-                          setShowCancelModal(true);
-                        }}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 text-xs font-bold rounded-xl transition-all shadow-sm active:scale-95 cursor-pointer font-sans"
-                      >
-                        <CheckCircle2 size={13} className="text-emerald-600" />
-                        Cancel Deletion Request
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={handleDownloadAllData}
-                      disabled={exportLoading}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-white hover:bg-gray-50 text-gray-800 border border-gray-300 text-xs font-bold rounded-xl transition-colors shadow-sm disabled:opacity-50 font-sans active:scale-95 cursor-pointer"
-                    >
-                      {exportLoading ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
-                      {exportLoading ? "Preparing Download..." : "Download All Data (.zip)"}
-                    </button>
-                  </div>
-
-                  {exportSuccess && (
-                    <p className="text-xs font-medium text-emerald-700 flex items-center gap-1.5 font-sans">
-                      <CheckCircle2 size={13} /> {exportSuccess}
-                    </p>
-                  )}
-                  {exportError && (
-                    <p className="text-xs font-medium text-red-600 flex items-center gap-1.5 font-sans">
-                      <AlertCircle size={13} /> {exportError}
-                    </p>
-                  )}
-                </div>
-              );
-            })()
-          ) : (
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 sm:p-5 rounded-2xl border border-red-200 bg-white hover:bg-red-50/20 transition-colors">
-              <div className="flex items-center gap-3.5">
-                <div className="w-9 h-9 rounded-full bg-red-50 flex items-center justify-center text-red-500 shrink-0">
-                  <Trash2 size={18} />
-                </div>
-                <div>
-                  <h4 className="text-sm sm:text-base font-bold text-gray-900 font-sans">Delete Account</h4>
-                  <p className="text-xs text-gray-500 font-sans mt-0.5">
-                    Request permanent deletion of your account and eligible associated patient data.
-                  </p>
-                </div>
+            <div className="flex justify-center py-2">
+              <div className="w-24 h-24 rounded-full bg-orange-50 border-2 border-orange-200 flex items-center justify-center overflow-hidden">
+                {patient.avatarUrl ? (
+                  <img src={patient.avatarUrl} alt={patient.name} className="w-full h-full object-cover" />
+                ) : (
+                  <span className="text-3xl font-black text-[#D95B2F]">{initials}</span>
+                )}
               </div>
+            </div>
+
+            <input
+              ref={avatarInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleAvatarFileChange}
+              className="hidden"
+            />
+
+            {avatarError && (
+              <p className="text-xs font-medium text-red-600 flex items-center gap-1.5">
+                <AlertCircle size={13} /> {avatarError}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
+      
+              {patient.avatarUrl && (
+                <button
+                  type="button"
+                  onClick={handleRemoveAvatar}
+                  disabled={uploadingAvatar}
+                  className="px-4 py-2.5 rounded-xl border border-red-200 text-xs font-bold text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                >
+                  Remove
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => {
-                  setDeleteError("");
-                  setDeleteSuccess(false);
-                  setExportSuccess("");
-                  setExportError("");
-                  setShowDeleteModal(true);
-                }}
-                className="px-6 py-2.5 rounded-xl border border-[#D95B2F] hover:bg-[#D95B2F]/10 text-[#D95B2F] text-xs font-bold transition-all shadow-sm active:scale-95 shrink-0 font-sans cursor-pointer self-start sm:self-auto"
+                onClick={() => avatarInputRef.current?.click()}
+                disabled={uploadingAvatar}
+                className="px-5 py-2.5 rounded-xl bg-[#D95B2F] hover:bg-[#C84F27] text-xs font-bold text-white transition-colors flex items-center gap-1.5 shadow-sm active:scale-95 disabled:opacity-50 cursor-pointer"
               >
-                Delete
+                {uploadingAvatar ? <Loader2 size={13} className="animate-spin" /> : ""}
+                {uploadingAvatar ? "Uploading..." : patient.avatarUrl ? "Change" : "Upload"}
               </button>
             </div>
-          )}
-        </div>
-      </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* ── EDIT FULL NAME MODAL ── */}
       <Dialog open={editNameModal} onOpenChange={setEditNameModal}>
@@ -1317,8 +1349,8 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
         </DialogContent>
       </Dialog>
 
-      {/* ── EDIT AGE MODAL ── */}
-      <Dialog open={editAgeModal} onOpenChange={setEditAgeModal}>
+      {/* ── EDIT DATE OF BIRTH MODAL ── */}
+      <Dialog open={editDobModal} onOpenChange={setEditDobModal}>
         <DialogContent className="max-w-md rounded-3xl bg-white p-6 font-sans border-0 shadow-2xl">
           <div className="space-y-4">
             <div className="flex items-center gap-3">
@@ -1326,26 +1358,23 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                 <Calendar size={20} />
               </div>
               <div>
-                <DialogTitle className="text-lg font-bold text-gray-900"style={{ fontFamily: "'DM Sans'"}}>Edit Age</DialogTitle>
-                <DialogDescription className="text-xs text-gray-500">Update your age in years.</DialogDescription>
+                <DialogTitle className="text-lg font-bold text-gray-900" style={{ fontFamily: "'DM Sans'"}}>Edit Date of Birth</DialogTitle>
+                <DialogDescription className="text-xs text-gray-500">Your age will be automatically calculated from your date of birth.</DialogDescription>
               </div>
             </div>
 
             <div className="space-y-2 pt-2">
-              <label className="text-xs font-bold text-gray-600 block">Age (Years)</label>
+              <label className="text-xs font-bold text-gray-600 block">Date of Birth</label>
               <input
-                type="text"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                maxLength={3}
-                value={ageInput}
-                onChange={(e) => setAgeInput(e.target.value.replace(/\D/g, "").slice(0, 3))}
-                placeholder="e.g. 25"
+                type="date"
+                max={new Date().toISOString().split("T")[0]}
+                value={dobInput}
+                onChange={(e) => setDobInput(e.target.value)}
                 className="w-full px-4 py-2.5 bg-white border border-gray-300 rounded-xl text-sm font-semibold text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#D95B2F]/20 focus:border-[#D95B2F] transition-all"
               />
-              {ageError && (
+              {dobError && (
                 <p className="text-xs font-medium text-red-600 flex items-center gap-1.5">
-                  <AlertCircle size={13} /> {ageError}
+                  <AlertCircle size={13} /> {dobError}
                 </p>
               )}
             </div>
@@ -1353,18 +1382,18 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
             <div className="flex items-center justify-end gap-3 pt-3">
               <button
                 type="button"
-                onClick={() => setEditAgeModal(false)}
+                onClick={() => setEditDobModal(false)}
                 className="px-4 py-2.5 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-100 transition-colors"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                onClick={handleSaveAge}
-                disabled={savingAge || !ageInput}
+                onClick={handleSaveDob}
+                disabled={savingDob || !dobInput}
                 className="px-5 py-2.5 rounded-xl bg-[#D95B2F] hover:bg-[#C84F27] text-xs font-bold text-white transition-colors flex items-center gap-1.5 shadow-sm active:scale-95 disabled:opacity-50"
               >
-                {savingAge ? <Loader2 size={13} className="animate-spin" /> : null}
+                {savingDob ? <Loader2 size={13} className="animate-spin" /> : null}
                 Save
               </button>
             </div>

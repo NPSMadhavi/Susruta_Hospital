@@ -1,4 +1,5 @@
 import React, { useState, useCallback, useRef, useEffect } from "react";
+import { subscribeSse } from "@/lib/sse-manager";
 import {
   LiveKitRoom,
   RoomAudioRenderer,
@@ -79,8 +80,11 @@ async function fetchDoctorToken(apptId: number): Promise<CallCredentials> {
   if (!r.ok) { const err = await r.json().catch(() => ({})); throw new Error(err.message || "Could not get call token"); }
   return r.json();
 }
-async function fetchGuestToken(apptId: number, name?: string): Promise<CallCredentials> {
-  const qs = name ? `?name=${encodeURIComponent(name)}` : "";
+async function fetchGuestToken(apptId: number, name?: string, inviteToken?: string | null): Promise<CallCredentials> {
+  const params = new URLSearchParams();
+  if (name) params.set("name", name);
+  if (inviteToken) params.set("token", inviteToken);
+  const qs = params.toString() ? `?${params.toString()}` : "";
   const r = await fetch(`${BASE}/api/livekit/guest-token/${apptId}${qs}`);
   if (!r.ok) throw new Error("Call is not active");
   return r.json();
@@ -1415,9 +1419,21 @@ function SusrutaVideoRoom({
 }
 
 // ── Guest Link Display ─────────────────────────────────────────
-export function GuestLinkCard({ apptId }: { apptId: number; guestToken?: string | null }) {
+export function GuestLinkCard({ apptId, guestToken }: { apptId: number; guestToken?: string | null }) {
   const [copied, setCopied] = useState(false);
-  const url = `${window.location.origin}/guest-call/${apptId}`;
+  const [inviteToken, setInviteToken] = useState<string>(guestToken || "");
+
+  useEffect(() => {
+    if (guestToken) { setInviteToken(guestToken); return; }
+    fetch(`${BASE}/api/guest/invite/${apptId}`, { credentials: "include" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d?.token) setInviteToken(d.token); })
+      .catch(() => {});
+  }, [apptId, guestToken]);
+
+  const url = inviteToken
+    ? `${window.location.origin}/guest-call/${apptId}?token=${encodeURIComponent(inviteToken)}`
+    : `${window.location.origin}/guest-call/${apptId}`;
   async function copy() {
     await navigator.clipboard.writeText(url).catch(() => {});
     setCopied(true);
@@ -1669,6 +1685,14 @@ export function AdminVideoRoom({ token, serverUrl, onLeave }: {
 // ── Standalone Guest Call Page ─────────────────────────────────
 export function GuestCallPage({ apptId }: { apptId: number }) {
   const guestName = useRef("Guest");
+  const inviteToken = useMemo(() => {
+    try {
+      return new URLSearchParams(window.location.search).get("token") || "";
+    } catch {
+      return "";
+    }
+  }, []);
+  const tokenQs = inviteToken ? `?token=${encodeURIComponent(inviteToken)}` : "";
   const [step, setStep] = useState<"loading" | "waiting" | "joining" | "call" | "ended">("loading");
   const [creds, setCreds] = useState<CallCredentials | null>(null);
   const [error, setError] = useState("");
@@ -1678,24 +1702,28 @@ export function GuestCallPage({ apptId }: { apptId: number }) {
 
   // On mount: fetch status + patient name, then go straight to waiting/joining
   useEffect(() => {
-    fetch(`${BASE}/api/guest/status/${apptId}`)
+    fetch(`${BASE}/api/guest/status/${apptId}${tokenQs}`)
       .then(r => r.ok ? r.json() : null)
       .then(data => {
-        if (!data) { setError("This appointment link is not valid."); setStep("waiting"); return; }
+        if (!data) { setError("This appointment link is invalid or expired."); setStep("waiting"); return; }
         if (data.patientFirstName) guestName.current = `${data.patientFirstName}'s Guest`;
         if (data.joinEnabled) setStep("joining"); else setStep("waiting");
       })
       .catch(() => { setError("Could not connect. Check your internet."); setStep("waiting"); });
-  }, [apptId]);
+  }, [apptId, tokenQs]);
 
   // SSE subscription while waiting
   useEffect(() => {
-    if (step !== "waiting") return;
-    const es = new EventSource(`${BASE}/api/guest/sse/${apptId}`);
-    es.addEventListener("join_enabled", () => { es.close(); setStep("joining"); });
-    es.addEventListener("session_ended", () => { es.close(); setStep("ended"); });
-    return () => es.close();
-  }, [step, apptId]);
+    if (step !== "waiting" || !inviteToken) return;
+    return subscribeSse(
+      `${BASE}/api/guest/sse/${apptId}${tokenQs}`,
+      {
+        join_enabled: () => setStep("joining"),
+        session_ended: () => setStep("ended"),
+      },
+      { withCredentials: false },
+    );
+  }, [step, apptId, inviteToken, tokenQs]);
 
   // Fetch token when step becomes "joining"
   useEffect(() => {
@@ -1705,14 +1733,14 @@ export function GuestCallPage({ apptId }: { apptId: number }) {
       await new Promise(r => setTimeout(r, 800));
       if (cancelled) return;
       try {
-        const c = await fetchGuestToken(apptId, guestName.current);
+        const c = await fetchGuestToken(apptId, guestName.current, inviteToken);
         if (!cancelled) { setCreds(c); setStep("call"); }
       } catch (e: any) {
         if (!cancelled) { setError(e.message || "Could not join call"); setStep("waiting"); }
       }
     })();
     return () => { cancelled = true; };
-  }, [step, apptId]);
+  }, [step, apptId, inviteToken]);
 
   // Permission button inside the waiting room (user gesture required for getUserMedia)
   async function handleAllowAccess() {
@@ -1772,7 +1800,7 @@ const MONITOR_ROOM_OPTIONS: RoomOptions = {
     fetch(`${BASE}/api/guest/permissions/${apptId}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: guestName.current, camera: cam, mic }),
+      body: JSON.stringify({ name: guestName.current, camera: cam, mic, token: inviteToken }),
     }).catch(() => {});
   }
 

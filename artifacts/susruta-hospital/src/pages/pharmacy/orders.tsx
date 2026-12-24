@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import logoImg from "@assets/logo_1773840200056.png";
 import { playPharmacyChime } from "@/lib/sound";
+import { subscribeSse } from "@/lib/sse-manager";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -60,7 +61,6 @@ export default function PharmacyOrders() {
   const [notes, setNotes] = useState("");
   const [tracking, setTracking] = useState("");
   const [availMap, setAvailMap] = useState<Record<number, boolean>>({});
-  const sseRef = useRef<EventSource | null>(null);
   const soundRef = useRef(soundEnabled);
   soundRef.current = soundEnabled;
 
@@ -84,21 +84,17 @@ export default function PharmacyOrders() {
 
   // SSE connection
   useEffect(() => {
-    const src = new EventSource(`${BASE}/api/pharmacy/sse`, { withCredentials: true });
-    sseRef.current = src;
-
-    src.addEventListener("new_order", (e: MessageEvent) => {
-      const data = JSON.parse(e.data);
-      if (soundRef.current) playNotificationSound();
-      setNewOrderIds(prev => new Set([...prev, data.id]));
-      loadOrders(true).then(() => {});
+    return subscribeSse(`${BASE}/api/pharmacy/sse`, {
+      new_order: (e: MessageEvent) => {
+        const data = JSON.parse(e.data);
+        if (soundRef.current) playNotificationSound();
+        setNewOrderIds(prev => new Set([...prev, data.id]));
+        loadOrders(true).then(() => {});
+      },
+      order_updated: () => {
+        loadOrders(true).then(() => {});
+      },
     });
-
-    src.addEventListener("order_updated", (e: MessageEvent) => {
-      loadOrders(true).then(() => {});
-    });
-
-    return () => src.close();
   }, []);
 
   // When selected order changes, reset state
@@ -493,7 +489,7 @@ export default function PharmacyOrders() {
                     Patient has marked payment as done. Please verify receipt in your PhonePe account, then confirm.
                   </div>
                   <button onClick={confirmPayment} disabled={actionLoading}
-                    className="w-full bg-green-600 text-white py-3 rounded-xl font-bold text-sm hover:bg-green-700 transition-all disabled:opacity-60 flex items-center justify-center gap-2">
+                    className="w-full bg-green-600 text-white py-3 rounded-xl font-bold text-sm hover:bg-green-700 transition-all disabled:opacity-60 flex items-center justify-center gap-2 cursor-pointer">
                     {actionLoading
                       ? <span className="w-5 h-5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
                       : <><CheckCircle2 size={15} /> Confirm Payment Received</>

@@ -19,6 +19,8 @@ import directCallsRouter from "./direct-calls";
 import medicinesRouter from "./medicines";
 import visitorsRouter from "./visitors";
 import inhouseAdminRouter from "./inhouse-admin";
+import galleryRouter from "./gallery";
+import auditLogsRouter from "./audit-logs";
 
 const router: IRouter = Router();
 
@@ -27,6 +29,8 @@ router.use("/livekit", livekitRouter);
 router.use("/appointments", appointmentsRouter);
 router.use("/availability", availabilityRouter);
 router.use("/testimonials", testimonialsRouter);
+router.use("/gallery", galleryRouter);
+router.use("/admin/audit-logs", auditLogsRouter);
 router.use("/admin", adminRouter);
 router.use("/donations", adminRouter);
 router.use("/account-deletion-requests", adminRouter);

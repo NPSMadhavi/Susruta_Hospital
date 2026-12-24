@@ -2,24 +2,38 @@ import { Router, Response } from "express";
 import fs from "fs";
 import path from "path";
 import JSZip from "jszip";
-import { db, patientsTable, appointmentsTable, prescriptionsTable, loginTokensTable, siteSettingsTable, patientDocumentsTable, donationsTable, onlineAppointmentsTable, patientOtpsTable, onlineSlotsTable, offlineQrTokensTable, customDayTimingsTable, accountDeletionRequestsTable, patientSessionsTable } from "@workspace/db";
+import { db, pool, patientsTable, appointmentsTable, prescriptionsTable, loginTokensTable, siteSettingsTable, patientDocumentsTable, donationsTable, onlineAppointmentsTable, patientOtpsTable, onlineSlotsTable, onlineSlotSessionsTable, offlineQrTokensTable, customDayTimingsTable, accountDeletionRequestsTable, patientSessionsTable, blockedDatesTable, openMonthsTable } from "@workspace/db";
 import { eq, and, desc, ne, isNotNull, sql, or, inArray } from "drizzle-orm";
 import { formatDeletionRequest, syncExpiredDeletionRequests, CANCELLATION_PERIOD_MS } from "../lib/deletion-service";
 import {
   createPatientSession, deletePatientSession, requirePatient,
   verifyPatientSession, hashPassword, verifyPassword,
 } from "../lib/patient-auth";
-import { sendMagicLink, sendPasswordResetEmail, sendProfileEmailOtp, sendProfilePhoneOtp, sendEmailChangeNotification, sendAppointmentAckEmail, sendOnlineRescheduleConfirmedEmail } from "../lib/email";
+import { sendMagicLink, sendPasswordResetEmail, sendProfileEmailOtp, sendProfilePhoneOtp, sendEmailChangeNotification, sendAppointmentAckEmail, sendAppointmentEventEmail, sendOnlineRescheduleConfirmedEmail } from "../lib/email";
 import { sendMobileOtp } from "../lib/sms";
 import { broadcastNewDonation } from "../lib/donationSse";
-import { broadcastAppointmentUpdated } from "../lib/appointmentSse";
+import { broadcastAppointmentUpdated, broadcastInHouseQueueUpdated, addPatientNotificationSseClient, registerPatientNotificationResponse } from "../lib/appointmentSse";
 import { randomBytes, randomInt, createHash, timingSafeEqual } from "crypto";
 import { z } from "zod/v4";
-import { notifyNewAppointment, notifyAdminNewDonation, notifyAdminNewAccountDeletionRequest, notifyAdminAccountDeletionRequestCancelled, assertSessionCapacity } from "./appointments";
+import { notifyNewAppointment, notifyAdminAppointmentUpdated, notifyAdminNewDonation, notifyAdminNewAccountDeletionRequest, notifyAdminAccountDeletionRequestCancelled, assertSessionCapacity, allocateSessionToken } from "./appointments";
 import { extractClinicalNotes } from "./doctor";
 import { normalizePatientEmail, validatePatientPhone, detectCountryFromPhone, validatePatientPassword } from "@workspace/patient-contact";
 import { normalizeVerificationEmail } from "../lib/verification";
 import { addDirectCallPatientClient } from "../lib/directCallSse";
+import {
+  getPatientNotifications,
+  getPatientUnreadCount,
+  markNotificationAsRead,
+  markAllNotificationsAsRead,
+  createPatientNotification,
+  deliverEmailWithTracking,
+  NOTIFICATION_EVENT_TYPES,
+} from "../lib/notification-service";
+import {
+  scheduleAppointmentReminders,
+  cancelAppointmentReminders,
+  rescheduleAppointmentReminders,
+} from "../lib/appointment-reminders";
 import { registerNewPatientWithNextId } from "../lib/patient-id";
 import { streamPrescriptionDownload, findExistingFile, getPrescriptionBufferAndName } from "../lib/prescription-service";
 import { verifyRecaptcha } from "../lib/recaptcha";
@@ -27,9 +41,48 @@ import { validateDonationAmount } from "../lib/donation-validation";
 import { computeNextDailyToken, formatToken } from "../lib/token-utils";
 import { parseTimeString, generateTimeSlots } from "./availability";
 import { ObjectStorageService } from "../lib/objectStorage";
-import { logAuditEvent, maskEmail } from "../lib/audit-logger";
+import { logAuditEvent, maskEmail, computeFieldChanges } from "../lib/audit-logger";
 
 const objectStorageService = new ObjectStorageService();
+
+let dobColumnReadyPromise: Promise<void> | null = null;
+
+function ensurePatientDobColumn(): Promise<void> {
+  if (!dobColumnReadyPromise) {
+    dobColumnReadyPromise = pool
+      .query(`ALTER TABLE patients ADD COLUMN IF NOT EXISTS date_of_birth VARCHAR(10);`)
+      .then(() => undefined)
+      .catch((err) => {
+        dobColumnReadyPromise = null;
+        throw err;
+      });
+  }
+  return dobColumnReadyPromise;
+}
+
+ensurePatientDobColumn().catch(() => {});
+
+function calculateAgeFromDob(dob: string | null | undefined): number | null {
+  if (!dob || !/^\d{4}-\d{2}-\d{2}$/.test(dob)) return null;
+  const [y, m, d] = dob.split("-").map(Number);
+  const birth = new Date(y, m - 1, d);
+  if (
+    birth.getFullYear() !== y ||
+    birth.getMonth() !== m - 1 ||
+    birth.getDate() !== d
+  ) {
+    return null;
+  }
+  const today = new Date();
+  if (birth > today) return null;
+  let age = today.getFullYear() - y;
+  const monthDiff = today.getMonth() - (m - 1);
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < d)) {
+    age--;
+  }
+  if (age < 0 || age > 120) return null;
+  return age;
+}
 
 const OTP_PEPPER = process.env.UNSUBSCRIBE_SECRET || "susruta-otp-pepper-secure-2026";
 
@@ -126,11 +179,14 @@ function cookieOpts() {
 }
 
 function serializePatient(p: any) {
+  const dob = p.dateOfBirth ?? null;
+  const calculatedAge = dob ? calculateAgeFromDob(dob) : null;
   return {
     id: p.id,
     patientCode: p.patientCode ?? null,
     name: p.name,
-    age: p.age ?? null,
+    dateOfBirth: dob,
+    age: calculatedAge ?? p.age ?? null,
     gender: p.gender ?? null,
     email: p.email,
     phone: p.phone,
@@ -198,7 +254,7 @@ export function getFrontendUrl(req: any) {
 // ── Register ───────────────────────────────────────────────────
 const RegisterBody = z.object({
   name: z.string().trim().min(2).max(100),
-  age: z.coerce.number().int().min(1).max(120),
+  dateOfBirth: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, "Please enter a valid date of birth."),
   gender: z.string().trim().min(1),
   address: z.string().trim().min(1, "Address is required"),
   email: z.string().trim().min(1),
@@ -208,15 +264,21 @@ const RegisterBody = z.object({
 });
 
 router.post("/auth/register", verifyRecaptcha("patient_register"), async (req, res) => {
+  await ensurePatientDobColumn();
   const parsed = RegisterBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
       error: "validation_error",
-      message: "Name, age, gender, address, email, country, phone number, and a password (min 6 chars) are required.",
+      message: "Name, date of birth, gender, address, email, country, phone number, and a password (min 6 chars) are required.",
     });
     return;
   }
-  const { name, age, gender, address, password } = parsed.data;
+  const { name, dateOfBirth, gender, address, password } = parsed.data;
+  const age = calculateAgeFromDob(dateOfBirth);
+  if (age === null) {
+    res.status(400).json({ error: "validation_error", message: "Please enter a valid date of birth." });
+    return;
+  }
   const passwordValidation = validatePatientPassword(password);
   if (!passwordValidation.valid) {
     res.status(400).json({ error: passwordValidation.error, message: passwordValidation.message });
@@ -261,6 +323,7 @@ router.post("/auth/register", verifyRecaptcha("patient_register"), async (req, r
   const passwordHash = await hashPassword(password);
   const patient = await registerNewPatientWithNextId({
     name,
+    dateOfBirth,
     age,
     gender,
     address,
@@ -1015,43 +1078,119 @@ router.patch("/profile/name", requirePatient, async (req: any, res) => {
   res.json({ success: true, message: "Full name updated successfully!", patient: serializePatient(updated) });
 });
 
-// ── Profile: Update Age, Gender & Address ─────────────────────
+// ── Profile: Update Date of Birth, Gender & Address ───────────
 router.patch("/profile/details", requirePatient, async (req: any, res) => {
-  const { age, gender, address } = req.body;
-  const updates: any = {};
-  if (age !== undefined && age !== null && age !== "") {
-    const parsedAge = Number(age);
-    if (isNaN(parsedAge) || parsedAge < 1 || parsedAge > 120) {
-      res.status(400).json({ error: "validation_error", message: "Age must be a valid number between 1 and 120." });
+  try {
+    await ensurePatientDobColumn();
+    const { dateOfBirth, gender, address } = req.body;
+    const updates: any = {};
+    if (dateOfBirth !== undefined && dateOfBirth !== null && dateOfBirth !== "") {
+      if (typeof dateOfBirth !== "string") {
+        res.status(400).json({ error: "validation_error", message: "Please enter a valid date of birth." });
+        return;
+      }
+      const calculatedAge = calculateAgeFromDob(dateOfBirth.trim());
+      if (calculatedAge === null) {
+        res.status(400).json({ error: "validation_error", message: "Please enter a valid date of birth." });
+        return;
+      }
+      updates.dateOfBirth = dateOfBirth.trim();
+      updates.age = calculatedAge;
+    }
+    if (gender !== undefined && gender !== null && gender !== "") {
+      if (typeof gender !== "string" || !["Male", "Female", "Other"].includes(gender.trim())) {
+        res.status(400).json({ error: "validation_error", message: "Please select a valid gender (Male, Female, Other)." });
+        return;
+      }
+      updates.gender = gender.trim();
+    }
+    if (address !== undefined && address !== null && address !== "") {
+      if (typeof address !== "string" || address.trim().length === 0) {
+        res.status(400).json({ error: "validation_error", message: "Address cannot be empty." });
+        return;
+      }
+      updates.address = address.trim();
+    }
+    if (Object.keys(updates).length === 0) {
+      res.status(400).json({ error: "validation_error", message: "Nothing to update." });
       return;
     }
-    updates.age = parsedAge;
-  }
-  if (gender !== undefined && gender !== null && gender !== "") {
-    if (typeof gender !== "string" || !["Male", "Female", "Other"].includes(gender.trim())) {
-      res.status(400).json({ error: "validation_error", message: "Please select a valid gender (Male, Female, Other)." });
-      return;
-    }
-    updates.gender = gender.trim();
-  }
-  if (address !== undefined && address !== null && address !== "") {
-    if (typeof address !== "string" || address.trim().length === 0) {
-      res.status(400).json({ error: "validation_error", message: "Address cannot be empty." });
-      return;
-    }
-    updates.address = address.trim();
-  }
-  if (Object.keys(updates).length === 0) {
-    res.status(400).json({ error: "validation_error", message: "Nothing to update." });
-    return;
-  }
 
-  const [updated] = await db.update(patientsTable)
-    .set(updates)
-    .where(eq(patientsTable.id, req.patient.id))
-    .returning();
+    const updated = await db.transaction(async (tx) => {
+      const [row] = await tx.update(patientsTable)
+        .set(updates)
+        .where(eq(patientsTable.id, req.patient.id))
+        .returning();
 
-  res.json({ success: true, message: "Profile details updated successfully!", patient: serializePatient(updated) });
+      const changes = computeFieldChanges(req.patient, row, ["dateOfBirth", "age", "gender", "address"]);
+      res.locals.auditLogged = true;
+      await logAuditEvent(
+        {
+          action: "PATIENT_PROFILE_UPDATED",
+          module: "profile",
+          portal: "Patient Portal",
+          actorId: req.patient.id,
+          actorName: req.patient.name || req.patient.patientCode || "Patient",
+          actorRole: "patient",
+          targetType: "patient",
+          targetId: req.patient.id,
+          entityLabel: req.patient.patientCode || req.patient.name,
+          status: "success",
+          changes,
+          ipAddress: req.ip || null,
+        },
+        tx
+      );
+      return row;
+    });
+
+    res.json({ success: true, message: "Profile details updated successfully!", patient: serializePatient(updated) });
+  } catch (err: any) {
+    res.status(500).json({ error: "server_error", message: err?.message || "Failed to update profile details." });
+  }
+});
+
+// ── Profile: Update Avatar ─────────────────────────────────────
+router.patch("/profile/avatar", requirePatient, async (req: any, res) => {
+  try {
+    const { avatarUrl } = req.body;
+    if (avatarUrl !== null && avatarUrl !== undefined && typeof avatarUrl !== "string") {
+      res.status(400).json({ error: "validation_error", message: "Invalid avatar URL." });
+      return;
+    }
+    const cleanAvatarUrl = typeof avatarUrl === "string" && avatarUrl.trim() ? avatarUrl.trim() : null;
+
+    const updated = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(patientsTable)
+        .set({ avatarUrl: cleanAvatarUrl })
+        .where(eq(patientsTable.id, req.patient.id))
+        .returning();
+
+      res.locals.auditLogged = true;
+      await logAuditEvent(
+        {
+          action: cleanAvatarUrl ? "PATIENT_AVATAR_UPDATED" : "PATIENT_AVATAR_REMOVED",
+          module: "profile",
+          portal: "Patient Portal",
+          actorId: req.patient.id,
+          actorName: req.patient.name || req.patient.patientCode || "Patient",
+          actorRole: "patient",
+          targetType: "patient",
+          targetId: req.patient.id,
+          entityLabel: req.patient.patientCode || req.patient.name,
+          status: "success",
+          ipAddress: req.ip || null,
+        },
+        tx
+      );
+      return row;
+    });
+
+    res.json({ success: true, message: "Profile picture updated!", patient: serializePatient(updated) });
+  } catch (err: any) {
+    res.status(500).json({ error: "server_error", message: err?.message || "Failed to update profile picture." });
+  }
 });
 
 // ── Profile: Update Address ────────────────────────────────────
@@ -1364,6 +1503,7 @@ router.get("/sse", requirePatient, (req: any, res) => {
   const client: PatientSseClient = { patientId: req.patient.id, res };
   patientSseClients.add(client);
   const cleanupDirect = addDirectCallPatientClient(req.patient.id, res);
+  const cleanupNotifications = registerPatientNotificationResponse(req.patient.id, res);
 
   const heartbeat = setInterval(() => {
     try { res.write(": ping\n\n"); } catch { clearInterval(heartbeat); }
@@ -1372,6 +1512,7 @@ router.get("/sse", requirePatient, (req: any, res) => {
   req.on("close", () => {
     patientSseClients.delete(client);
     cleanupDirect();
+    cleanupNotifications();
     clearInterval(heartbeat);
   });
 });
@@ -1381,6 +1522,22 @@ export function notifyPatientAppointmentUpdated(patientId: number) {
   for (const client of patientSseClients) {
     if (client.patientId === patientId) {
       try { client.res.write(`event: appointment_updated\ndata: ${payload}\n\n`); } catch { patientSseClients.delete(client); }
+    }
+  }
+}
+
+export function notifyPatientNextUp(
+  patientId: number,
+  data: { apptId: number; doctorName: string; notifiedAt: string }
+) {
+  const payload = `event: next_notify\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const client of patientSseClients) {
+    if (client.patientId === patientId) {
+      try {
+        client.res.write(payload);
+      } catch {
+        patientSseClients.delete(client);
+      }
     }
   }
 }
@@ -2137,8 +2294,12 @@ router.patch("/appointments/:id/choose-reschedule", requirePatient, async (req, 
       date: newDate,
       timeSlot: newTimeSlot,
       rescheduleChosen: newDate,
-      status: "confirmed",
+      status: "pending",
       rescheduleDates: null,
+      arrivedAt: null,
+      queueEnteredAt: null,
+      queuePosition: null,
+      sentToDoctorAt: null,
     })
     .where(eq(appointmentsTable.id, id))
     .returning();
@@ -2298,6 +2459,404 @@ router.post("/donations", requirePatient, async (req: any, res) => {
   } catch (err: any) {
     console.error("[Donation Creation Error]", err);
     res.status(500).json({ error: "database_error", message: err?.message || "Failed to record donation. Please try again." });
+  }
+});
+
+// ── Patient Self-Reschedule (Offline & Online) ────────────────
+router.patch("/appointments/:id/self-reschedule", requirePatient, async (req: any, res) => {
+  try {
+    const patient = req.patient;
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id)) {
+      res.status(400).json({ error: "invalid_id", message: "Invalid appointment ID." });
+      return;
+    }
+
+    const { type, date, timeSlot, sessionName, slotId } = req.body || {};
+    const todayIst = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+
+    if (type === "online") {
+      const targetSlotId = Number(slotId);
+      if (!Number.isFinite(targetSlotId) || targetSlotId <= 0) {
+        res.status(400).json({ error: "invalid_slot", message: "Please select an available online slot." });
+        return;
+      }
+
+      const result = await db.transaction(async (tx) => {
+        const [appt] = await tx
+          .select()
+          .from(onlineAppointmentsTable)
+          .where(
+            and(
+              eq(onlineAppointmentsTable.id, id),
+              eq(onlineAppointmentsTable.patientId, patient.id),
+              eq(onlineAppointmentsTable.deleteColumn, 0)
+            )
+          );
+
+        if (!appt) {
+          throw { status: 404, error: "not_found", message: "Online appointment not found." };
+        }
+        if (["cancelled", "completed", "in_progress"].includes(appt.status)) {
+          throw { status: 400, error: "invalid_state", message: "This appointment can no longer be rescheduled." };
+        }
+
+        const [targetSlot] = await tx
+          .select()
+          .from(onlineSlotsTable)
+          .where(and(eq(onlineSlotsTable.id, targetSlotId), eq(onlineSlotsTable.deleteColumn, 0)));
+
+        if (!targetSlot) {
+          throw { status: 404, error: "slot_not_found", message: "Selected slot was not found." };
+        }
+        const [targetSession] = await tx
+          .select()
+          .from(onlineSlotSessionsTable)
+          .where(and(eq(onlineSlotSessionsTable.id, targetSlot.sessionId), eq(onlineSlotSessionsTable.deleteColumn, 0)));
+        const [siteSettings] = await tx.select().from(siteSettingsTable);
+        const activeOnlineMode = siteSettings?.onlineSchedulingType || "TIME_BASED";
+        if (targetSession && targetSession.schedulingType !== activeOnlineMode) {
+          throw {
+            status: 400,
+            error: "mode_mismatch",
+            message: `Selected slot belongs to ${targetSession.schedulingType} scheduling, which does not match the active ${activeOnlineMode} mode.`,
+          };
+        }
+        if (targetSlot.date < todayIst) {
+          throw { status: 400, error: "past_date", message: "Cannot reschedule to a past date." };
+        }
+        if (targetSlot.isBooked && targetSlot.id !== appt.slotId) {
+          throw { status: 409, error: "slot_taken", message: "That slot was just booked. Please select another slot." };
+        }
+
+        const [oldSlot] = await tx
+          .select()
+          .from(onlineSlotsTable)
+          .where(eq(onlineSlotsTable.id, appt.slotId));
+
+        if (appt.slotId !== targetSlot.id) {
+          await tx.update(onlineSlotsTable).set({ isBooked: false }).where(eq(onlineSlotsTable.id, appt.slotId));
+          await tx.update(onlineSlotsTable).set({ isBooked: true }).where(eq(onlineSlotsTable.id, targetSlot.id));
+        }
+
+        const [updated] = await tx
+          .update(onlineAppointmentsTable)
+          .set({
+            slotId: targetSlot.id,
+            status: "rescheduled",
+            rescheduleChosen: targetSlot.date,
+            rescheduleDates: null,
+          })
+          .where(eq(onlineAppointmentsTable.id, id))
+          .returning();
+
+        res.locals.auditLogged = true;
+        await logAuditEvent(
+          {
+            action: "PATIENT_ONLINE_APPOINTMENT_RESCHEDULED",
+            module: "appointments",
+            portal: "Patient Portal",
+            actorId: patient.id,
+            actorName: patient.name || patient.patientCode || "Patient",
+            actorRole: "patient",
+            targetType: "online_appointment",
+            targetId: id,
+            entityLabel: `Online #${id}`,
+            status: "success",
+            changes: {
+              date: { old: oldSlot?.date || null, new: targetSlot.date },
+              slot: {
+                old: oldSlot ? `${oldSlot.startTime} - ${oldSlot.endTime}` : null,
+                new: `${targetSlot.startTime} - ${targetSlot.endTime}`,
+              },
+            },
+            ipAddress: req.ip || null,
+          },
+          tx
+        );
+
+        return { updated, targetSlot };
+      });
+
+      broadcastAppointmentUpdated({
+        id,
+        status: "rescheduled",
+        slot: result.targetSlot,
+      });
+      notifyAdminAppointmentUpdated({ id, type: "online", status: "rescheduled" });
+      notifyPatientAppointmentUpdated(patient.id);
+
+      rescheduleAppointmentReminders({
+        patientId: patient.id,
+        appointmentId: id,
+        appointmentType: "online",
+        schedulingType: "SLOT_BASED",
+        date: result.targetSlot.date,
+        startTime: result.targetSlot.startTime,
+      }).catch(() => {});
+
+      createPatientNotification({
+        patientId: patient.id,
+        appointmentId: id,
+        appointmentType: "online",
+        notificationType: NOTIFICATION_EVENT_TYPES.APPOINTMENT_RESCHEDULED,
+        title: "Online Appointment Rescheduled",
+        message: `Your online consultation has been rescheduled to ${result.targetSlot.date} (${result.targetSlot.startTime} – ${result.targetSlot.endTime}).`,
+        relatedEntity: "appointment",
+        navTarget: `appointments:${id}`,
+        dedupeKey: `self_resched:online:${id}:${result.targetSlot.id}:${Date.now()}`,
+      }).catch(() => {});
+
+      if (patient.email) {
+        deliverEmailWithTracking({
+          patientId: patient.id,
+          recipientEmail: patient.email,
+          eventType: NOTIFICATION_EVENT_TYPES.APPOINTMENT_RESCHEDULED,
+          dedupeKey: `email:self_resched:online:${id}:${result.targetSlot.id}:${Date.now()}`,
+          sendFn: () =>
+            sendAppointmentEventEmail({
+              to: patient.email,
+              patientName: patient.name || "Patient",
+              eventType: "APPOINTMENT_RESCHEDULED",
+              consultationType: "online",
+              date: result.targetSlot.date,
+              timeSlot: `${result.targetSlot.startTime} – ${result.targetSlot.endTime}`,
+              statusLabel: "Rescheduled",
+            }),
+        }).catch(() => {});
+      }
+
+      res.json({ success: true, appointment: result.updated, slot: result.targetSlot });
+      return;
+    }
+
+    // ── Offline Consultation Self-Reschedule ──
+    if (!date || typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      res.status(400).json({ error: "invalid_date", message: "Please select a valid date." });
+      return;
+    }
+    if (date < todayIst) {
+      res.status(400).json({ error: "past_date", message: "Cannot reschedule to a past date." });
+      return;
+    }
+    if (!timeSlot || typeof timeSlot !== "string" || !timeSlot.trim()) {
+      res.status(400).json({ error: "invalid_slot", message: "Please select an available slot or session." });
+      return;
+    }
+
+    const [blocked] = await db
+      .select()
+      .from(blockedDatesTable)
+      .where(and(eq(blockedDatesTable.date, date), eq(blockedDatesTable.deleteColumn, 0)));
+    if (blocked) {
+      res.status(400).json({ error: "date_blocked", message: "Selected date is blocked/closed." });
+      return;
+    }
+
+    const [openMonth] = await db
+      .select()
+      .from(openMonthsTable)
+      .where(and(eq(openMonthsTable.month, date.slice(0, 7)), eq(openMonthsTable.deleteColumn, 0)));
+    if (openMonth && !openMonth.isOpen) {
+      res.status(400).json({ error: "month_closed", message: "Bookings are closed for the selected month." });
+      return;
+    }
+
+    const patientConditions = [eq(appointmentsTable.patientId, patient.id)];
+    if (patient.phone) patientConditions.push(eq(appointmentsTable.patientPhone, patient.phone));
+    if (patient.email) patientConditions.push(sql`lower(${appointmentsTable.patientEmail}) = ${patient.email.toLowerCase()}`);
+
+    const [appt] = await db
+      .select()
+      .from(appointmentsTable)
+      .where(and(eq(appointmentsTable.id, id), eq(appointmentsTable.deleteColumn, 0), or(...patientConditions)));
+
+    if (!appt) {
+      res.status(404).json({ error: "not_found", message: "Appointment not found." });
+      return;
+    }
+    if (["cancelled", "completed", "in_progress"].includes(appt.status)) {
+      res.status(400).json({ error: "invalid_state", message: "This appointment can no longer be rescheduled." });
+      return;
+    }
+
+    const resolvedSession: "morning" | "evening" =
+      sessionName?.toLowerCase() === "evening" ||
+      timeSlot.toLowerCase().includes("evening") ||
+      timeSlot.toLowerCase().includes("6 pm") ||
+      timeSlot.toLowerCase().includes("18:")
+        ? "evening"
+        : "morning";
+
+    const updated = await db.transaction(async (tx) => {
+      let nextTokenNumber = appt.tokenNumber;
+      if (appt.schedulingType === "TOKEN_BASED") {
+        const [customTiming] = await tx
+          .select()
+          .from(customDayTimingsTable)
+          .where(and(eq(customDayTimingsTable.date, date), eq(customDayTimingsTable.deleteColumn, 0)));
+        const [settings] = await tx.select().from(siteSettingsTable);
+        const maxTokens =
+          resolvedSession === "morning"
+            ? (customTiming?.morningMaxTokens ?? settings?.tokenMorningMaxTokens ?? 30)
+            : (customTiming?.eveningMaxTokens ?? settings?.tokenEveningMaxTokens ?? 40);
+        await assertSessionCapacity(tx, date, resolvedSession, maxTokens);
+        const alloc = await allocateSessionToken(tx, date, resolvedSession, maxTokens);
+        nextTokenNumber = alloc.tokenNumber;
+      }
+
+      const [row] = await tx
+        .update(appointmentsTable)
+        .set({
+          date,
+          timeSlot: timeSlot.trim(),
+          sessionName: resolvedSession,
+          tokenNumber: nextTokenNumber,
+          status: "pending",
+          rescheduleChosen: date,
+          rescheduleDates: null,
+          arrivedAt: null,
+          queueEnteredAt: null,
+          queuePosition: null,
+          sentToDoctorAt: null,
+        })
+        .where(eq(appointmentsTable.id, id))
+        .returning();
+
+      res.locals.auditLogged = true;
+      await logAuditEvent(
+        {
+          action: "PATIENT_OFFLINE_APPOINTMENT_RESCHEDULED",
+          module: "appointments",
+          portal: "Patient Portal",
+          actorId: patient.id,
+          actorName: patient.name || patient.patientCode || "Patient",
+          actorRole: "patient",
+          targetType: "appointment",
+          targetId: id,
+          entityLabel: `Offline #${id}`,
+          status: "success",
+          changes: {
+            date: { old: appt.date, new: date },
+            timeSlot: { old: appt.timeSlot, new: timeSlot.trim() },
+          },
+          ipAddress: req.ip || null,
+        },
+        tx
+      );
+      return row;
+    });
+
+    notifyAdminAppointmentUpdated({ id: updated.id, type: "offline", status: updated.status });
+    broadcastInHouseQueueUpdated({
+      id: updated.id,
+      status: updated.status,
+      paymentStatus: updated.paymentStatus,
+    });
+    notifyPatientAppointmentUpdated(patient.id);
+
+    rescheduleAppointmentReminders({
+      patientId: patient.id,
+      appointmentId: updated.id,
+      appointmentType: "offline",
+      schedulingType: updated.schedulingType === "TOKEN_BASED" ? "TOKEN_BASED" : "SLOT_BASED",
+      date: updated.date,
+      startTime: updated.timeSlot,
+      sessionName: updated.sessionName,
+    }).catch(() => {});
+
+    createPatientNotification({
+      patientId: patient.id,
+      appointmentId: updated.id,
+      appointmentType: "offline",
+      notificationType: NOTIFICATION_EVENT_TYPES.APPOINTMENT_RESCHEDULED,
+      title: "Offline Appointment Rescheduled",
+      message: `Your offline consultation has been rescheduled from ${appt.date} (${appt.timeSlot}) to ${updated.date} (${updated.timeSlot}).`,
+      relatedEntity: "appointment",
+      navTarget: `appointments:${updated.id}`,
+      dedupeKey: `self_resched:offline:${updated.id}:${date}:${Date.now()}`,
+    }).catch(() => {});
+
+    if (patient.email) {
+      deliverEmailWithTracking({
+        patientId: patient.id,
+        recipientEmail: patient.email,
+        eventType: NOTIFICATION_EVENT_TYPES.APPOINTMENT_RESCHEDULED,
+        dedupeKey: `email:self_resched:offline:${updated.id}:${date}:${Date.now()}`,
+        sendFn: () =>
+          sendAppointmentEventEmail({
+            to: patient.email,
+            patientName: patient.name || "Patient",
+            eventType: "APPOINTMENT_RESCHEDULED",
+            consultationType: "offline",
+            date: updated.date,
+            timeSlot: updated.timeSlot,
+            statusLabel: "Rescheduled",
+            previousDate: appt.date,
+            previousTimeSlot: appt.timeSlot,
+          }),
+      }).catch(() => {});
+    }
+
+    res.json({ success: true, appointment: updated });
+  } catch (err: any) {
+    if (err?.status) {
+      res.status(err.status).json({ error: err.error || "reschedule_failed", message: err.message });
+      return;
+    }
+    res.status(500).json({ error: "server_error", message: err?.message || "Failed to reschedule appointment." });
+  }
+});
+
+// ── Patient Notifications (In-App + SSE) ──────────────────────
+router.get("/notifications", requirePatient, async (req: any, res) => {
+  try {
+    const limit = Number(req.query.limit) || 30;
+    const offset = Number(req.query.offset) || 0;
+    const result = await getPatientNotifications(req.patient.id, limit, offset);
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ error: "server_error", message: err?.message || "Failed to load notifications" });
+  }
+});
+
+router.get("/notifications/unread-count", requirePatient, async (req: any, res) => {
+  try {
+    const unreadCount = await getPatientUnreadCount(req.patient.id);
+    res.json({ unreadCount });
+  } catch (err: any) {
+    res.status(500).json({ error: "server_error", message: err?.message || "Failed to get unread count" });
+  }
+});
+
+router.get("/notifications/events", requirePatient, (req: any, res) => {
+  addPatientNotificationSseClient(req.patient.id, res);
+});
+
+router.patch("/notifications/read-all", requirePatient, async (req: any, res) => {
+  try {
+    const result = await markAllNotificationsAsRead(req.patient.id);
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ error: "server_error", message: err?.message || "Failed to mark all as read" });
+  }
+});
+
+router.patch("/notifications/:id/read", requirePatient, async (req: any, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) {
+      res.status(400).json({ error: "invalid_id", message: "Invalid notification ID" });
+      return;
+    }
+    const updated = await markNotificationAsRead(req.patient.id, id);
+    if (!updated) {
+      res.status(404).json({ error: "not_found", message: "Notification not found" });
+      return;
+    }
+    res.json(updated);
+  } catch (err: any) {
+    res.status(500).json({ error: "server_error", message: err?.message || "Failed to mark notification as read" });
   }
 });
 

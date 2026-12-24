@@ -2,9 +2,11 @@ import React, { useEffect, useRef, useCallback, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { useGetAdminMe, useAdminLogout } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
-import { Calendar, Clock, MessageSquare, Settings, LogOut, LayoutDashboard, ChevronLeft, Users, Video, UserCheck, UserX, X, Bell, Heart, BriefcaseMedical } from "lucide-react";
+import { Calendar, Clock, MessageSquare, Settings, LogOut, LayoutDashboard, ChevronLeft, Users, Video, UserCheck, UserX, X, Bell, Heart, BriefcaseMedical, Image as ImageIcon, ScrollText } from "lucide-react";
 import logoImg from "@assets/logo_1773840200056.png";
 import { useAdminNotifications } from "@/hooks/useAdminNotifications";
+import { subscribeSse, closeMatchingSseConnections } from "@/lib/sse-manager";
+import { useQueryClient } from "@tanstack/react-query";
 
 // Carbon Design System "User Activity" Icon (matching carbon_user-activity.png)
 function CarbonUserActivity({ size = 18, className, ...props }: React.SVGProps<SVGSVGElement> & { size?: number | string }) {
@@ -134,56 +136,53 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
   // SSE — single consolidated stream for all admin notifications
   useEffect(() => {
     if (!admin) return;
-    const es = new EventSource(`${API}/appointments/notifications`, { withCredentials: true });
-    es.onmessage = (e) => {
-      try {
-        const data = JSON.parse(e.data);
-        window.dispatchEvent(new CustomEvent("susruta:admin_notification", { detail: data }));
-        if (data.type === "call_ended") {
-          const title = data.patientName
-            ? `Call ended — ${data.patientName}`
-            : "Video Call Ended";
-          const body = data.patientName
-            ? `${data.patientName}'s consultation has finished. Please upload their prescription.`
-            : "The consultation call has finished. You can now review the appointment.";
-          notify(title, body);
-        } else if (data.type === "new_appointment") {
-          const name = data.appointment?.patientName || "A patient";
-          notify("New In-Person Booking!", `${name} booked an in-person appointment.`);
-        } else if (data.type === "new_online_appointment") {
-          const name = data.patient?.name || "A patient";
-          notify("New Online Booking!", `${name} booked an online consultation.`);
-        } else if (data.type === "direct_call_updated" && data.status === "ended") {
-          notify("Direct Call Ended", "The patient consultation call has ended.");
-        } else if (data.type === "new_donation") {
-          if (window.location.pathname === "/admin/donations") {
-            setDonationCount(0);
-          } else {
-            setDonationCount(prev => prev + 1);
+    return subscribeSse(`${API}/appointments/notifications`, {
+      message: (e) => {
+        try {
+          const data = JSON.parse(e.data);
+          window.dispatchEvent(new CustomEvent("susruta:admin_notification", { detail: data }));
+          if (data.type === "call_ended") {
+            const title = data.patientName
+              ? `Call ended — ${data.patientName}`
+              : "Video Call Ended";
+            const body = data.patientName
+              ? `${data.patientName}'s consultation has finished. Please upload their prescription.`
+              : "The consultation call has finished. You can now review the appointment.";
+            notify(title, body);
+          } else if (data.type === "new_appointment") {
+            const name = data.appointment?.patientName || "A patient";
+            notify("New In-Person Booking!", `${name} booked an in-person appointment.`);
+          } else if (data.type === "new_online_appointment") {
+            const name = data.patient?.name || "A patient";
+            notify("New Online Booking!", `${name} booked an online consultation.`);
+          } else if (data.type === "direct_call_updated" && data.status === "ended") {
+            notify("Direct Call Ended", "The patient consultation call has ended.");
+          } else if (data.type === "new_donation") {
+            if (window.location.pathname === "/admin/donations") {
+              setDonationCount(0);
+            } else {
+              setDonationCount(prev => prev + 1);
+            }
+            const name = data.donation?.patientName || "A donor";
+            const amount = data.donation?.amount ? `₹${data.donation.amount}` : "";
+            notify("New Donation Received!", `${name} made a donation of ${amount}.`);
+          } else if (data.type === "new_deletion_request") {
+            if (window.location.pathname === "/admin/account-delete-requests") {
+              setPendingDeletionCount(0);
+            } else {
+              setPendingDeletionCount(prev => prev + 1);
+            }
+            const name = data.request?.patientName || "A patient";
+            notify("Account Deletion Request", `${name} requested account deletion (15-day cancellation period active).`);
+          } else if (data.type === "deletion_request_cancelled") {
+            setPendingDeletionCount(prev => Math.max(0, prev - 1));
           }
-          const name = data.donation?.patientName || "A donor";
-          const amount = data.donation?.amount ? `₹${data.donation.amount}` : "";
-          notify("New Donation Received!", `${name} made a donation of ${amount}.`);
-        } else if (data.type === "new_deletion_request") {
-          if (window.location.pathname === "/admin/account-delete-requests") {
-            setPendingDeletionCount(0);
-          } else {
-            setPendingDeletionCount(prev => prev + 1);
-          }
-          const name = data.request?.patientName || "A patient";
-          notify("Account Deletion Request", `${name} requested account deletion (15-day cancellation period active).`);
-        } else if (data.type === "deletion_request_cancelled") {
-          setPendingDeletionCount(prev => Math.max(0, prev - 1));
-        }
-      } catch { /* ignore parse errors */ }
-    };
-    const closeEs = () => es.close();
-    window.addEventListener("pagehide", closeEs);
-    return () => {
-      window.removeEventListener("pagehide", closeEs);
-      es.close();
-    };
+        } catch { /* ignore parse errors */ }
+      },
+    });
   }, [admin?.username, notify]);
+
+  const queryClient = useQueryClient();
 
   // Protect route
   if (isLoading) return <div className="min-h-screen flex items-center justify-center bg-background">Loading...</div>;
@@ -193,6 +192,8 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
   }
 
   const handleLogout = () => {
+    closeMatchingSseConnections("/api/", true);
+    queryClient.clear();
     logoutMutation.mutate(undefined, {
       onSuccess: () => window.location.href = "/admin/login"
     });
@@ -210,9 +211,10 @@ export function AdminLayout({ children }: { children: React.ReactNode }) {
     { href: "/admin/medicines", icon: <BriefcaseMedical size={18}/>, label: "Medicines" },
     { href: "/admin/donations", icon: <Heart size={18}/>, label: "Donations", count: donationCount },
     { href: "/admin/testimonials", icon: <MessageSquare size={18}/>, label: "Testimonials" },
+    { href: "/admin/gallery", icon: <ImageIcon size={18}/>, label: "Gallery" },
     { href: "/admin/subscribers", icon: <Users size={18}/>, label: "Subscribers" },
     { href: "/admin/visitors", icon: <CarbonUserActivity size={18}/>, label: "Visitors" },
-    { href: "/admin/account-delete-requests", icon: <UserX size={18}/>, label: "Account Delete Requests", count: pendingDeletionCount },
+    { href: "/admin/audit-logs", icon: <ScrollText size={18}/>, label: "Audit Logs" },
     { href: "/admin/settings", icon: <Settings size={18}/>, label: "Settings" },
   ];
 

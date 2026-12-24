@@ -49,6 +49,7 @@ export function computeNextPatientId(prefix: string, currentNum: number): string
 
 export interface NewPatientInput {
   name: string;
+  dateOfBirth?: string | null;
   age?: number | null;
   gender?: string | null;
   phone?: string | null;
@@ -119,6 +120,7 @@ export async function registerNewPatientWithNextId(
       .insert(patientsTable)
       .values({
         name: patientData.name.trim(),
+        dateOfBirth: patientData.dateOfBirth ?? null,
         age: patientData.age ?? null,
         gender: patientData.gender ? patientData.gender.trim() : null,
         phone: patientData.phone ? patientData.phone.trim() : null,

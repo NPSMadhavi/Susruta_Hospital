@@ -4,12 +4,20 @@ import { AdminToastContainer } from "@/components/admin/AdminToast";
 import { useAdminNotifications } from "@/hooks/useAdminNotifications";
 import { useToast } from "@/hooks/use-toast";
 import { useQueryClient } from "@tanstack/react-query";
+import { subscribeSse } from "@/lib/sse-manager";
 import {
   CheckCircle2, XCircle, Clock, Banknote, Smartphone,
   Calendar, RefreshCw, Bell, CalendarClock, UserCheck, ChevronDown, ChevronUp, X,
   Video, Loader2, Camera, Upload, ImageIcon, Play, Square,
-  AlertCircle, FileText, MapPin, User, Mic, Eye, RotateCcw, Trash2, Users, Printer, Ticket, Sun, Moon, Send
+  AlertCircle, FileText, MapPin, User, Mic, Eye, RotateCcw, Trash2, Users, Printer, Ticket, Sun, Moon, Send,
+  Check, Search, MoreVertical
 } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import QRCode from "qrcode";
 import logoImg from "@assets/logo_1773840200056.png";
 import { format, parseISO } from "date-fns";
@@ -19,7 +27,9 @@ import { todayIST, fmtTimestamp, fmtTimeIST, isAppointmentDatePassed, getDefault
 import { AdminPagination } from "@/components/admin/AdminPagination";
 import { playAppointmentChime } from "@/lib/sound";
 import { formatToken } from "@/lib/token-utils";
-import { compareAppointmentsByStatusAndDate } from "@/lib/appointment-sort";
+import { compareAppointmentsByStatusAndDate, compareRescheduledPriority } from "@/lib/appointment-sort";
+import { normalizeAppointmentStatus } from "@/lib/appointment-status";
+import { RescheduleCalendar } from "@/components/RescheduleCalendar";
 import {
   readAdminAppointmentSeen,
   saveAdminAppointmentSeen,
@@ -66,7 +76,7 @@ function GuestCountBadge({ apptId }: { apptId: number }) {
     let alive = true;
     async function fetchQueue() {
       try {
-        const r = await fetch(`${BASE}/api/guest/status/${apptId}`);
+        const r = await fetch(`${BASE}/api/guest/status/${apptId}`, { credentials: "include" });
         if (!r.ok || !alive) return;
         const { waitingCount } = await r.json();
         if (alive) setCount(waitingCount ?? 0);
@@ -98,6 +108,9 @@ async function apiFetch(path: string, opts: RequestInit = {}) {
     if (!res.ok) throw new Error(data?.message || `API Error (${res.status})`);
     return data;
   } catch (err: any) {
+    if (err?.name === "TimeoutError" || err?.name === "AbortError" || err?.message?.toLowerCase().includes("timed out")) {
+      throw new Error("Request timed out. Please check your connection and try again.");
+    }
     if (err?.name === "TypeError" && err?.message?.includes("fetch")) {
       throw new Error("Backend server connection failed. Please start the app using npm run dev.");
     }
@@ -125,7 +138,9 @@ type Prescription = { photoObjectPath: string | null; notes: string | null; upda
 type OnlineAppt = {
   id: number; status: string; reason: string | null;
   documents: DocFile[]; joinEnabled: boolean; joinEnabledAt: string | null;
-  patientJoinedAt: string | null; createdAt: string;
+  patientJoinedAt: string | null;
+  nextNotifiedAt?: string | null;
+  createdAt: string;
   slot: { id: number; date: string; startTime: string; endTime: string };
   patient: { id: number; patientCode: string | null; name: string; email: string; phone: string | null };
   prescription: Prescription | null;
@@ -210,28 +225,32 @@ function fmtTime(t: string) {
 const STATUS_COLORS: Record<string, string> = {
   pending: "bg-yellow-100 text-yellow-800 border-yellow-300",
   confirmed: "bg-yellow-100 text-yellow-800 border-yellow-300",
+  booked: "bg-yellow-100 text-yellow-800 border-yellow-300",
   rescheduled: "bg-orange-100 text-orange-800 border-orange-300",
   reschedule_proposed: "bg-orange-100 text-orange-800 border-orange-300",
   reschedule_accepted: "bg-purple-100 text-purple-800 border-purple-300",
-  arrived: "bg-teal-100 text-teal-800 border-teal-300",
   in_queue: "bg-indigo-100 text-indigo-800 border-indigo-300",
   in_progress: "bg-orange-100 text-orange-800 border-orange-300",
   completed: "bg-green-100 text-green-800 border-green-300",
   cancelled: "bg-red-100 text-red-800 border-red-200",
   missed: "bg-gray-100 text-gray-600 border-gray-200",
+  no_show: "bg-gray-100 text-gray-600 border-gray-200",
+  expired: "bg-gray-100 text-gray-600 border-gray-200",
 };
 const STATUS_LABELS: Record<string, string> = {
   pending: "Pending",
   confirmed: "Pending",
+  booked: "Booked",
   rescheduled: "Rescheduled",
   reschedule_proposed: "Rescheduled",
   reschedule_accepted: "Reschedule Accepted",
-  arrived: "Arrived",
   in_queue: "In Queue",
   in_progress: "In Progress",
   completed: "Completed",
   cancelled: "Cancelled",
   missed: "Missed",
+  no_show: "No-Show",
+  expired: "Expired",
 };
 const ONLINE_STATUS_COLORS: Record<string, string> = {
   pending: "bg-amber-100 text-amber-700 border-amber-200",
@@ -596,14 +615,14 @@ function PayModal({ appt, onClose, onPaid }: { appt: Appt; onClose: () => void; 
         <h3 className="font-sans font-bold text-lg mb-1">Record Payment</h3>
         <p className="text-muted-foreground text-sm mb-6">{appt.patientName} · {fmt(appt.date)} {appt.timeSlot}</p>
         {error && (
-          <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+          <div className="mb-4 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-medium text-black">
             {error}
           </div>
         )}
         <div className="grid grid-cols-2 gap-3 mb-6">
           {(["cash", "upi"] as const).map((m) => (
             <button key={m} onClick={() => setMode(m)}
-              className={cn("py-4 rounded-2xl border-2 font-semibold flex flex-col items-center gap-2 transition-all",
+              className={cn("py-4 rounded-2xl border-2 font-semibold flex flex-col items-center gap-2 transition-all cursor-pointer",
                 mode === m ? "border-primary bg-primary/5 text-primary" : "border-border text-muted-foreground hover:border-primary/30")}>
               {m === "cash" ? <Banknote size={22} /> : <Smartphone size={22} />}
               <span className="text-sm">{m === "cash" ? "Cash" : "UPI"}</span>
@@ -611,9 +630,9 @@ function PayModal({ appt, onClose, onPaid }: { appt: Appt; onClose: () => void; 
           ))}
         </div>
         <div className="flex gap-3">
-          <button onClick={onClose} className="flex-1 py-3 border border-border rounded-xl text-sm font-semibold text-muted-foreground">Cancel</button>
+          <button onClick={onClose} className="flex-1 py-3 border border-border rounded-xl text-sm font-semibold text-muted-foreground cursor-pointer">Cancel</button>
           <button onClick={pay} disabled={loading}
-            className="flex-1 py-3 bg-green-600 text-white rounded-xl text-sm font-bold disabled:opacity-60">
+            className="flex-1 py-3 bg-[#D95B2F] text-white rounded-xl text-sm font-bold disabled:opacity-60 cursor-pointer">
             {loading ? "..." : "Confirm Payment"}
           </button>
         </div>
@@ -622,54 +641,119 @@ function PayModal({ appt, onClose, onPaid }: { appt: Appt; onClose: () => void; 
   );
 }
 
-async function fetchAvailableOfflineRanges(dateStr: string): Promise<string[]> {
+type OfflineSessionOption = {
+  key: "morning" | "evening";
+  label: string;
+  remaining: number;
+  isAvailable: boolean;
+  schedulingType?: "TIME_BASED" | "TOKEN_BASED";
+};
+
+async function fetchAvailableOfflineSessions(dateStr: string): Promise<OfflineSessionOption[]> {
+  const isSunday = new Date(dateStr + "T12:00:00+05:30").getDay() === 0;
   try {
     const res = await fetch(`${API}/appointments/offline/slots-status?date=${dateStr}`, { credentials: "include" });
     if (res.ok) {
       const data = await res.json();
+      if (isSunday && !data.hasCreatedSundaySlots) {
+        return [];
+      }
       const defM = getDefaultOfflineSession(dateStr, "morning");
       const defE = getDefaultOfflineSession(dateStr, "evening");
       const m = data.morning ?? defM;
       const e = data.evening ?? defE;
-      const list: string[] = [];
-      const mAvail = m.isAvailable && !m.isExceeded && m.remaining > 0 && m.label !== "Closed" && m.label !== "Closed on Sunday";
-      const eAvail = e.isAvailable && !e.isExceeded && e.remaining > 0 && e.label !== "Closed" && e.label !== "Closed on Sunday";
-      if (mAvail && m.label) list.push(m.label.replace(/\s*-\s*/g, " – "));
-      if (eAvail && e.label) list.push(e.label.replace(/\s*-\s*/g, " – "));
-      if (list.length === 0) {
-        if (m.label && m.label !== "Closed" && m.label !== "Closed on Sunday") list.push(m.label.replace(/\s*-\s*/g, " – "));
-        if (e.label && e.label !== "Closed" && e.label !== "Closed on Sunday") list.push(e.label.replace(/\s*-\s*/g, " – "));
+      const list: OfflineSessionOption[] = [];
+      if (m.label && m.label !== "Closed" && m.label !== "Closed on Sunday" && m.label !== "Blocked") {
+        list.push({
+          key: "morning",
+          label: m.label.replace(/\s*-\s*/g, " – "),
+          remaining: typeof m.remaining === "number" ? m.remaining : defM.remaining,
+          isAvailable: Boolean(m.isAvailable && !m.isExceeded && (m.remaining ?? 0) > 0),
+          schedulingType: m.schedulingType || data.schedulingType,
+        });
+      }
+      if (e.label && e.label !== "Closed" && e.label !== "Closed on Sunday" && e.label !== "Blocked") {
+        list.push({
+          key: "evening",
+          label: e.label.replace(/\s*-\s*/g, " – "),
+          remaining: typeof e.remaining === "number" ? e.remaining : defE.remaining,
+          isAvailable: Boolean(e.isAvailable && !e.isExceeded && (e.remaining ?? 0) > 0),
+          schedulingType: e.schedulingType || data.schedulingType,
+        });
       }
       return list;
     }
   } catch {}
+  if (isSunday) return [];
   const defM = getDefaultOfflineSession(dateStr, "morning");
   const defE = getDefaultOfflineSession(dateStr, "evening");
-  const list: string[] = [];
-  if (defM.isAvailable && defM.label !== "Closed" && defM.label !== "Closed on Sunday") list.push(defM.label.replace(/\s*-\s*/g, " – "));
-  if (defE.isAvailable && defE.label !== "Closed" && defE.label !== "Closed on Sunday") list.push(defE.label.replace(/\s*-\s*/g, " – "));
+  const list: OfflineSessionOption[] = [];
+  if (defM.isAvailable && defM.label !== "Closed" && defM.label !== "Closed on Sunday") {
+    list.push({ key: "morning", label: defM.label.replace(/\s*-\s*/g, " – "), remaining: defM.remaining, isAvailable: true });
+  }
+  if (defE.isAvailable && defE.label !== "Closed" && defE.label !== "Closed on Sunday") {
+    list.push({ key: "evening", label: defE.label.replace(/\s*-\s*/g, " – "), remaining: defE.remaining, isAvailable: true });
+  }
   return list;
 }
 
-async function fetchAvailableOnlineSlots(dateStr: string): Promise<Array<{ id: number; label: string }>> {
+async function fetchAvailableOnlineSlots(
+  dateStr: string
+): Promise<{
+  mode: "TIME_BASED" | "TOKEN_BASED";
+  slots: Array<{ id: number; startTime: string; endTime: string; label: string; remaining?: number }>;
+}> {
   try {
+    const cfgRes = await fetch(`${API}/availability/online-config`, { credentials: "include" });
+    const cfg = cfgRes.ok ? await cfgRes.json() : null;
+    const mode: "TIME_BASED" | "TOKEN_BASED" =
+      cfg?.onlineSchedulingType === "TOKEN_BASED" ? "TOKEN_BASED" : "TIME_BASED";
+
+    if (mode === "TOKEN_BASED") {
+      const res = await fetch(
+        `${API}/online-slots/slots-status?date=${encodeURIComponent(dateStr)}&schedulingType=TOKEN_BASED`,
+        { credentials: "include" }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        const sessions = Array.isArray(data?.sessions) ? data.sessions : [];
+        const mapped = sessions
+          .filter((s: any) => s.slotId && (s.isAvailable ?? true) && (s.remaining ?? 0) > 0 && !s.isExceeded)
+          .map((s: any) => ({
+            id: Number(s.slotId),
+            startTime: s.startTime,
+            endTime: s.endTime,
+            label: s.label || `${fmtTime(s.startTime)} – ${fmtTime(s.endTime)}`,
+            remaining: Number(s.remaining ?? 0),
+          }));
+        return { mode, slots: mapped };
+      }
+      return { mode, slots: [] };
+    }
+
     const res = await fetch(`${API}/online-slots/available`, { credentials: "include" });
     if (res.ok) {
       const dateGroups: Array<{ date: string; slots: Array<{ id: number; startTime: string; endTime: string; isBooked: boolean; isExceeded: boolean }> }> = await res.json();
       const group = dateGroups.find(g => g.date === dateStr);
       if (group && Array.isArray(group.slots)) {
-        return group.slots
-          .filter(s => !s.isBooked && !s.isExceeded)
-          .map(s => ({
-            id: s.id,
-            label: `${fmtTime(s.startTime)} – ${fmtTime(s.endTime)}`,
-          }));
+        return {
+          mode,
+          slots: group.slots
+            .filter(s => !s.isBooked && !s.isExceeded)
+            .map(s => ({
+              id: s.id,
+              startTime: s.startTime,
+              endTime: s.endTime,
+              label: `${fmtTime(s.startTime)} – ${fmtTime(s.endTime)}`,
+            })),
+        };
       }
     }
+    return { mode, slots: [] };
   } catch (err) {
     console.error("fetchAvailableOnlineSlots error:", err);
   }
-  return [];
+  return { mode: "TIME_BASED", slots: [] };
 }
 
 
@@ -793,131 +877,72 @@ function DatePickerDMY({
 
 function RescheduleModal({ appt, onClose, onProposed }: { appt: Appt | any; onClose: () => void; onProposed: (a: any) => void }) {
   const isOnline = Boolean((appt as any).isOnline || (appt as any).type === "online");
-  const [opt1, setOpt1] = useState<{ date: string; time: string; slotId?: number }>({ date: "", time: "" });
-  const [opt2, setOpt2] = useState<{ date: string; time: string; slotId?: number }>({ date: "", time: "" });
-  const [slots1, setSlots1] = useState<Array<{ id?: number; label: string }>>([]);
-  const [slots2, setSlots2] = useState<Array<{ id?: number; label: string }>>([]);
-  const [loadingSlots1, setLoadingSlots1] = useState(false);
-  const [loadingSlots2, setLoadingSlots2] = useState(false);
+  const today = todayIST();
+  const [targetDate, setTargetDate] = useState("");
+  const [selectedTime, setSelectedTime] = useState("");
+  const [selectedSlotId, setSelectedSlotId] = useState<number | undefined>(undefined);
+  const [selectedSessionKey, setSelectedSessionKey] = useState<"morning" | "evening" | undefined>(undefined);
+  const [onlineSlots, setOnlineSlots] = useState<Array<{ id: number; startTime: string; endTime: string; label: string; remaining?: number }>>([]);
+  const [onlineMode, setOnlineMode] = useState<"TIME_BASED" | "TOKEN_BASED">("TIME_BASED");
+  const [offlineSessions, setOfflineSessions] = useState<OfflineSessionOption[]>([]);
+  const [loadingSlots, setLoadingSlots] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const today = todayIST();
 
   useEffect(() => {
-    if (!opt1.date) {
-      setSlots1([]);
-      setOpt1(prev => ({ ...prev, time: "", slotId: undefined }));
+    if (!targetDate) {
+      setOnlineSlots([]);
+      setOfflineSessions([]);
+      setSelectedTime("");
+      setSelectedSlotId(undefined);
+      setSelectedSessionKey(undefined);
       return;
     }
     let alive = true;
-    setLoadingSlots1(true);
+    setLoadingSlots(true);
     if (isOnline) {
-      fetchAvailableOnlineSlots(opt1.date).then(onlineSlots => {
+      fetchAvailableOnlineSlots(targetDate).then(({ mode, slots }) => {
         if (!alive) return;
-        setSlots1(onlineSlots);
-        setOpt1(prev => {
-          const match = onlineSlots.find(s => s.label === prev.time);
-          return {
-            ...prev,
-            time: match ? match.label : (onlineSlots[0]?.label || ""),
-            slotId: match ? match.id : onlineSlots[0]?.id,
-          };
-        });
-      }).finally(() => { if (alive) setLoadingSlots1(false); });
+        setOnlineMode(mode);
+        setOnlineSlots(slots);
+        setSelectedTime("");
+        setSelectedSlotId(undefined);
+      }).finally(() => { if (alive) setLoadingSlots(false); });
     } else {
-      fetchAvailableOfflineRanges(opt1.date).then(ranges => {
+      fetchAvailableOfflineSessions(targetDate).then((sessions) => {
         if (!alive) return;
-        setSlots1(ranges.map(r => ({ label: r })));
-        setOpt1(prev => ({
-          ...prev,
-          time: ranges.includes(prev.time) ? prev.time : (ranges[0] || ""),
-        }));
-      }).finally(() => { if (alive) setLoadingSlots1(false); });
+        setOfflineSessions(sessions);
+        setSelectedTime("");
+        setSelectedSessionKey(undefined);
+      }).finally(() => { if (alive) setLoadingSlots(false); });
     }
     return () => { alive = false; };
-  }, [opt1.date, isOnline]);
+  }, [targetDate, isOnline]);
 
-  useEffect(() => {
-    if (!opt2.date) {
-      setSlots2([]);
-      setOpt2(prev => ({ ...prev, time: "", slotId: undefined }));
+  async function submitReschedule() {
+    if (!targetDate) {
+      setError("Please select a date.");
       return;
     }
-    let alive = true;
-    setLoadingSlots2(true);
-    if (isOnline) {
-      fetchAvailableOnlineSlots(opt2.date).then(onlineSlots => {
-        if (!alive) return;
-        setSlots2(onlineSlots);
-        setOpt2(prev => {
-          const match = onlineSlots.find(s => s.label === prev.time);
-          return {
-            ...prev,
-            time: match ? match.label : (onlineSlots[0]?.label || ""),
-            slotId: match ? match.id : onlineSlots[0]?.id,
-          };
-        });
-      }).finally(() => { if (alive) setLoadingSlots2(false); });
-    } else {
-      fetchAvailableOfflineRanges(opt2.date).then(ranges => {
-        if (!alive) return;
-        setSlots2(ranges.map(r => ({ label: r })));
-        setOpt2(prev => ({
-          ...prev,
-          time: ranges.includes(prev.time) ? prev.time : (ranges[0] || ""),
-        }));
-      }).finally(() => { if (alive) setLoadingSlots2(false); });
-    }
-    return () => { alive = false; };
-  }, [opt2.date, isOnline]);
-
-  async function propose() {
-    if (!opt1.date) {
-      setError("Option 1 date is required.");
+    if (targetDate < today) {
+      setError("Past dates are not allowed. Please select an upcoming date.");
       return;
     }
-    if (!opt1.time) {
-      setError("Option 1 time is required.");
+    if (isOnline && !selectedSlotId) {
+      setError("Please select an available online slot.");
       return;
     }
-    if (!opt2.date) {
-      setError("Option 2 date is required.");
-      return;
-    }
-    if (!opt2.time) {
-      setError("Option 2 time is required.");
-      return;
-    }
-    if (opt1.date < today || opt2.date < today) {
-      setError("Past dates are not allowed. Please select upcoming dates.");
-      return;
-    }
-    const t1 = opt1.time.toLowerCase().replace(/[\s–-]+/g, "");
-    const t2 = opt2.time.toLowerCase().replace(/[\s–-]+/g, "");
-    if (opt1.date === opt2.date && (t1 === t2 || (opt1.slotId && opt1.slotId === opt2.slotId))) {
-      setError("Option 1 and Option 2 cannot have the same date and time range.");
+    if (!isOnline && !selectedTime) {
+      setError("Please select a consultation session.");
       return;
     }
 
     setError("");
     setLoading(true);
     try {
-      const payload = isOnline ? {
-        option1: { date: opt1.date, time: opt1.time, slotId: opt1.slotId },
-        option2: { date: opt2.date, time: opt2.time, slotId: opt2.slotId },
-        dates: [
-          { date: opt1.date, time: opt1.time, slotId: opt1.slotId },
-          { date: opt2.date, time: opt2.time, slotId: opt2.slotId },
-        ],
-        type: "online",
-      } : {
-        option1: { date: opt1.date, time: opt1.time },
-        option2: { date: opt2.date, time: opt2.time },
-        dates: [
-          { date: opt1.date, time: opt1.time },
-          { date: opt2.date, time: opt2.time },
-        ],
-      };
+      const payload = isOnline
+        ? { date: targetDate, timeSlot: selectedTime, slotId: selectedSlotId, type: "online" }
+        : { date: targetDate, timeSlot: selectedTime, sessionName: selectedSessionKey };
 
       const url = isOnline
         ? `/online-appointments/admin/${appt.id}/reschedule`
@@ -931,151 +956,236 @@ function RescheduleModal({ appt, onClose, onProposed }: { appt: Appt | any; onCl
       onProposed(updated);
       onClose();
     } catch (e: any) {
-      setError(e.message || "Failed to propose reschedule.");
+      setError(e.message || "Failed to reschedule appointment.");
     } finally {
       setLoading(false);
     }
   }
 
-  const isSendDisabled = loading || !opt1.date || !opt1.time || !opt2.date || !opt2.time;
+  const isSubmitDisabled = loading || !targetDate || (isOnline ? !selectedSlotId : !selectedTime);
 
   return (
-    
-    <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-      <div className="relative bg-white rounded-3xl shadow-2xl w-full max-w-md p-6 max-h-[90vh] overflow-y-auto">
-
-        {/* Close Button */}
+    <div className="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+      <div className="relative bg-white rounded-3xl border border-[#EAE6DF] shadow-2xl w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto">
         <button
           type="button"
           onClick={onClose}
           aria-label="Close reschedule dialog"
-          className="absolute top-4 right-4 p-1.5 rounded-full text-muted-foreground hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+          className="absolute top-5 right-5 p-1.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-gray-100 transition-colors cursor-pointer"
         >
           <X size={20} />
         </button>
 
-        <h3 className="font-sans font-bold text-xl mb-1 pr-8 text-foreground">
-          Reschedule
-        </h3>
-
-        <p className="text-muted-foreground text-xs mb-4">
-          Patient: <strong className="text-foreground">{appt.patientName}</strong> · Current: {fmtFull(appt.date)} {appt.timeSlot}
-        </p>
+        <div className="flex items-start gap-3.5 pr-8 mb-4">
+          <div className="w-10 h-10 rounded-xl bg-[#FDF2EE] border border-[#F8D8CC] text-[#D95B2F] flex items-center justify-center shrink-0 mt-0.5">
+            <CalendarClock size={20} />
+          </div>
+          <div>
+            <h3 className="font-sans font-bold text-lg text-foreground leading-snug">
+              Reschedule Appointment
+            </h3>
+            <p className="text-muted-foreground text-xs mt-0.5">
+              Patient: <strong className="text-foreground">{appt.patientName}</strong> · Current: {fmtFull(appt.date)} {appt.timeSlot}
+            </p>
+          </div>
+        </div>
 
         {error && (
-          <div className="mb-4 p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
+          <div className="mb-4 p-2.5 rounded-xl bg-white border border-gray-200 text-black text-xs font-medium">
             {error}
           </div>
         )}
 
         <div className="space-y-4 mb-6">
-          {/* Option 1 */}
-          <div className="p-4 rounded-2xl border border-border bg-muted/10 space-y-3">
-            <span className="text-xs font-bold text-foreground uppercase tracking-wide">
-              Option 1
-            </span>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="text-[11px] font-medium text-muted-foreground mb-1 block">Date</label>
-                <DatePickerDMY
-                  min={today}
-                  value={opt1.date}
-                  onChange={(val) => setOpt1(prev => ({ ...prev, date: val }))}
-                  required
-                />
-              </div>
-              <div>
-                <label className="text-[11px] font-medium text-muted-foreground mb-1 block">
-                  {isOnline ? "Available Online Time Slot" : "Time"} {loadingSlots1 && <span className="text-muted-foreground text-[10px]">(loading...)</span>}
-                </label>
-                <select
-                  disabled={!opt1.date || loadingSlots1}
-                  value={opt1.time}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    const found = slots1.find(s => s.label === val);
-                    setOpt1(prev => ({ ...prev, time: val, slotId: found?.id }));
-                  }}
-                  className="w-full border border-border bg-white rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-primary/20 cursor-pointer disabled:bg-muted/40 disabled:cursor-not-allowed"
-                >
-                  {!opt1.date ? (
-                    <option value="">Select date first</option>
-                  ) : slots1.length === 0 ? (
-                    <option value="">{isOnline ? "No available online slots" : "No available time slots"}</option>
-                  ) : (
-                    slots1.map((s, idx) => (
-                      <option key={s.id ?? idx} value={s.label}>{s.label}</option>
-                    ))
-                  )}
-                </select>
-              </div>
-            </div>
+          <div>
+            <label className="flex items-center gap-2 text-xs font-bold text-foreground mb-2">
+              <Calendar size={14} className="text-[#D95B2F]" />
+              <span>Select New Appointment Date</span>
+            </label>
+            <input
+              type="date"
+              min={today}
+              value={targetDate}
+              onChange={(e) => setTargetDate(e.target.value)}
+              className="w-full h-11 px-3.5 rounded-xl border-2 border-[#D95B2F]/70 bg-white text-sm font-semibold text-foreground outline-none focus:border-[#D95B2F]"
+            />
           </div>
 
-          {/* Option 2 */}
-          <div className="p-4 rounded-2xl border border-border bg-muted/10 space-y-3">
-            <span className="text-xs font-bold text-foreground uppercase tracking-wide">
-              Option 2
-            </span>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="text-[11px] font-medium text-muted-foreground mb-1 block">Date</label>
-                <DatePickerDMY
-                  min={today}
-                  value={opt2.date}
-                  onChange={(val) => setOpt2(prev => ({ ...prev, date: val }))}
-                  required
-                />
-              </div>
-              <div>
-                <label className="text-[11px] font-medium text-muted-foreground mb-1 block">
-                  {isOnline ? "Available Online Time Slot" : "Time"} {loadingSlots2 && <span className="text-muted-foreground text-[10px]">(loading...)</span>}
-                </label>
-                <select
-                  disabled={!opt2.date || loadingSlots2}
-                  value={opt2.time}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    const found = slots2.find(s => s.label === val);
-                    setOpt2(prev => ({ ...prev, time: val, slotId: found?.id }));
-                  }}
-                  className="w-full border border-border bg-white rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-primary/20 cursor-pointer disabled:bg-muted/40 disabled:cursor-not-allowed"
-                >
-                  {!opt2.date ? (
-                    <option value="">Select date first</option>
-                  ) : slots2.length === 0 ? (
-                    <option value="">{isOnline ? "No available online slots" : "No available time slots"}</option>
-                  ) : (
-                    slots2.map((s, idx) => (
-                      <option key={s.id ?? idx} value={s.label}>{s.label}</option>
-                    ))
-                  )}
-                </select>
-              </div>
+          <div>
+            <div className="flex items-center gap-2 text-xs font-bold text-foreground mb-2">
+              <Clock size={14} className="text-foreground" />
+              <span>
+                {isOnline ? "Available Online Slots" : "Available Consultation Sessions"}{" "}
+                {loadingSlots && <span className="text-[11px] font-normal text-muted-foreground">(checking...)</span>}
+              </span>
             </div>
+
+            {isOnline ? (
+              onlineSlots.length === 0 ? (
+                <div className="p-4 rounded-xl border border-border bg-muted/20 text-xs text-muted-foreground text-center">
+                  No available online slots for this date.
+                </div>
+              ) : onlineMode === "TOKEN_BASED" ? (
+                <div className="space-y-2.5">
+                  {onlineSlots.map((slot) => {
+                    const active = selectedSlotId === slot.id;
+                    return (
+                      <button
+                        key={slot.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedSlotId(slot.id);
+                          setSelectedTime(slot.label);
+                        }}
+                        className={cn(
+                          "w-full p-3.5 rounded-xl border text-left flex items-center justify-between gap-3 transition-all cursor-pointer",
+                          active
+                            ? "bg-[#D95B2F] text-white border-[#D95B2F] shadow-sm"
+                            : "bg-white text-foreground border-border hover:border-[#D95B2F]/50 hover:bg-orange-50/40"
+                        )}
+                      >
+                        <div>
+                          <div className="text-xs sm:text-sm font-bold flex items-center gap-1.5">
+                            <Video size={14} className={active ? "text-white" : "text-[#D95B2F]"} />
+                            <span>{slot.label}</span>
+                          </div>
+                          <div className={cn("text-[11px] mt-0.5", active ? "text-white/90" : "text-muted-foreground")}>
+                            Online Token Session
+                          </div>
+                        </div>
+                        <span
+                          className={cn(
+                            "text-xs font-bold px-3 py-1 rounded-full shrink-0",
+                            active
+                              ? "bg-white text-[#D95B2F]"
+                              : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                          )}
+                        >
+                          {slot.remaining ?? 0} {(slot.remaining ?? 0) === 1 ? "Token" : "Tokens"} Available
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                (() => {
+                  const sessionRange = `${fmtTime(onlineSlots[0].startTime)} – ${fmtTime(onlineSlots[onlineSlots.length - 1].endTime)}`;
+                  const active = Boolean(selectedSlotId && onlineSlots.some((s) => s.id === selectedSlotId));
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedSlotId(onlineSlots[0].id);
+                        setSelectedTime(onlineSlots[0].label);
+                      }}
+                      className={cn(
+                        "w-full p-3.5 rounded-xl border text-left flex items-center justify-between gap-3 transition-all cursor-pointer",
+                        active
+                          ? "bg-[#D95B2F] text-white border-[#D95B2F] shadow-sm"
+                          : "bg-white text-foreground border-border hover:border-[#D95B2F]/50 hover:bg-orange-50/40"
+                      )}
+                    >
+                      <div>
+                        <div className="text-xs sm:text-sm font-bold flex items-center gap-1.5">
+                          <Video size={14} className={active ? "text-white" : "text-[#D95B2F]"} />
+                          <span>{sessionRange}</span>
+                        </div>
+                        <div className={cn("text-[11px] mt-0.5", active ? "text-white/90" : "text-muted-foreground")}>
+                          Online Consultation Session
+                        </div>
+                      </div>
+                      <span
+                        className={cn(
+                          "text-xs font-bold px-3 py-1 rounded-full shrink-0",
+                          active
+                            ? "bg-white text-[#D95B2F]"
+                            : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                        )}
+                      >
+                        {onlineSlots.length} {onlineSlots.length === 1 ? "Slot" : "Slots"} Available
+                      </span>
+                    </button>
+                  );
+                })()
+              )
+            ) : offlineSessions.length === 0 ? (
+              <div className="p-4 rounded-xl border border-border bg-muted/20 text-xs text-muted-foreground text-center">
+                No consultation sessions available for this date.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {offlineSessions.map((sess) => {
+                  const active = selectedSessionKey === sess.key;
+                  return (
+                    <button
+                      key={sess.key}
+                      type="button"
+                      disabled={!sess.isAvailable}
+                      onClick={() => {
+                        setSelectedSessionKey(sess.key);
+                        setSelectedTime(sess.label);
+                      }}
+                      className={cn(
+                        "w-full p-4 rounded-2xl border text-left transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-between gap-3",
+                        active
+                          ? "border-[#D95B2F] bg-[#D95B2F] text-white shadow-sm"
+                          : "border-border bg-white text-foreground hover:border-[#D95B2F]/50 hover:bg-orange-50/40"
+                      )}
+                    >
+                      <div>
+                        <div className={cn("text-sm font-bold", active ? "text-white" : "text-foreground")}>
+                          {sess.label}
+                        </div>
+                        <div className={cn("text-xs mt-0.5", active ? "text-white/90" : "text-muted-foreground")}>
+                          {sess.key === "morning" ? "Morning Consultation" : "Evening Consultation"}
+                        </div>
+                      </div>
+                      <span
+                        className={cn(
+                          "text-xs font-bold px-3 py-1 rounded-full shrink-0",
+                          active
+                            ? "bg-white text-[#D95B2F]"
+                            : sess.isAvailable
+                            ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            : "bg-red-50 text-red-600 border border-red-200"
+                        )}
+                      >
+                        {sess.isAvailable
+                          ? `${sess.remaining} ${
+                              sess.remaining === 1
+                                ? (sess.schedulingType === "TOKEN_BASED" ? "Token" : "Slot")
+                                : (sess.schedulingType === "TOKEN_BASED" ? "Tokens" : "Slots")
+                            } Available`
+                          : "Unavailable"}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
 
-        <div className="flex gap-3">
+        <div className="flex items-center justify-end gap-3 pt-4 border-t border-border/60">
           <button
             type="button"
             onClick={onClose}
-            className="flex-1 py-2.5 border border-border rounded-xl text-xs font-semibold text-muted-foreground hover:bg-muted transition-colors cursor-pointer"
+            className="px-5 py-2.5 border border-border rounded-xl text-xs font-semibold text-foreground bg-white hover:bg-muted/30 transition-colors cursor-pointer"
           >
             Cancel
           </button>
           <button
             type="button"
-            onClick={propose}
-            disabled={isSendDisabled}
-            className="flex-1 py-2.5 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-xs font-bold disabled:opacity-60 transition-colors shadow-sm cursor-pointer"
+            onClick={submitReschedule}
+            disabled={isSubmitDisabled}
+            className="px-5 py-2.5 bg-[#EA580C] hover:bg-[#D95B2F] text-white rounded-xl text-xs font-bold disabled:opacity-60 transition-colors shadow-sm cursor-pointer inline-flex items-center gap-1.5"
           >
-            {loading ? "Sending..." : "Send"}
+            {loading && <Loader2 size={13} className="animate-spin" />}
+            {loading ? "Rescheduling..." : "Reschedule"}
           </button>
         </div>
       </div>
     </div>
-
   );
 }
 
@@ -1098,165 +1208,114 @@ function BulkRescheduleModal({
   onClose: () => void;
   onCompleted: (updatedItems: any[]) => void;
 }) {
+  const today = todayIST();
   const [selectedIds, setSelectedIds] = useState<number[]>(() => pendingItems.map((a) => a.id));
-  const [opt1, setOpt1] = useState<{ date: string; time: string; slotId?: number }>({ date: "", time: "" });
-  const [opt2, setOpt2] = useState<{ date: string; time: string; slotId?: number }>({ date: "", time: "" });
-  const [slots1, setSlots1] = useState<Array<{ id?: number; label: string }>>([]);
-  const [slots2, setSlots2] = useState<Array<{ id?: number; label: string }>>([]);
-  const [loadingSlots1, setLoadingSlots1] = useState(false);
-  const [loadingSlots2, setLoadingSlots2] = useState(false);
+  const [patientSearch, setPatientSearch] = useState("");
+  const [targetDate, setTargetDate] = useState("");
+  const [selectedTime, setSelectedTime] = useState("");
+  const [selectedSlotId, setSelectedSlotId] = useState<number | undefined>(undefined);
+  const [selectedSessionKey, setSelectedSessionKey] = useState<"morning" | "evening" | undefined>(undefined);
+  const [onlineSlots, setOnlineSlots] = useState<Array<{ id: number; startTime: string; endTime: string; label: string; remaining?: number }>>([]);
+  const [onlineMode, setOnlineMode] = useState<"TIME_BASED" | "TOKEN_BASED">("TIME_BASED");
+  const [offlineSessions, setOfflineSessions] = useState<OfflineSessionOption[]>([]);
+  const [loadingSlots, setLoadingSlots] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const today = todayIST();
 
   useEffect(() => {
-    if (!opt1.date) {
-      setSlots1([]);
-      setOpt1((prev) => ({ ...prev, time: "", slotId: undefined }));
+    if (!targetDate) {
+      setOnlineSlots([]);
+      setOfflineSessions([]);
+      setSelectedTime("");
+      setSelectedSlotId(undefined);
+      setSelectedSessionKey(undefined);
       return;
     }
     let alive = true;
-    setLoadingSlots1(true);
+    setLoadingSlots(true);
     if (isOnline) {
-      fetchAvailableOnlineSlots(opt1.date)
-        .then((onlineSlots) => {
+      fetchAvailableOnlineSlots(targetDate)
+        .then(({ mode, slots }) => {
           if (!alive) return;
-          setSlots1(onlineSlots);
-          setOpt1((prev) => {
-            const match = onlineSlots.find((s) => s.label === prev.time);
-            return {
-              ...prev,
-              time: match ? match.label : onlineSlots[0]?.label || "",
-              slotId: match ? match.id : onlineSlots[0]?.id,
-            };
-          });
+          setOnlineMode(mode);
+          setOnlineSlots(slots);
+          setSelectedTime("");
+          setSelectedSlotId(undefined);
         })
         .finally(() => {
-          if (alive) setLoadingSlots1(false);
+          if (alive) setLoadingSlots(false);
         });
     } else {
-      fetchAvailableOfflineRanges(opt1.date)
-        .then((ranges) => {
+      fetchAvailableOfflineSessions(targetDate)
+        .then((sessions) => {
           if (!alive) return;
-          setSlots1(ranges.map((r) => ({ label: r })));
-          setOpt1((prev) => ({
-            ...prev,
-            time: ranges.includes(prev.time) ? prev.time : ranges[0] || "",
-          }));
+          setOfflineSessions(sessions);
+          setSelectedTime("");
+          setSelectedSessionKey(undefined);
         })
         .finally(() => {
-          if (alive) setLoadingSlots1(false);
+          if (alive) setLoadingSlots(false);
         });
     }
     return () => {
       alive = false;
     };
-  }, [opt1.date, isOnline]);
-
-  useEffect(() => {
-    if (!opt2.date) {
-      setSlots2([]);
-      setOpt2((prev) => ({ ...prev, time: "", slotId: undefined }));
-      return;
-    }
-    let alive = true;
-    setLoadingSlots2(true);
-    if (isOnline) {
-      fetchAvailableOnlineSlots(opt2.date)
-        .then((onlineSlots) => {
-          if (!alive) return;
-          setSlots2(onlineSlots);
-          setOpt2((prev) => {
-            const match = onlineSlots.find((s) => s.label === prev.time);
-            return {
-              ...prev,
-              time: match ? match.label : onlineSlots[0]?.label || "",
-              slotId: match ? match.id : onlineSlots[0]?.id,
-            };
-          });
-        })
-        .finally(() => {
-          if (alive) setLoadingSlots2(false);
-        });
-    } else {
-      fetchAvailableOfflineRanges(opt2.date)
-        .then((ranges) => {
-          if (!alive) return;
-          setSlots2(ranges.map((r) => ({ label: r })));
-          setOpt2((prev) => ({
-            ...prev,
-            time: ranges.includes(prev.time) ? prev.time : ranges[0] || "",
-          }));
-        })
-        .finally(() => {
-          if (alive) setLoadingSlots2(false);
-        });
-    }
-    return () => {
-      alive = false;
-    };
-  }, [opt2.date, isOnline]);
+  }, [targetDate, isOnline]);
 
   const toggleId = (id: number) => {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
-  async function proposeSelected() {
+  async function rescheduleSelected() {
     if (selectedIds.length === 0) {
       setError("Please select at least one pending patient.");
       return;
     }
-    if (!opt1.date) {
-      setError("Option 1 date is required.");
+    if (!targetDate) {
+      setError("Please select a new appointment date.");
       return;
     }
-    if (!opt1.time) {
-      setError("Option 1 time is required.");
+    if (targetDate < today) {
+      setError("Past dates are not allowed. Please select an upcoming date.");
       return;
     }
-    if (!opt2.date) {
-      setError("Option 2 date is required.");
+    if (isOnline && !selectedSlotId) {
+      setError("Please select an available online slot.");
       return;
     }
-    if (!opt2.time) {
-      setError("Option 2 time is required.");
+    if (isOnline && onlineMode === "TIME_BASED" && onlineSlots.length < selectedIds.length) {
+      setError(
+        `Only ${onlineSlots.length} online slot${onlineSlots.length === 1 ? "" : "s"} available for this date, but ${selectedIds.length} patients are selected.`
+      );
       return;
     }
-    if (opt1.date < today || opt2.date < today) {
-      setError("Past dates are not allowed. Please select upcoming dates.");
-      return;
+    if (isOnline && onlineMode === "TOKEN_BASED") {
+      const chosenSlot = onlineSlots.find((s) => s.id === selectedSlotId);
+      const rem = chosenSlot?.remaining ?? 0;
+      if (rem < selectedIds.length) {
+        setError(
+          `Only ${rem} online token${rem === 1 ? "" : "s"} available in this session, but ${selectedIds.length} patients are selected.`
+        );
+        return;
+      }
     }
-    const t1 = opt1.time.toLowerCase().replace(/[\s–-]+/g, "");
-    const t2 = opt2.time.toLowerCase().replace(/[\s–-]+/g, "");
-    if (opt1.date === opt2.date && (t1 === t2 || (opt1.slotId && opt1.slotId === opt2.slotId))) {
-      setError("Option 1 and Option 2 cannot have the same date and time range.");
+    if (!isOnline && !selectedTime) {
+      setError("Please select a consultation session.");
       return;
     }
 
     setError("");
     setLoading(true);
     try {
-      const payload = isOnline
-        ? {
-            option1: { date: opt1.date, time: opt1.time, slotId: opt1.slotId },
-            option2: { date: opt2.date, time: opt2.time, slotId: opt2.slotId },
-            dates: [
-              { date: opt1.date, time: opt1.time, slotId: opt1.slotId },
-              { date: opt2.date, time: opt2.time, slotId: opt2.slotId },
-            ],
-            type: "online",
-          }
-        : {
-            option1: { date: opt1.date, time: opt1.time },
-            option2: { date: opt2.date, time: opt2.time },
-            dates: [
-              { date: opt1.date, time: opt1.time },
-              { date: opt2.date, time: opt2.time },
-            ],
-          };
-
       const updatedItems: any[] = [];
-      for (const id of selectedIds) {
+      for (let i = 0; i < selectedIds.length; i++) {
+        const id = selectedIds[i];
+        const slot = isOnline
+          ? (onlineMode === "TOKEN_BASED" ? onlineSlots.find((s) => s.id === selectedSlotId) : onlineSlots[i])
+          : undefined;
+        const payload = isOnline
+          ? { date: targetDate, timeSlot: slot?.label || selectedTime, slotId: slot?.id || selectedSlotId, type: "online" }
+          : { date: targetDate, timeSlot: selectedTime, sessionName: selectedSessionKey };
         const url = isOnline ? `/online-appointments/admin/${id}/reschedule` : `/appointments/${id}/reschedule`;
         const updated = await apiFetch(url, {
           method: "PATCH",
@@ -1268,100 +1327,134 @@ function BulkRescheduleModal({
       onCompleted(updatedItems);
       onClose();
     } catch (e: any) {
-      setError(e?.message || "Failed to propose reschedule.");
+      setError(e?.message || "Failed to reschedule appointments.");
     } finally {
       setLoading(false);
     }
   }
 
-  const isSendDisabled =
-    loading || selectedIds.length === 0 || !opt1.date || !opt1.time || !opt2.date || !opt2.time;
+  const isSubmitDisabled =
+    loading || selectedIds.length === 0 || !targetDate || (isOnline ? !selectedSlotId : !selectedTime);
+
+  const filteredPendingItems = pendingItems.filter((a) => {
+    const q = patientSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (a.patientName || "").toLowerCase().includes(q);
+  });
+  const allSelected = pendingItems.length > 0 && selectedIds.length === pendingItems.length;
 
   return (
-    <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-      <div className="relative bg-white rounded-3xl shadow-2xl w-full max-w-lg p-6 max-h-[90vh] flex flex-col">
+    <div className="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+      <div className="relative bg-white rounded-3xl border border-[#EAE6DF] shadow-2xl w-full max-w-3xl p-6 max-h-[90vh] flex flex-col">
         <button
           type="button"
           onClick={onClose}
           disabled={loading}
           aria-label="Close reschedule dialog"
-          className="absolute top-4 right-4 p-1.5 rounded-full text-muted-foreground hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+          className="absolute top-5 right-5 p-1.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-gray-100 transition-colors cursor-pointer"
         >
           <X size={20} />
         </button>
 
-        <div className="pr-8 mb-4">
-          <h3 className="font-sans font-bold text-xl text-foreground">
-            Reschedule Pending Appointments
-          </h3>
-          <p className="text-xs text-muted-foreground mt-1">
-            {pendingItems.length} pending {pendingItems.length === 1 ? "patient" : "patients"} available to reschedule.
-          </p>
+        {/* Header */}
+        <div className="flex items-start gap-3.5 pr-8 mb-5">
+          <div className="w-10 h-10 rounded-full bg-[#FDF2EE] border border-[#F8D8CC] text-[#D95B2F] flex items-center justify-center shrink-0 mt-0.5">
+            <CalendarClock size={20} />
+          </div>
+          <div>
+            <h3 className="font-sans font-bold text-lg text-foreground leading-snug">
+              Reschedule Pending Appointments
+            </h3>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Select patients and choose a new date and time.
+            </p>
+          </div>
         </div>
 
         {error && (
-          <div className="mb-3 p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
+          <div className="mb-3 p-2.5 rounded-xl bg-white border border-gray-200 text-black text-xs font-medium">
             {error}
           </div>
         )}
 
-        <div className="overflow-y-auto pr-1 space-y-4 flex-1">
-          {/* Pending Patients Selection List */}
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-bold text-foreground">
-                Select Pending Patients ({selectedIds.length}/{pendingItems.length})
-              </span>
+        <div className="overflow-y-auto pr-1 space-y-5 flex-1">
+          {/* Selected Patients Card (NO tokens, NO Deselect All) */}
+          <div className="rounded-2xl border border-border overflow-hidden bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-[#FDF2EE] border-b border-[#F5E1D8]">
+              <div className="flex items-center gap-2 text-xs font-bold text-foreground">
+                <Users size={15} className="text-[#D95B2F]" />
+                <span>Selected Patients ({selectedIds.length})</span>
+              </div>
               {pendingItems.length > 0 && (
                 <button
                   type="button"
                   onClick={() => {
-                    if (selectedIds.length === pendingItems.length) {
-                      setSelectedIds([]);
-                    } else {
-                      setSelectedIds(pendingItems.map((a) => a.id));
-                    }
+                    if (allSelected) setSelectedIds([]);
+                    else setSelectedIds(pendingItems.map((a) => a.id));
                   }}
-                  className="text-xs font-semibold text-[#D95B2F] hover:underline cursor-pointer"
+                  className="flex items-center gap-2 text-xs font-semibold cursor-pointer"
                 >
-                  {selectedIds.length === pendingItems.length ? "Deselect All" : "Select All"}
+                  <span className={allSelected ? "text-[#D95B2F] font-bold" : "text-muted-foreground"}>
+                    Select All
+                  </span>
+                  <span
+                    className={cn(
+                      "w-4 h-4 rounded flex items-center justify-center border transition-colors",
+                      allSelected
+                        ? "bg-[#D95B2F] border-[#D95B2F] text-white"
+                        : "bg-white border-gray-300 text-transparent"
+                    )}
+                  >
+                    <Check size={11} strokeWidth={3} />
+                  </span>
                 </button>
               )}
             </div>
 
-            {pendingItems.length === 0 ? (
-              <div className="p-5 text-center rounded-2xl border border-border bg-muted/20 text-xs text-muted-foreground">
-                No pending appointments found.
+            {/* Search Input */}
+            <div className="p-2.5 border-b border-border/60 bg-white">
+              <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-border bg-muted/20 focus-within:border-[#D95B2F] focus-within:bg-white transition-colors">
+                <Search size={14} className="text-muted-foreground shrink-0" />
+                <input
+                  type="text"
+                  value={patientSearch}
+                  onChange={(e) => setPatientSearch(e.target.value)}
+                  placeholder="Search patient by name..."
+                  className="w-full bg-transparent text-xs text-foreground placeholder:text-muted-foreground outline-none"
+                />
+              </div>
+            </div>
+
+            {filteredPendingItems.length === 0 ? (
+              <div className="p-5 text-center text-xs text-muted-foreground">
+                {pendingItems.length === 0 ? "No pending appointments found." : "No patients match your search."}
               </div>
             ) : (
-              <div className="max-h-44 overflow-y-auto rounded-2xl border border-border divide-y divide-border/60">
-                {pendingItems.map((appt) => {
+              <div className="max-h-36 overflow-y-auto divide-y divide-border/60">
+                {filteredPendingItems.map((appt) => {
                   const checked = selectedIds.includes(appt.id);
                   return (
                     <label
                       key={appt.id}
                       className={cn(
-                        "flex items-center gap-3 px-3.5 py-2.5 cursor-pointer transition-colors",
-                        checked ? "bg-[#FDF2EE]/60" : "hover:bg-muted/20"
+                        "flex items-center justify-between gap-3 px-4 py-2.5 cursor-pointer transition-colors text-xs",
+                        checked ? "bg-[#FDF2EE]/40" : "hover:bg-muted/20"
                       )}
                     >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleId(appt.id)}
-                        className="w-4 h-4 accent-[#D95B2F] rounded cursor-pointer shrink-0"
-                      />
-                      <span className="bg-[#FDF2EE] text-[#D95B2F] font-mono font-semibold text-[11px] px-2 py-0.5 rounded-full shrink-0">
-                        {appt.patientCode || "—"}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs font-semibold text-foreground truncate">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleId(appt.id)}
+                          className="w-4 h-4 accent-[#D95B2F] rounded cursor-pointer shrink-0"
+                        />
+                        <span className="font-semibold text-foreground truncate">
                           {appt.patientName}
-                        </div>
-                        <div className="text-[11px] text-muted-foreground truncate">
-                          {appt.date ? fmtFull(appt.date) : "N/A"} {appt.timeSlot ? `· ${appt.timeSlot}` : ""}
-                        </div>
+                        </span>
                       </div>
+                      <span className="text-muted-foreground whitespace-nowrap shrink-0">
+                        {appt.date ? fmtFull(appt.date) : "N/A"}{appt.timeSlot ? ` • ${appt.timeSlot}` : ""}
+                      </span>
                     </label>
                   );
                 })}
@@ -1369,116 +1462,192 @@ function BulkRescheduleModal({
             )}
           </div>
 
-          {/* Option 1 */}
-          <div className="p-4 rounded-2xl border border-border bg-muted/10 space-y-3">
-            <span className="text-xs font-bold text-foreground uppercase tracking-wide">
-              Option 1
-            </span>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="text-[11px] font-medium text-muted-foreground mb-1 block">Date</label>
-                <DatePickerDMY
-                  min={today}
-                  value={opt1.date}
-                  onChange={(val) => setOpt1((prev) => ({ ...prev, date: val }))}
-                  required
-                />
-              </div>
-              <div>
-                <label className="text-[11px] font-medium text-muted-foreground mb-1 block">
-                  {isOnline ? "Available Online Time Slot" : "Time"}{" "}
-                  {loadingSlots1 && <span className="text-muted-foreground text-[10px]">(loading...)</span>}
-                </label>
-                <select
-                  disabled={!opt1.date || loadingSlots1}
-                  value={opt1.time}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    const found = slots1.find((s) => s.label === val);
-                    setOpt1((prev) => ({ ...prev, time: val, slotId: found?.id }));
-                  }}
-                  className="w-full border border-border bg-white rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-primary/20 cursor-pointer disabled:bg-muted/40 disabled:cursor-not-allowed"
-                >
-                  {!opt1.date ? (
-                    <option value="">Select date first</option>
-                  ) : slots1.length === 0 ? (
-                    <option value="">{isOnline ? "No available online slots" : "No available time slots"}</option>
-                  ) : (
-                    slots1.map((s, idx) => (
-                      <option key={s.id ?? idx} value={s.label}>
-                        {s.label}
-                      </option>
-                    ))
-                  )}
-                </select>
-              </div>
+          {/* 2-Column Date Calendar + Available Consultation Sessions */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
+            <div>
+              <label className="flex items-center gap-2 text-xs font-bold text-foreground mb-2.5">
+                <Calendar size={14} className="text-[#D95B2F]" />
+                <span>Select New Appointment Date</span>
+              </label>
+              <RescheduleCalendar
+                value={targetDate}
+                minDate={today}
+                onChange={(val) => setTargetDate(val)}
+              />
             </div>
-          </div>
 
-          {/* Option 2 */}
-          <div className="p-4 rounded-2xl border border-border bg-muted/10 space-y-3">
-            <span className="text-xs font-bold text-foreground uppercase tracking-wide">
-              Option 2
-            </span>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="text-[11px] font-medium text-muted-foreground mb-1 block">Date</label>
-                <DatePickerDMY
-                  min={today}
-                  value={opt2.date}
-                  onChange={(val) => setOpt2((prev) => ({ ...prev, date: val }))}
-                  required
-                />
+            <div>
+              <div className="flex items-center gap-2 text-xs font-bold text-foreground mb-2.5">
+                <Clock size={14} className="text-foreground" />
+                <span>
+                  {isOnline ? "Available Online Slots" : "Available Consultation Sessions"}{" "}
+                  {loadingSlots && <span className="text-[11px] font-normal text-muted-foreground">(checking...)</span>}
+                </span>
               </div>
-              <div>
-                <label className="text-[11px] font-medium text-muted-foreground mb-1 block">
-                  {isOnline ? "Available Online Time Slot" : "Time"}{" "}
-                  {loadingSlots2 && <span className="text-muted-foreground text-[10px]">(loading...)</span>}
-                </label>
-                <select
-                  disabled={!opt2.date || loadingSlots2}
-                  value={opt2.time}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    const found = slots2.find((s) => s.label === val);
-                    setOpt2((prev) => ({ ...prev, time: val, slotId: found?.id }));
-                  }}
-                  className="w-full border border-border bg-white rounded-xl px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-primary/20 cursor-pointer disabled:bg-muted/40 disabled:cursor-not-allowed"
-                >
-                  {!opt2.date ? (
-                    <option value="">Select date first</option>
-                  ) : slots2.length === 0 ? (
-                    <option value="">{isOnline ? "No available online slots" : "No available time slots"}</option>
-                  ) : (
-                    slots2.map((s, idx) => (
-                      <option key={s.id ?? idx} value={s.label}>
-                        {s.label}
-                      </option>
-                    ))
-                  )}
-                </select>
-              </div>
+
+              {isOnline ? (
+                onlineSlots.length === 0 ? (
+                  <div className="p-4 rounded-2xl border border-border bg-muted/20 text-xs text-muted-foreground text-center">
+                    No available online slots for this date.
+                  </div>
+                ) : onlineMode === "TOKEN_BASED" ? (
+                  <div className="space-y-2.5">
+                    {onlineSlots.map((slot) => {
+                      const active = selectedSlotId === slot.id;
+                      return (
+                        <button
+                          key={slot.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedSlotId(slot.id);
+                            setSelectedTime(slot.label);
+                          }}
+                          className={cn(
+                            "w-full p-4 rounded-2xl border text-left flex items-center justify-between gap-3 transition-all cursor-pointer",
+                            active
+                              ? "bg-[#D95B2F] text-white border-[#D95B2F] shadow-sm"
+                              : "bg-white text-foreground border-border hover:border-[#D95B2F]/50 hover:bg-orange-50/40"
+                          )}
+                        >
+                          <div>
+                            <div className="text-sm font-bold flex items-center gap-1.5">
+                              <span>{slot.label}</span>
+                            </div>
+                            <div className={cn("text-xs mt-1", active ? "text-white/90" : "text-muted-foreground")}>
+                              Online Token Session
+                            </div>
+                          </div>
+                          <span
+                            className={cn(
+                              "text-xs font-bold px-3 py-1 rounded-full shrink-0",
+                              active
+                                ? "bg-white text-[#D95B2F]"
+                                : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            )}
+                          >
+                            {slot.remaining ?? 0} {(slot.remaining ?? 0) === 1 ? "Token" : "Tokens"} Available
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  (() => {
+                    const sessionRange = `${fmtTime(onlineSlots[0].startTime)} – ${fmtTime(onlineSlots[onlineSlots.length - 1].endTime)}`;
+                    const active = Boolean(selectedSlotId && onlineSlots.some((s) => s.id === selectedSlotId));
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedSlotId(onlineSlots[0].id);
+                          setSelectedTime(onlineSlots[0].label);
+                        }}
+                        className={cn(
+                          "w-full p-4 rounded-2xl border text-left flex items-center justify-between gap-3 transition-all cursor-pointer",
+                          active
+                            ? "bg-[#D95B2F] text-white border-[#D95B2F] shadow-sm"
+                            : "bg-white text-foreground border-border hover:border-[#D95B2F]/50 hover:bg-orange-50/40"
+                        )}
+                      >
+                        <div>
+                          <div className="text-sm font-bold flex items-center gap-1.5">
+                            <Video size={14} className={active ? "text-white" : "text-[#D95B2F]"} />
+                            <span>{sessionRange}</span>
+                          </div>
+                          <div className={cn("text-xs mt-1", active ? "text-white/90" : "text-muted-foreground")}>
+                            Online Consultation Session
+                          </div>
+                        </div>
+                        <span
+                          className={cn(
+                            "text-xs font-bold px-3 py-1 rounded-full shrink-0",
+                            active
+                              ? "bg-white text-[#D95B2F]"
+                              : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                          )}
+                        >
+                          {onlineSlots.length} {onlineSlots.length === 1 ? "Slot" : "Slots"} Available
+                        </span>
+                      </button>
+                    );
+                  })()
+                )
+              ) : offlineSessions.length === 0 ? (
+                <div className="p-4 rounded-2xl border border-border bg-muted/20 text-xs text-muted-foreground text-center">
+                  No consultation sessions available for this date.
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {offlineSessions.map((sess) => {
+                    const active = selectedSessionKey === sess.key;
+                    return (
+                      <button
+                        key={sess.key}
+                        type="button"
+                        disabled={!sess.isAvailable}
+                        onClick={() => {
+                          setSelectedSessionKey(sess.key);
+                          setSelectedTime(sess.label);
+                        }}
+                        className={cn(
+                          "w-full p-4 rounded-2xl border text-left transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-between gap-3",
+                          active
+                            ? "border-[#D95B2F] bg-[#D95B2F] text-white shadow-sm"
+                            : "border-border bg-white text-foreground hover:border-[#D95B2F]/50 hover:bg-orange-50/40"
+                        )}
+                      >
+                        <div>
+                          <div className={cn("text-sm font-bold", active ? "text-white" : "text-foreground")}>
+                            {sess.label}
+                          </div>
+                          <div className={cn("text-xs mt-0.5", active ? "text-white/90" : "text-muted-foreground")}>
+                            {sess.key === "morning" ? "Morning Consultation" : "Evening Consultation"}
+                          </div>
+                        </div>
+                        <span
+                          className={cn(
+                            "text-xs font-bold px-3 py-1 rounded-full shrink-0",
+                            active
+                              ? "bg-white text-[#D95B2F]"
+                              : sess.isAvailable
+                              ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                              : "bg-red-50 text-red-600 border border-red-200"
+                          )}
+                        >
+                          {sess.isAvailable
+                            ? `${sess.remaining} ${
+                                sess.remaining === 1
+                                  ? (sess.schedulingType === "TOKEN_BASED" ? "Token" : "Slot")
+                                  : (sess.schedulingType === "TOKEN_BASED" ? "Tokens" : "Slots")
+                              } Available`
+                            : "Unavailable"}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         </div>
 
-        <div className="flex gap-3 pt-4 mt-2 border-t border-border/60">
+        <div className="flex items-center justify-end gap-3 pt-4 mt-4 border-t border-border/60">
           <button
             type="button"
             onClick={onClose}
             disabled={loading}
-            className="flex-1 py-2.5 border border-border rounded-xl text-xs font-semibold text-muted-foreground hover:bg-muted transition-colors cursor-pointer disabled:opacity-60"
+            className="px-6 py-2.5 border border-border rounded-full text-xs font-semibold text-foreground bg-white hover:bg-muted/30 transition-colors cursor-pointer disabled:opacity-60"
           >
             Cancel
           </button>
           <button
             type="button"
-            onClick={proposeSelected}
-            disabled={isSendDisabled}
-            className="flex-1 py-2.5 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-xs font-bold disabled:opacity-60 transition-colors shadow-sm cursor-pointer inline-flex items-center justify-center gap-1.5"
+            onClick={rescheduleSelected}
+            disabled={isSubmitDisabled}
+            className="px-7 py-2.5 bg-[#EA580C] hover:bg-[#D95B2F] text-white rounded-full text-xs font-bold disabled:opacity-60 transition-colors shadow-sm cursor-pointer inline-flex items-center gap-1.5"
           >
             {loading && <Loader2 size={13} className="animate-spin" />}
-            {loading ? "Sending..." : `Send (${selectedIds.length})`}
+            {loading ? "Rescheduling..." : "Reschedule"}
           </button>
         </div>
       </div>
@@ -1590,13 +1759,22 @@ function CancelConfirmModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-xs p-4">
-      <div className="bg-white rounded-2xl border border-[#EAE6DF] shadow-2xl w-full max-w-sm p-6 space-y-4">
-        <div className="flex items-center gap-3">
+      <div className="relative bg-white rounded-2xl border border-[#EAE6DF] shadow-2xl w-full max-w-sm p-6 space-y-4">
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={isCancelling}
+          aria-label="Close cancel dialog"
+          className="absolute top-4 right-4 p-1.5 rounded-full text-[#64748B] hover:text-[#1E293B] hover:bg-gray-100 transition-colors cursor-pointer disabled:opacity-50"
+        >
+          <X size={18} />
+        </button>
+        <div className="flex items-center gap-3 pr-8">
           <div className="w-10 h-10 rounded-full bg-red-50 text-red-600 flex items-center justify-center shrink-0">
             <XCircle size={18} />
           </div>
           <div>
-            <h3 className="text-base font-bold text-[#1E293B]">Cancel Appointment</h3>
+            <h3 className="text-base font-bold text-[#1E293B]">Cancel</h3>
             <p className="text-xs text-[#64748B]">
               {appt.patientName} &bull; {patientId}
             </p>
@@ -1618,16 +1796,16 @@ function CancelConfirmModal({
             disabled={isCancelling}
             className="px-4 py-2 rounded-xl border border-[#E5E2DC] text-xs font-semibold text-[#475569] hover:bg-[#FAF9F6] cursor-pointer disabled:opacity-60"
           >
-            Keep Appointment
+            Keep
           </button>
           <button
             type="button"
             onClick={() => onConfirm(appt)}
             disabled={isCancelling}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#D95B2F] hover:bg-[#D95B2F]/90 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
           >
             {isCancelling && <Loader2 size={13} className="animate-spin" />}
-            Cancel Appointment
+            Confirm
           </button>
         </div>
       </div>
@@ -1694,7 +1872,7 @@ function PrescriptionUpload({ apptId, prescription, onUploaded }: {
             )}
           </div>
           {err && (
-            <p className="text-xs text-red-600 bg-red-50 rounded-xl px-3 py-2 flex items-center gap-1.5">
+            <p className="text-xs text-black bg-white border border-gray-200 rounded-xl px-3 py-2 flex items-center gap-1.5">
               <AlertCircle size={11} />{err}
             </p>
           )}
@@ -1966,6 +2144,8 @@ function OnlineAppointmentsTable({
   appts,
   onJoinToggle,
   onRenotify,
+  onNextNotify,
+  notifyingId,
   onJoinCall,
   onPrescriptionClick,
   onCancel,
@@ -1984,6 +2164,8 @@ function OnlineAppointmentsTable({
   showTokenColumn?: boolean;
   onJoinToggle: (id: number, enable: boolean) => void;
   onRenotify: (id: number) => void;
+  onNextNotify: (id: number) => void;
+  notifyingId?: number | null;
   onJoinCall?: (appt: OnlineAppt) => void;
   onPrescriptionClick: (appt: OnlineAppt) => void;
   onCancel: (appt: OnlineAppt) => void;
@@ -2021,7 +2203,6 @@ function OnlineAppointmentsTable({
               <th className="py-3.5 px-4">Date & Time</th>
               {/* <th className="py-3.5 px-4">Type</th> */}
               <th className="py-3.5 px-4">Phone</th>
-              <th className="py-3.5 px-4">Payment</th>
               <th className="py-3.5 px-4">Status</th>
               <th className="py-3.5 px-4 text-left">Actions</th>
             </tr>
@@ -2103,10 +2284,11 @@ function OnlineAppointmentsTable({
                           🟢 Live Session
                         </span>
                       ) : (() => {
+                        const normalizedStatus = normalizeAppointmentStatus(appt.status);
                         const displayStatus =
-                          appt.status === "rescheduled" || appt.status === "reschedule_proposed"
+                          normalizedStatus === "rescheduled" || normalizedStatus === "reschedule_proposed"
                             ? "pending"
-                            : appt.status;
+                            : normalizedStatus;
                         return (
                           <span className={cn(
                             "text-[10px] font-bold tracking-wide px-2.5 py-0.5 rounded-full border capitalize",
@@ -2161,7 +2343,7 @@ function OnlineAppointmentsTable({
                                   className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-blue-100 text-blue-700 hover:bg-blue-200 border border-blue-200 transition-colors inline-flex items-center gap-1 cursor-pointer"
                                   title="Re-send chime + voice alert"
                                 >
-                                  <Bell size={11} /> Re-notify
+                                  <Bell size={11} /> Re-Notify
                                 </button>
                               )}
                               {(appt.joinEnabled || appt.status !== "completed") && (
@@ -2175,35 +2357,28 @@ function OnlineAppointmentsTable({
                                   )}
                                 >
                                   {appt.joinEnabled ? <Square size={12} /> : <Play size={12} />}
-                                  {appt.joinEnabled ? "End Session" : "Enable Join"}
+                                  {appt.joinEnabled ? "End Session" : "Call In"}
                                 </button>
                               )}
 
-                              {/* Upload / View Prescription Popup */}
-                              <button
-                                onClick={() => onPrescriptionClick(appt)}
-                                className={cn(
-                                  "px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors inline-flex items-center gap-1.5 cursor-pointer",
-                                  hasRx
-                                    ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
-                                    : "bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100"
+                              {/* Next Notify / Re-Notify — shown right after Call In for pending/confirmed online consultations */}
+                              {(appt.status === "pending" || appt.status === "confirmed") &&
+                                !appt.joinEnabled && (
+                                  <button
+                                    type="button"
+                                    disabled={notifyingId === appt.id}
+                                    onClick={() => onNextNotify(appt.id)}
+                                    className="px-3 py-1.5 rounded-xl text-xs font-bold border border-[#F5C2AF] bg-[#FDF2EE] text-[#D65A2F] hover:bg-[#FAE4DC] transition-colors inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                                    title={appt.nextNotifiedAt ? "Re-notify patient" : "Notify patient they are next"}
+                                  >
+                                    {notifyingId === appt.id ? (
+                                      <Loader2 size={12} className="animate-spin" />
+                                    ) : (
+                                      <Bell size={12} />
+                                    )}
+                                    <span>{appt.nextNotifiedAt ? "Re-Notify" : "Notify"}</span>
+                                  </button>
                                 )}
-                              >
-                                <ImageIcon size={12} />
-                                {hasRx ? "View Rx" : "Upload Rx"}
-                              </button>
-
-                              {/* Reset to Pending — only show when completed */}
-                              {appt.status === "completed" && (
-                                <button
-                                  onClick={() => onResetToPending(appt.id)}
-                                  className="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition-colors inline-flex items-center gap-1.5 cursor-pointer"
-                                  title="Reset appointment to pending"
-                                >
-                                  <RotateCcw size={12} />
-                                  <span>Reset to Pending</span>
-                                </button>
-                              )}
 
                               {/* Mark as Done — shown when pending or confirmed */}
                               {(appt.status === "pending" || appt.status === "confirmed") && (
@@ -2214,6 +2389,18 @@ function OnlineAppointmentsTable({
                                 >
                                   <CheckCircle2 size={12} />
                                   <span>Mark as Done</span>
+                                </button>
+                              )}
+
+                              {/* Reset to Pending — only show when completed */}
+                              {appt.status === "completed" && (
+                                <button
+                                  onClick={() => onResetToPending(appt.id)}
+                                  className="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+                                  title="Reset appointment to pending"
+                                >
+                                  <RotateCcw size={12} />
+                                  <span>Reset to Pending</span>
                                 </button>
                               )}
                             </>
@@ -2233,13 +2420,29 @@ function OnlineAppointmentsTable({
                   {isExpanded && (
                     <tr className="bg-muted/20">
                       <td colSpan={showTokenColumn ? 7 : 6} className="px-6 py-4 border-b border-border space-y-2 text-xs">
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                          
-                          {appt.patient.email && (
-                            <div>
-                              <span className="font-semibold text-foreground">Email: </span>
-                              <span className="text-muted-foreground">{appt.patient.email}</span>
-                            </div>
+                        <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
+                          <div className="text-xs">
+                            {appt.patient.email && (
+                              <>
+                                <span className="font-semibold text-foreground">Email: </span>
+                                <span className="text-muted-foreground">{appt.patient.email}</span>
+                              </>
+                            )}
+                          </div>
+                          {appt.status !== "cancelled" && (
+                            <button
+                              type="button"
+                              onClick={() => onPrescriptionClick(appt)}
+                              className={cn(
+                                "px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors inline-flex items-center gap-1.5 cursor-pointer shrink-0",
+                                hasRx
+                                  ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
+                                  : "bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100"
+                              )}
+                            >
+                              <ImageIcon size={12} />
+                              {hasRx ? "View Rx" : "Upload Rx"}
+                            </button>
                           )}
                         </div>
 
@@ -2284,7 +2487,6 @@ function OfflineAppointmentsTable({
   onApprove,
   onReschedule,
   onCancel,
-  onArrive,
   onPay,
   onSendToDoctor,
   onFollowUp,
@@ -2303,7 +2505,6 @@ function OfflineAppointmentsTable({
   onApprove: (id: number) => void;
   onReschedule: (appt: Appt) => void;
   onCancel: (appt: Appt) => void;
-  onArrive: (id: number) => void;
   onPay: (appt: Appt) => void;
   onSendToDoctor: (id: number) => void;
   onFollowUp: (appt: Appt) => void;
@@ -2421,12 +2622,13 @@ function OfflineAppointmentsTable({
                     {/* 6. Status */}
                     <td className="py-3.5 px-4 whitespace-nowrap">
                       {(() => {
+                        const normalizedStatus = normalizeAppointmentStatus(appt.status);
                         const displayStatus =
-                          appt.status === "confirmed" ||
-                          appt.status === "rescheduled" ||
-                          appt.status === "reschedule_proposed"
+                          normalizedStatus === "confirmed" ||
+                          normalizedStatus === "rescheduled" ||
+                          normalizedStatus === "reschedule_proposed"
                             ? "pending"
-                            : appt.status;
+                            : normalizedStatus;
                         return (
                           <span
                             className={cn(
@@ -2464,26 +2666,7 @@ function OfflineAppointmentsTable({
                             </>
                           ) : (
                             <>
-                              {(appt.status === "confirmed" || appt.status === "pending") && (
-                                <>
-                                  {!appt.arrivedAt && appt.date === todayDate && (
-                                    <button
-                                      disabled={updatingId === appt.id}
-                                      onClick={() => onArrive(appt.id)}
-                                      className="flex items-center gap-1.5 bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer disabled:opacity-50"
-                                    >
-                                      {updatingId === appt.id ? <Loader2 size={12} className="animate-spin" /> : <UserCheck size={12} />} Arrived
-                                    </button>
-                                  )}
-                                  <button
-                                    onClick={() => onCancel(appt)}
-                                    className="flex items-center gap-1.5 bg-red-500 hover:bg-red-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer"
-                                  >
-                                    <XCircle size={12} /> Cancel
-                                  </button>
-                                </>
-                              )}
-                              {(appt.status === "arrived" || (appt.status === "pending" && Boolean(appt.arrivedAt)) || (appt.isCompanion && appt.status !== "cancelled")) && appt.paymentStatus !== "paid" && (
+                              {(["pending", "confirmed", "booked", "rescheduled"].includes(normalizeAppointmentStatus(appt.status)) || (appt.isCompanion && appt.status !== "cancelled")) && appt.paymentStatus !== "paid" && (
                                 <button
                                   disabled={updatingId === appt.id}
                                   onClick={() => onPay(appt)}
@@ -2492,7 +2675,15 @@ function OfflineAppointmentsTable({
                                   <Banknote size={12} /> Mark Paid
                                 </button>
                               )}
-                              {appt.paymentStatus === "paid" && ["completed", "in_queue", "in_progress", "arrived"].includes(appt.status) && (
+                              {(appt.status === "confirmed" || appt.status === "pending" || appt.status === "rescheduled") && appt.paymentStatus !== "paid" && (
+                                <button
+                                  onClick={() => onCancel(appt)}
+                                  className="flex items-center gap-1.5 bg-red-500 hover:bg-red-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer"
+                                >
+                                  <XCircle size={12} /> Cancel
+                                </button>
+                              )}
+                              {appt.paymentStatus === "paid" && ["completed", "in_queue", "in_progress", "pending"].includes(normalizeAppointmentStatus(appt.status)) && (
                                 <button
                                   onClick={() => onPrintReceipt(appt)}
                                   className="flex items-center gap-1.5 bg-[#1a3d2b] hover:bg-[#15322a] text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer"
@@ -2506,7 +2697,7 @@ function OfflineAppointmentsTable({
                                   onClick={() => onSendToDoctor(appt.id)}
                                   className="flex items-center gap-1.5 bg-[#D95B2F] hover:bg-[#c04e26] text-white text-xs font-bold px-3 py-1.5 rounded-xl transition-colors shadow-sm cursor-pointer disabled:opacity-50"
                                 >
-                                  {updatingId === appt.id ? <Loader2 size={12} className="animate-spin" /> : <Send size={12} />} Send to Doctor
+                                  {updatingId === appt.id ? <Loader2 size={12} className="animate-spin" /> : <Send size={12} />} Consult Doctor
                                 </button>
                               )}
                               {appt.status === "in_progress" && (
@@ -2798,35 +2989,30 @@ export default function AdminAppointments() {
 
   // Real-time SSE stream for online appointment updates (joinEnabled, patientJoinedAt, status)
   useEffect(() => {
-    const es = new EventSource(`${BASE}/api/online-appointments/admin/stream`, { withCredentials: true });
-    es.addEventListener("appointment_updated", (e) => {
-      try {
-        const payload = JSON.parse((e as MessageEvent).data);
-        if (payload && payload.id) {
-          setOnlineAppts(prev => prev.map(a => {
-            if (a.id !== payload.id) return a;
-            return {
-              ...a,
-              ...(payload.joinEnabled !== undefined ? { joinEnabled: payload.joinEnabled } : {}),
-              ...(payload.status !== undefined ? { status: payload.status } : {}),
-              ...(payload.patientJoinedAt !== undefined ? { patientJoinedAt: payload.patientJoinedAt } : {}),
-            };
-          }));
-          if (payload.status) {
-            loadOnline();
+    return subscribeSse(`${BASE}/api/online-appointments/admin/stream`, {
+      appointment_updated: (e) => {
+        try {
+          const payload = JSON.parse(e.data);
+          if (payload && payload.id) {
+            setOnlineAppts(prev => prev.map(a => {
+              if (a.id !== payload.id) return a;
+              return {
+                ...a,
+                ...(payload.joinEnabled !== undefined ? { joinEnabled: payload.joinEnabled } : {}),
+                ...(payload.status !== undefined ? { status: payload.status } : {}),
+                ...(payload.patientJoinedAt !== undefined ? { patientJoinedAt: payload.patientJoinedAt } : {}),
+              };
+            }));
+            if (payload.status) {
+              loadOnline();
+            }
           }
-        }
-      } catch {}
+        } catch {}
+      },
+      new_online_appointment: () => {
+        loadOnline();
+      },
     });
-    es.addEventListener("new_online_appointment", () => {
-      loadOnline();
-    });
-    const closeEs = () => es.close();
-    window.addEventListener("pagehide", closeEs);
-    return () => {
-      window.removeEventListener("pagehide", closeEs);
-      es.close();
-    };
   }, [loadOnline]);
 
   // Real-time sync for offline appointments updated in In-House Admin or Doctor Portal
@@ -2890,6 +3076,36 @@ export default function AdminAppointments() {
     } catch { setOnlineErr("Reset to pending failed. Please try again."); }
   }
 
+  const [notifyingId, setNotifyingId] = useState<number | null>(null);
+
+  async function nextNotify(id: number) {
+    if (notifyingId === id) return;
+    setNotifyingId(id);
+    setOnlineErr("");
+    try {
+      const res = await fetch(`${BASE}/api/online-appointments/admin/${id}/next-notify`, {
+        method: "POST",
+        credentials: "include",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.message || "Failed to notify patient.");
+      }
+      setOnlineAppts(prev =>
+        prev.map(a =>
+          a.id === id
+            ? { ...a, nextNotifiedAt: data.nextNotifiedAt || new Date().toISOString() }
+            : a
+        )
+      );
+      toast({ title: "Patient notified successfully." });
+    } catch (err: any) {
+      setOnlineErr(err?.message || "Failed to notify patient. Please try again.");
+    } finally {
+      setNotifyingId(null);
+    }
+  }
+
   async function markDone(id: number) {
     try {
       await fetch(`${BASE}/api/online-appointments/admin/${id}/complete`, {
@@ -2928,20 +3144,6 @@ export default function AdminAppointments() {
     const updated = await apiFetch(`/appointments/${id}`, { method: "PATCH", body: JSON.stringify({ status: "confirmed" }) });
     mutate(updated);
     fetchAppts();
-  }
-  async function arrive(id: number) {
-    if (updatingId === id) return;
-    setUpdatingId(id);
-    setOfflineErr("");
-    try {
-      const updated = await apiFetch(`/appointments/${id}/arrive`, { method: "PATCH" });
-      mutate(updated);
-      await fetchAppts();
-    } catch (e: any) {
-      setOfflineErr(e?.message || "Could not mark appointment as arrived.");
-    } finally {
-      setUpdatingId(null);
-    }
   }
   async function sendToDoctor(id: number) {
     if (updatingId === id) return;
@@ -3089,6 +3291,8 @@ export default function AdminAppointments() {
     }
     const statusFiltered = filter === "all" ? list : list.filter(a => matchesStatusFilter(a.status, filter));
     return [...statusFiltered].sort((a, b) => {
+      const reschedTop = compareRescheduledPriority(a, b);
+      if (reschedTop !== 0) return reschedTop;
       const primary = compareAppointmentsByStatusAndDate(a.status, a.date, b.status, b.date);
       if (primary !== 0) return primary;
       if (offlineSessionFilter === "all") {
@@ -3111,23 +3315,9 @@ export default function AdminAppointments() {
 
   const sortedOnlineAppts = useMemo(() => {
     return [...onlineAppts].sort((a, b) => {
-      const dateA = a.slot?.date || "";
-      const dateB = b.slot?.date || "";
-      if (dateA !== dateB) return dateB.localeCompare(dateA);
-
-      const timeA = a.slot?.startTime || "";
-      const timeB = b.slot?.startTime || "";
-      if (timeA !== timeB) return timeA.localeCompare(timeB);
-
-      const numA = typeof a.tokenNumber === "number" ? a.tokenNumber : (a.token ? parseInt(String(a.token).replace(/\D/g, ""), 10) : null);
-      const numB = typeof b.tokenNumber === "number" ? b.tokenNumber : (b.token ? parseInt(String(b.token).replace(/\D/g, ""), 10) : null);
-
-      if (numA !== null && numB !== null) {
-        return numA - numB;
-      }
-      if (numA !== null) return -1;
-      if (numB !== null) return 1;
-
+      const tA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+      const tB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+      if (tA !== tB) return tA - tB;
       return a.id - b.id;
     });
   }, [onlineAppts]);
@@ -3143,10 +3333,7 @@ export default function AdminAppointments() {
     if (onlineDateFilter) {
       list = list.filter(a => a.slot?.date === onlineDateFilter);
     }
-    const statusFiltered = filter === "all" ? list : list.filter(a => matchesStatusFilter(a.status, filter));
-    return [...statusFiltered].sort((a, b) =>
-      compareAppointmentsByStatusAndDate(a.status, a.slot?.date, b.status, b.slot?.date)
-    );
+    return filter === "all" ? list : list.filter(a => matchesStatusFilter(a.status, filter));
   }, [typeFilteredOnline, filter, onlineDateFilter]);
 
   const pendingOfflineForBulk = useMemo(() => {
@@ -3557,6 +3744,8 @@ export default function AdminAppointments() {
               onAppointmentsVisible={markOnlineSeen}
               onJoinToggle={toggleJoin}
               onRenotify={renotify}
+              onNextNotify={nextNotify}
+              notifyingId={notifyingId}
               onJoinCall={appt => setAdminCall({ apptId: appt.id, patientName: appt.patient.name })}
               onPrescriptionClick={appt => setUploadModalAppt(appt)}
               onCancel={(onlineAppt) => {
@@ -3739,7 +3928,7 @@ export default function AdminAppointments() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             {/* Filter tabs */}
             <div className="flex flex-wrap items-center gap-2">
-              {["all", "pending", "arrived", "in_queue", "in_progress", "completed", "rescheduled", "cancelled"].map(s => (
+              {["all", "pending", "in_queue", "in_progress", "completed", "rescheduled", "cancelled"].map(s => (
                 <button key={s} onClick={() => handleFilterChange(s)}
                   className={cn("px-3.5 py-1.5 rounded-xl text-sm font-medium transition-all border capitalize cursor-pointer",
                     filter === s
@@ -3867,9 +4056,9 @@ export default function AdminAppointments() {
             ) : (
               <>
                 {offlineErr && (
-                  <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-700">
+                  <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-xs font-medium text-black shadow-xs">
                     <span>{offlineErr}</span>
-                    <button type="button" onClick={() => setOfflineErr("")} className="text-red-500 hover:text-red-700 cursor-pointer">
+                    <button type="button" onClick={() => setOfflineErr("")} className="text-gray-500 hover:text-black cursor-pointer">
                       <X size={14} />
                     </button>
                   </div>
@@ -3889,7 +4078,6 @@ export default function AdminAppointments() {
                 date: appt.date,
               })}
                 onDelete={(appt) => setDeletingOfflineAppt(appt)}
-                onArrive={arrive}
                 onPay={setPayModal}
                 onSendToDoctor={sendToDoctor}
                 updatingId={updatingId}

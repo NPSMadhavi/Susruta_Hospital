@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { AdminLayout } from "@/components/admin/AdminLayout";
+import { subscribeSse } from "@/lib/sse-manager";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Video, User, Calendar, Clock, RefreshCw, CheckCircle2, AlertCircle,
@@ -356,7 +357,7 @@ function ApptCard({ appt, onJoinToggle, onResetPending, onPrescriptionUploaded, 
                     : "bg-emerald-600 text-white hover:bg-emerald-700 shadow-emerald-200"
                 )}>
                 {toggling ? <Loader2 size={12} className="animate-spin" /> : appt.joinEnabled ? <Square size={12} /> : <Play size={12} />}
-                {appt.joinEnabled ? "End Session" : "Enable Join"}
+                {appt.joinEnabled ? "End Session" : "Call In"}
               </button>
             )}
 
@@ -517,14 +518,14 @@ export default function AdminOnlineAppointments() {
 
   // Real-time SSE listener for immediate appointment booking updates
   useEffect(() => {
-    const es = new EventSource(`${import.meta.env.BASE_URL.replace(/\/$/, "")}/api/online-appointments/admin/stream`, { withCredentials: true });
-    es.addEventListener("new_online_appointment", () => {
-      load(true);
+    return subscribeSse(`${import.meta.env.BASE_URL.replace(/\/$/, "")}/api/online-appointments/admin/stream`, {
+      new_online_appointment: () => {
+        load(true);
+      },
+      appointment_updated: () => {
+        load(true);
+      },
     });
-    es.addEventListener("appointment_updated", () => {
-      load(true);
-    });
-    return () => es.close();
   }, [load]);
 
   async function toggleJoin(id: number, enable: boolean) {

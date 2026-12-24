@@ -5,13 +5,34 @@ import path from "path";
 import fs from "fs";
 import router from "./routes";
 import { logger } from "./lib/logger";
+import { auditHttpMiddleware } from "./lib/audit-logger";
+import {
+  isOriginAllowed,
+  securityHeadersMiddleware,
+  httpsEnforcementMiddleware,
+  csrfProtectionMiddleware,
+  apiRateLimiter,
+} from "./lib/security";
 
 const app: Express = express();
 
 // Trust reverse proxy (Plesk Nginx / HTTPS terminating proxy)
 app.set("trust proxy", 1);
 
-app.use(cors({ origin: true, credentials: true }));
+app.use(httpsEnforcementMiddleware);
+app.use(securityHeadersMiddleware);
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (isOriginAllowed(origin)) {
+        callback(null, true);
+      } else {
+        callback(null, false);
+      }
+    },
+    credentials: true,
+  }),
+);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
@@ -39,7 +60,7 @@ app.use((req, res, next) => {
 // API ROUTES
 // ------------------------------------------------------------
 
-app.use("/api", router);
+app.use("/api", apiRateLimiter, csrfProtectionMiddleware, auditHttpMiddleware, router);
 
 // ------------------------------------------------------------
 // PRODUCTION FRONTEND
@@ -183,9 +204,8 @@ app.use(
       err?.message?.includes("password authentication failed")
     ) {
       res.status(500).json({
-        error: "database_auth_failed",
-        message:
-          "Database authentication failed. Please update your PostgreSQL password in .env file.",
+        error: "service_unavailable",
+        message: "Service temporarily unavailable. Please try again later.",
       });
       return;
     }
@@ -195,9 +215,8 @@ app.use(
       err?.message?.includes("connect ECONNREFUSED")
     ) {
       res.status(500).json({
-        error: "database_offline",
-        message:
-          "Could not connect to PostgreSQL server on localhost:5432. Please make sure PostgreSQL service is running.",
+        error: "service_unavailable",
+        message: "Service temporarily unavailable. Please try again later.",
       });
       return;
     }

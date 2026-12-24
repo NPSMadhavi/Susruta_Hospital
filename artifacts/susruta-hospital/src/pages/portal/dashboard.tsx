@@ -19,9 +19,14 @@ import { playAppointmentChime } from "@/lib/sound";
 import { BookingWizard } from "./BookingWizard";
 import { patientApi } from "@/lib/patient-api";
 import { apiFetch } from "@/lib/api-fetch";
+import { subscribeSse, isSseConnected, closeMatchingSseConnections } from "@/lib/sse-manager";
+import { useQueryClient } from "@tanstack/react-query";
 import { VideoCall, GuestLinkCard, CallDocumentUpload } from "@/components/VideoCall";
 import { useActiveCall } from "@/context/ActiveCallContext";
 import PatientProfile from "@/components/portal/PatientProfile";
+import { NotificationBell } from "@/components/portal/NotificationBell";
+import { RescheduleModal, type RescheduleTargetItem } from "@/components/portal/RescheduleModal";
+import { normalizeAppointmentStatus } from "@/lib/appointment-status";
 import { MedicalDocumentUploader } from "@/components/MedicalDocumentUploader";
 import { AdminPagination } from "@/components/admin/AdminPagination";
 import { extractDigitalPrescriptionData, parseMedicinesFromNotes } from "@/pages/doctor/appointments";
@@ -93,7 +98,7 @@ type PhysicalAppt = {
   prescription?: { photoObjectPath: string | null; notes: string | null; updatedAt: string } | null;
   documents?: DocFile[];
 };
-type Patient = { id: number; patientCode: string | null; name: string; age?: number | null; gender?: string | null; address?: string | null; email: string; phone?: string; emailVerified: boolean };
+type Patient = { id: number; patientCode: string | null; name: string; dateOfBirth?: string | null; age?: number | null; gender?: string | null; address?: string | null; avatarUrl?: string | null; email: string; phone?: string; emailVerified: boolean };
 type DirectCall = {
   id: number;
   status: string;
@@ -186,7 +191,6 @@ const STATUS_CONFIG: Record<string, { label: string; cls: string; }> = {
   rescheduled:         { label: "Rescheduled",         cls: "bg-orange-100 text-orange-800 border-orange-300" },
   reschedule_proposed: { label: "Rescheduled",         cls: "bg-orange-100 text-orange-800 border-orange-300" },
   reschedule_accepted: { label: "Reschedule Accepted", cls: "bg-purple-100 text-purple-800 border-purple-300" },
-  arrived:             { label: "Arrived",             cls: "bg-teal-100 text-teal-800 border-teal-300" },
   in_queue:            { label: "In Queue",            cls: "bg-indigo-100 text-indigo-800 border-indigo-300" },
   in_progress:         { label: "In Progress",         cls: "bg-orange-100 text-orange-800 border-orange-300" },
   completed:           { label: "Completed",           cls: "bg-green-100 text-green-800 border-green-300" },
@@ -232,8 +236,9 @@ function appointmentTime(item: AppointmentItem) {
 }
 
 function AppointmentStatus({ status }: { status: string }) {
-  const cfg = STATUS_CONFIG[status];
-  const label = cfg?.label || status.replace(/_/g, " ");
+  const normalized = normalizeAppointmentStatus(status);
+  const cfg = STATUS_CONFIG[normalized];
+  const label = cfg?.label || normalized.replace(/_/g, " ");
   const cls = cfg?.cls || "border-gray-200 bg-gray-100 text-gray-600";
   return (
     <span className={cn(
@@ -316,7 +321,7 @@ function RescheduleProposalChoiceCard({
       </p>
 
       {error && (
-        <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
+        <div className="p-2.5 rounded-xl bg-white border border-gray-200 text-black text-xs font-medium">
           {error}
         </div>
       )}
@@ -373,15 +378,20 @@ function AppointmentActions({
   onJoin,
   onViewPrescription,
   onOpenDocuments,
+  onReschedule,
 }: {
   item: AppointmentItem;
   onJoin: (id: number) => void;
   onViewPrescription?: (item: AppointmentItem) => void;
   onOpenDocuments?: (documents: ViewerDocument[], initialDocId: string) => void;
+  onReschedule?: (item: AppointmentItem) => void;
 }) {
   const [showDocsModal, setShowDocsModal] = useState(false);
   const online = item.type === "online" ? item.data : null;
-  const hasRx = hasAppointmentPrescription(item.data.prescription);
+  const hasRx = item.data.status === "completed" && hasAppointmentPrescription(item.data.prescription);
+  const canReschedule =
+    Boolean(onReschedule) &&
+    !["cancelled", "completed", "in_progress", "in_queue", "reschedule_proposed"].includes(item.data.status);
 
   useScrollLock(showDocsModal);
 
@@ -396,6 +406,16 @@ function AppointmentActions({
         >
           <Video size={13} className="shrink-0" />
           <span>Join Video Call</span>
+        </button>
+      )}
+      {canReschedule && (
+        <button
+          type="button"
+          onClick={() => onReschedule?.(item)}
+          className={PORTAL_ACTION_BTN_CLASS}
+        >
+          <Calendar size={13} className="shrink-0" />
+          <span>Reschedule</span>
         </button>
       )}
       <button
@@ -478,11 +498,13 @@ function AppointmentMobileCard({
   onJoin,
   onViewPrescription,
   onOpenDocuments,
+  onReschedule,
 }: {
   item: AppointmentItem;
   onJoin: (id: number) => void;
   onViewPrescription?: (item: AppointmentItem) => void;
   onOpenDocuments?: (documents: ViewerDocument[], initialDocId: string) => void;
+  onReschedule?: (item: AppointmentItem) => void;
 }) {
   return (
     <div className="rounded-2xl border border-[#eee8e3] bg-white p-3.5 sm:p-4 space-y-2.5 shadow-2xs">
@@ -500,8 +522,87 @@ function AppointmentMobileCard({
 
       {/* Bottom row: Right-aligned Actions */}
       <div className="flex items-center justify-end pt-2 border-t border-gray-100/80">
-        <AppointmentActions item={item} onJoin={onJoin} onViewPrescription={onViewPrescription} onOpenDocuments={onOpenDocuments} />
+        <AppointmentActions item={item} onJoin={onJoin} onViewPrescription={onViewPrescription} onOpenDocuments={onOpenDocuments} onReschedule={onReschedule} />
       </div>
+    </div>
+  );
+}
+
+function NextNotifyPopup({
+  doctorName,
+  onClose,
+}: {
+  doctorName: string;
+  onClose: () => void;
+}) {
+  useScrollLock(true);
+
+  return (
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs overscroll-contain select-none font-['DM_Sans',sans-serif]"
+      style={{ touchAction: "none" }}
+      onTouchMove={(e) => {
+        if (e.target === e.currentTarget) e.preventDefault();
+      }}
+      onWheel={(e) => {
+        if (e.target === e.currentTarget) e.preventDefault();
+      }}
+    >
+      <motion.div
+        onClick={(e) => e.stopPropagation()}
+        initial={{ opacity: 0, scale: 0.94, y: 10 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.94, y: 10 }}
+        transition={{ duration: 0.2, ease: "easeOut" }}
+        className="relative bg-white w-full max-w-[400px] rounded-[20px] shadow-2xl p-6 sm:p-7 text-center overscroll-contain select-text"
+        style={{ touchAction: "auto" }}
+      >
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close notification"
+          className="absolute top-4 right-4 p-1.5 rounded-full text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors cursor-pointer"
+        >
+          <X size={18} />
+        </button>
+
+        <motion.div
+          initial={{ rotate: -10 }}
+          animate={{ rotate: [0, -10, 10, -6, 6, 0] }}
+          transition={{ duration: 0.7, delay: 0.1 }}
+          className="w-16 h-16 rounded-full bg-[#FDF2EE] flex items-center justify-center mx-auto mb-4"
+        >
+          <Bell size={28} className="text-[#D65A2F]" />
+        </motion.div>
+
+        <h2 className="text-[24px] font-bold text-[#111827] leading-tight mb-2">
+          You&apos;re Next!
+        </h2>
+        <p className="text-[14px] text-[#64748B] leading-relaxed mb-5">
+          Your online consultation is coming up next. Please get ready and stay available.
+        </p>
+
+        <div className="bg-[#F8F9FA] rounded-2xl p-3.5 flex items-center gap-3 text-left mb-5 border border-gray-100">
+          <div className="w-10 h-10 rounded-full bg-white flex items-center justify-center text-[#D65A2F] shadow-2xs shrink-0">
+            <Video size={18} />
+          </div>
+          <div className="min-w-0">
+            <p className="text-sm font-bold text-[#111827] truncate">
+              {doctorName || "Dr. P. Murali Krishna"}
+            </p>
+            <p className="text-xs text-[#64748B]">Online Consultation</p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={onClose}
+          className="w-full py-3.5 rounded-xl bg-[#D65A2F] hover:bg-[#c24f27] text-white font-bold text-sm transition-colors shadow-sm cursor-pointer"
+        >
+          Got it
+        </button>
+      </motion.div>
     </div>
   );
 }
@@ -813,7 +914,7 @@ function DonationPopup({
               </div>
 
               {error && (
-                <div className="flex items-center gap-2 text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2 text-xs sm:text-sm break-words [overflow-wrap:anywhere]">
+                <div className="flex items-center gap-2 text-black bg-white border border-gray-200 rounded-xl px-3.5 py-2 text-xs sm:text-sm break-words [overflow-wrap:anywhere]">
                   <AlertCircle size={14} className="shrink-0 text-red-500" />
                   <span className="min-w-0">{error}</span>
                 </div>
@@ -863,6 +964,7 @@ export default function PatientDashboard() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [joinPopup, setJoinPopup] = useState<{ apptId: number } | null>(null);
+  const [nextNotifyPopup, setNextNotifyPopup] = useState<{ apptId: number; doctorName: string } | null>(null);
   const [directCall, setDirectCall] = useState<DirectCall | null>(null);
   const [directCallPopup, setDirectCallPopup] = useState<DirectCall | null>(null);
   const [donationPopup, setDonationPopup] = useState<{ apptId: number; qrObjectPath: string | null } | null>(null);
@@ -887,6 +989,16 @@ export default function PatientDashboard() {
   const portalPageSize = isMobile ? PORTAL_MOBILE_PAGE_SIZE : PORTAL_PAGE_SIZE;
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   useScrollLock(mobileNavOpen);
+  const [rescheduleTarget, setRescheduleTarget] = useState<RescheduleTargetItem | null>(null);
+  const openReschedule = (item: AppointmentItem) => {
+    setRescheduleTarget({
+      id: item.data.id,
+      type: item.type,
+      date: item.date,
+      timeLabel: appointmentTime(item),
+      schedulingType: (item.data as any).schedulingType,
+    });
+  };
   const [sidebarTab, setSidebarTab] = useState<"dashboard" | "appointments" | "prescriptions" | "docs" | "profile">("dashboard");
 
   const selectSidebarTab = (tab: typeof sidebarTab) => {
@@ -1307,6 +1419,7 @@ export default function PatientDashboard() {
 
   const loadData = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
+    let meLoaded = false;
     try {
       // 1. Verify patient session first before firing other queries
       const meRes = await apiFetch(`${BASE}/api/patient/me`);
@@ -1319,6 +1432,7 @@ export default function PatientDashboard() {
         nav("/portal", { replace: true });
         return;
       }
+      meLoaded = true;
       setPatient(me);
       setLoadError("");
 
@@ -1330,16 +1444,35 @@ export default function PatientDashboard() {
         apiFetch(`${BASE}/api/patient/documents`).then(r => r.ok ? r.json() : Promise.reject(new Error("documents_unavailable"))),
         apiFetch(`${BASE}/api/direct-calls/patient/active`).then(r => r.ok ? r.json() : Promise.reject(new Error("calls_unavailable"))),
       ]);
-      if (onlineRes.status === "rejected" && physicalRes.status === "rejected") {
-        throw onlineRes.reason || physicalRes.reason;
-      }
       const myOnline = onlineRes.status === "fulfilled" ? onlineRes.value : null;
       const myPhysical = physicalRes.status === "fulfilled" ? physicalRes.value : null;
       const settings = settingsRes.status === "fulfilled" ? settingsRes.value : null;
       const myDocs = docsRes.status === "fulfilled" ? docsRes.value : null;
       const activeDirect = directRes.status === "fulfilled" ? directRes.value : null;
 
-      if (myOnline) setOnlineAppts(myOnline);
+      if (onlineRes.status === "rejected" && physicalRes.status === "rejected") {
+        const reason = onlineRes.reason || physicalRes.reason;
+        setLoadError(reason instanceof Error && reason.name === "TimeoutError"
+          ? "The server took too long to respond. Check your connection and try again."
+          : "Some appointment data could not be loaded. Please try again.");
+      }
+
+      if (myOnline) {
+        setOnlineAppts(myOnline);
+        const todayStr = todayIST();
+        const pendingNextNotify = myOnline.find((a: any) => {
+          if (!a?.nextNotifiedAt || a?.slot?.date !== todayStr) return false;
+          if (a.joinEnabled || !["pending", "confirmed"].includes(a.status)) return false;
+          if (!a.nextNotifyAckAt) return true;
+          return new Date(a.nextNotifiedAt).getTime() > new Date(a.nextNotifyAckAt).getTime();
+        });
+        if (pendingNextNotify && !isCallActive) {
+          setNextNotifyPopup({
+            apptId: pendingNextNotify.id,
+            doctorName: pendingNextNotify.doctorName || "Dr. P. Murali Krishna",
+          });
+        }
+      }
       if (myPhysical) setPhysicalAppts(myPhysical);
       if (myDocs) setPatientDocs(myDocs);
       if (directRes.status === "fulfilled") setDirectCall(activeDirect ?? null);
@@ -1358,11 +1491,13 @@ export default function PatientDashboard() {
         }
       }
     } catch (err) {
-      setPatient(null);
-      setOnlineAppts([]);
-      setPhysicalAppts([]);
-      setPatientDocs([]);
-      setDirectCall(null);
+      if (!meLoaded) {
+        setPatient(null);
+        setOnlineAppts([]);
+        setPhysicalAppts([]);
+        setPatientDocs([]);
+        setDirectCall(null);
+      }
       setLoadError(err instanceof Error && err.name === "TimeoutError"
         ? "The server took too long to respond. Check your connection and try again."
         : "We couldn’t load your patient information. Please try again.");
@@ -1375,83 +1510,102 @@ export default function PatientDashboard() {
 
   useEffect(() => {
     if (!patient?.id) return;
-    const es = new EventSource(`${BASE}/api/patient/sse`, { withCredentials: true });
-
-    es.addEventListener("join_enabled", (e) => {
-      try {
-        const data = JSON.parse((e as MessageEvent).data) as { apptId: number; roomName: string; guestToken?: string | null };
-        if (!isCallActive && activeCallRef.current?.apptId !== data.apptId) {
-          playChime();
-          setJoinPopup({ apptId: data.apptId });
+    const sseUrl = `${BASE}/api/patient/sse`;
+    const unsubscribe = subscribeSse(sseUrl, {
+      join_enabled: (e) => {
+        try {
+          const data = JSON.parse(e.data) as { apptId: number; roomName: string; guestToken?: string | null };
+          if (!isCallActive && activeCallRef.current?.apptId !== data.apptId) {
+            playChime();
+            setJoinPopup({ apptId: data.apptId });
+          }
+          setOnlineAppts(prev => prev.map(a =>
+            a.id === data.apptId ? { ...a, joinEnabled: true, status: "confirmed" } : a
+          ));
+        } catch (err) {
+          console.error("[Patient SSE] join_enabled error:", err);
         }
-        setOnlineAppts(prev => prev.map(a =>
-          a.id === data.apptId ? { ...a, joinEnabled: true, status: "confirmed" } : a
-        ));
-      } catch (err) {
-        console.error("[Patient SSE] join_enabled error:", err);
-      }
-    });
-
-    es.addEventListener("session_ended", (e) => {
-      try {
-        const data = JSON.parse((e as MessageEvent).data) as { apptId: number; qrObjectPath?: string | null };
-        setJoinPopup(prev => prev?.apptId === data.apptId ? null : prev);
-        if (activeCallRef.current?.apptId === data.apptId) {
-          endCall();
-          setDonationPopup({ apptId: data.apptId, qrObjectPath: data.qrObjectPath || phonepeQrRef.current });
+      },
+      session_ended: (e) => {
+        try {
+          const data = JSON.parse(e.data) as { apptId: number; qrObjectPath?: string | null };
+          setJoinPopup(prev => prev?.apptId === data.apptId ? null : prev);
+          if (activeCallRef.current?.apptId === data.apptId) {
+            endCall();
+            setDonationPopup({ apptId: data.apptId, qrObjectPath: data.qrObjectPath || phonepeQrRef.current });
+          }
+          setOnlineAppts(prev => prev.map(a =>
+            a.id === data.apptId ? { ...a, joinEnabled: false, status: "completed" } : a
+          ));
+        } catch (err) {
+          console.error("[Patient SSE] session_ended error:", err);
         }
-        setOnlineAppts(prev => prev.map(a =>
-          a.id === data.apptId ? { ...a, joinEnabled: false, status: "completed" } : a
-        ));
-      } catch (err) {
-        console.error("[Patient SSE] session_ended error:", err);
-      }
-    });
-
-    es.addEventListener("direct_call_started", (e) => {
-      try {
-        const data = JSON.parse((e as MessageEvent).data) as DirectCall;
-        if (!isCallActive && activeCallRef.current?.directCallId !== data.id) {
-          playChime();
-          setDirectCall(data);
-          setDirectCallPopup(data);
+      },
+      direct_call_started: (e) => {
+        try {
+          const data = JSON.parse(e.data) as DirectCall;
+          if (!isCallActive && activeCallRef.current?.directCallId !== data.id) {
+            playChime();
+            setDirectCall(data);
+            setDirectCallPopup(data);
+          }
+        } catch (err) {
+          console.error("[Patient SSE] direct_call_started error:", err);
         }
-      } catch (err) {
-        console.error("[Patient SSE] direct_call_started error:", err);
-      }
-    });
-
-    es.addEventListener("direct_call_ended", (e) => {
-      try {
-        const data = JSON.parse((e as MessageEvent).data) as { callId: number };
-        setDirectCallPopup(prev => prev?.id === data.callId ? null : prev);
-        if (activeCallRef.current?.directCallId === data.callId) {
-          endCall();
+      },
+      direct_call_ended: (e) => {
+        try {
+          const data = JSON.parse(e.data) as { callId: number };
+          setDirectCallPopup(prev => prev?.id === data.callId ? null : prev);
+          if (activeCallRef.current?.directCallId === data.callId) {
+            endCall();
+          }
+          setDirectCall(prev => prev?.id === data.callId ? null : prev);
+        } catch (err) {
+          console.error("[Patient SSE] direct_call_ended error:", err);
         }
-        setDirectCall(prev => prev?.id === data.callId ? null : prev);
-      } catch (err) {
-        console.error("[Patient SSE] direct_call_ended error:", err);
-      }
+      },
+      next_notify: (e) => {
+        try {
+          const data = JSON.parse(e.data) as {
+            apptId: number;
+            doctorName: string;
+            notifiedAt: string;
+          };
+          if (!isCallActive) {
+            playAppointmentChime();
+            setNextNotifyPopup({
+              apptId: data.apptId,
+              doctorName: data.doctorName || "Dr. P. Murali Krishna",
+            });
+          }
+        } catch (err) {
+          console.error("[Patient SSE] next_notify error:", err);
+        }
+      },
+      appointment_updated: () => {
+        loadData(true);
+      },
     });
 
-    es.addEventListener("appointment_updated", () => {
-      loadData(true);
-    });
-
+    // Fallback poll only when SSE is disconnected
     const pollInterval = setInterval(() => {
-      loadData(true);
-    }, 30000);
+      if (!isSseConnected(sseUrl)) {
+        loadData(true);
+      }
+    }, 60_000);
 
-    const closeEs = () => es.close();
-    window.addEventListener("pagehide", closeEs);
     return () => {
-      window.removeEventListener("pagehide", closeEs);
-      es.close();
+      unsubscribe();
       clearInterval(pollInterval);
     };
   }, [patient?.id, loadData]);
 
+  const queryClient = useQueryClient();
+
   async function logout() {
+    closeMatchingSseConnections("/api/patient/", true);
+    queryClient.clear();
     try {
       await fetch(`${BASE}/api/patient/logout`, { method: "POST", credentials: "include" });
     } catch (err) {
@@ -1537,6 +1691,7 @@ export default function PatientDashboard() {
   const allApptsForRx = [
     ...onlineAppts.map(a => ({
       id: a.id,
+      status: a.status,
       type: "online" as const,
       slot: a.slot,
       apptDate: a.slot.date,
@@ -1546,6 +1701,7 @@ export default function PatientDashboard() {
     })),
     ...physicalAppts.map(a => ({
       id: a.id,
+      status: a.status,
       type: "offline" as const,
       slot: { id: 0, date: a.date, startTime: "", endTime: "" },
       apptDate: a.date,
@@ -1556,7 +1712,7 @@ export default function PatientDashboard() {
   ];
 
   const prescriptions = allApptsForRx
-    .filter(a => hasAppointmentPrescription(a.prescription))
+    .filter(a => a.status === "completed" && hasAppointmentPrescription(a.prescription))
     .sort((a, b) => (b.apptDate || "").localeCompare(a.apptDate || ""));
   prescriptionsRef.current = prescriptions;
 
@@ -1611,6 +1767,20 @@ export default function PatientDashboard() {
             onSuccess={() => loadData()}
           />
         )}
+        {!isCallActive && nextNotifyPopup && (
+          <NextNotifyPopup
+            doctorName={nextNotifyPopup.doctorName}
+            onClose={() => {
+              const ackId = nextNotifyPopup.apptId;
+              setNextNotifyPopup(null);
+              fetch(`${BASE}/api/online-appointments/${ackId}/next-notify-ack`, {
+                method: "POST",
+                credentials: "include",
+              }).catch(() => {});
+            }}
+          />
+        )}
+
         {!isCallActive && joinPopup && (
           <JoinPopup
             apptId={joinPopup.apptId}
@@ -1931,14 +2101,36 @@ export default function PatientDashboard() {
                   </span> */}
                 </div>
               </div>
-              {patient?.emailVerified && (
-                <button
-                  onClick={openBooking}
-                  className="bg-[#D95B2F] hover:bg-[#C84F27] text-white px-6 py-3 rounded-xl font-bold text-sm shadow-md transition-all flex items-center gap-2 active:scale-95"
-                >
-                  Book Appointment
-                </button>
-              )}
+              <div className="flex items-center gap-2.5 shrink-0">
+                {patient?.emailVerified && (
+                  <button
+                    onClick={openBooking}
+                    className="bg-[#D95B2F] hover:bg-[#C84F27] text-white px-6 py-3 rounded-xl font-bold text-sm shadow-md transition-all flex items-center gap-2 active:scale-95 cursor-pointer"
+                  >
+                    Book Appointment
+                  </button>
+                )}
+                <NotificationBell
+                  onNavigate={(navTarget) => {
+                    if (!navTarget) return;
+                    if (navTarget.startsWith("prescriptions")) {
+                      setSidebarTab("prescriptions");
+                    } else if (navTarget.startsWith("reschedule:")) {
+                      const [, targetType, targetIdStr] = navTarget.split(":");
+                      const targetId = Number(targetIdStr);
+                      setSidebarTab("appointments");
+                      const match = allAppointments.find(
+                        (a) => a.data.id === targetId && (targetType === "online" ? a.type === "online" : a.type === "physical")
+                      );
+                      if (match) openReschedule(match);
+                    } else if (navTarget.startsWith("appointments")) {
+                      setSidebarTab("appointments");
+                    } else {
+                      setSidebarTab("dashboard");
+                    }
+                  }}
+                />
+              </div>
             </div>
 
             {/* Top 3 Metric Summary Cards */}
@@ -2068,6 +2260,15 @@ export default function PatientDashboard() {
                 )
               ) : (
                 <AppointmentStatus status={status} />
+              )}
+              {!["cancelled", "completed", "in_progress", "in_queue", "reschedule_proposed"].includes(status) && (
+                <button
+                  type="button"
+                  onClick={() => openReschedule(item)}
+                  className="px-3 py-1.5 rounded-full border border-[#D95B2F]/40 bg-orange-50/70 hover:bg-orange-100 text-[#D95B2F] text-xs font-bold transition-colors cursor-pointer shrink-0"
+                >
+                  Reschedule
+                </button>
               )}
             </div>
           </div>
@@ -2199,14 +2400,36 @@ export default function PatientDashboard() {
           <div className="space-y-8 animate-in fade-in duration-200 w-full">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <h1 className="text-3xl font-bold font-sans text-gray-900">My Appointments</h1>
-              {patient?.emailVerified && (
-                <button
-                  onClick={openBooking}
-                  className="bg-[#D95B2F] hover:bg-[#C84F27] text-white px-6 py-3 rounded-xl font-bold text-sm shadow-md transition-all flex items-center gap-2 active:scale-95"
-                >
-                  Book Appointment
-                </button>
-              )}
+              <div className="flex items-center gap-2.5 shrink-0">
+                {patient?.emailVerified && (
+                  <button
+                    onClick={openBooking}
+                    className="bg-[#D95B2F] hover:bg-[#C84F27] text-white px-6 py-3 rounded-xl font-bold text-sm shadow-md transition-all flex items-center gap-2 active:scale-95"
+                  >
+                    Book Appointment
+                  </button>
+                )}
+                <NotificationBell
+                  onNavigate={(navTarget) => {
+                    if (!navTarget) return;
+                    if (navTarget.startsWith("prescriptions")) {
+                      setSidebarTab("prescriptions");
+                    } else if (navTarget.startsWith("reschedule:")) {
+                      const [, targetType, targetIdStr] = navTarget.split(":");
+                      const targetId = Number(targetIdStr);
+                      setSidebarTab("appointments");
+                      const match = allAppointments.find(
+                        (a) => a.data.id === targetId && (targetType === "online" ? a.type === "online" : a.type === "physical")
+                      );
+                      if (match) openReschedule(match);
+                    } else if (navTarget.startsWith("appointments")) {
+                      setSidebarTab("appointments");
+                    } else {
+                      setSidebarTab("dashboard");
+                    }
+                  }}
+                />
+              </div>
                      </div>
             <section aria-labelledby="upcoming-appointments-heading">
               <h2 id="upcoming-appointments-heading" className="mb-[18px] flex items-center gap-3 text-[18px] sm:text-[20px] font-bold leading-5 text-[#242424]"> Upcoming Appointments</h2>
@@ -2227,6 +2450,7 @@ export default function PatientDashboard() {
                         onJoin={handleJoinCall}
                         onViewPrescription={handleViewApptRx}
                         onOpenDocuments={(documents, initialDocId) => setViewerState({ documents, initialDocId })}
+                        onReschedule={openReschedule}
                       />
                     )
                   ))}
@@ -2276,6 +2500,7 @@ export default function PatientDashboard() {
                             onJoin={handleJoinCall}
                             onViewPrescription={handleViewApptRx}
                             onOpenDocuments={(documents, initialDocId) => setViewerState({ documents, initialDocId })}
+                            onReschedule={openReschedule}
                           />
                         </div>
                       </div>
@@ -2305,6 +2530,7 @@ export default function PatientDashboard() {
                       onJoin={handleJoinCall}
                       onViewPrescription={handleViewApptRx}
                       onOpenDocuments={(documents, initialDocId) => setViewerState({ documents, initialDocId })}
+                      onReschedule={openReschedule}
                     />
                   ))}
                   {pastAppts.length === 0 && (
@@ -2345,7 +2571,7 @@ export default function PatientDashboard() {
                           <td className="whitespace-nowrap px-[18px] py-3.5">{appointmentTime(item)}</td>
                           <td className="px-[18px] py-3.5 text-[14px]">{item.type === "online" ? "Online Consultation" : "Offline Consultation"}</td>
                           <td className="px-[18px] py-3.5"><AppointmentStatus status={item.data.status} /></td>
-                          <td className="px-[18px] py-3.5 min-w-[176px] text-left"><AppointmentActions item={item} onJoin={handleJoinCall} onViewPrescription={handleViewApptRx} onOpenDocuments={(documents, initialDocId) => setViewerState({ documents, initialDocId })} /></td>
+                          <td className="px-[18px] py-3.5 min-w-[176px] text-left"><AppointmentActions item={item} onJoin={handleJoinCall} onViewPrescription={handleViewApptRx} onOpenDocuments={(documents, initialDocId) => setViewerState({ documents, initialDocId })} onReschedule={openReschedule} /></td>
                         </tr>
                       ))}
                       {pastAppts.length === 0 && <tr><td colSpan={5} className="p-5 text-center text-sm text-gray-500">No past appointments</td></tr>}
@@ -2371,7 +2597,7 @@ export default function PatientDashboard() {
               <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
                 <label className="flex h-[44px] w-full items-center gap-4 rounded-xl border border-[#cfd5c9] bg-white px-3.5 sm:w-[298px]">
                   <Search size={17} className="shrink-0 text-[#62685f]" />
-                  <input type="search" value={prescriptionSearch} onChange={event => { setPrescriptionSearch(event.target.value); setPrescriptionPage(1); }} aria-label="Search prescriptions by title, date or doctor" placeholder="Search title, date, doctor..." className="min-w-0 flex-1 bg-transparent text-sm text-gray-900 outline-none placeholder:text-[#777]" />
+                  <input type="search" value={prescriptionSearch} onChange={event => { setPrescriptionSearch(event.target.value); setPrescriptionPage(1); }} aria-label="Search prescriptions by title, date or doctor" placeholder="Search" className="min-w-0 flex-1 bg-transparent text-sm text-gray-900 outline-none placeholder:text-[#777]" />
                 </label>
                 {patient?.emailVerified && (
                   <button
@@ -2498,7 +2724,7 @@ export default function PatientDashboard() {
               <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
                 <label className="flex h-[44px] w-full items-center gap-4 rounded-xl border border-[#cfd5c9] bg-white px-3.5 sm:w-[298px]">
                   <Search size={17} className="shrink-0 text-[#62685f]" />
-                  <input type="search" value={documentSearch} onChange={event => { setDocumentSearch(event.target.value); setDocumentPage(1); }} aria-label="Search documents by file name, patient ID or uploaded date" placeholder="Search file, patient ID, date..." className="min-w-0 flex-1 bg-transparent text-sm text-gray-900 outline-none placeholder:text-[#777]" />
+                  <input type="search" value={documentSearch} onChange={event => { setDocumentSearch(event.target.value); setDocumentPage(1); }} aria-label="Search documents by file name, patient ID or uploaded date" placeholder="Search" className="min-w-0 flex-1 bg-transparent text-sm text-gray-900 outline-none placeholder:text-[#777]" />
                 </label>
               <MedicalDocumentUploader
                 mode="popover"
@@ -2577,9 +2803,11 @@ export default function PatientDashboard() {
               id: patient.id,
               patientCode: patient.patientCode,
               name: patient.name,
+              dateOfBirth: patient.dateOfBirth ?? null,
               age: patient.age ?? null,
               gender: patient.gender ?? null,
               address: patient.address ?? null,
+              avatarUrl: patient.avatarUrl ?? null,
               email: patient.email,
               phone: patient.phone ?? null,
               emailVerified: patient.emailVerified,
@@ -2590,9 +2818,11 @@ export default function PatientDashboard() {
                 return {
                   ...prev,
                   name: updated.name,
+                  dateOfBirth: updated.dateOfBirth ?? null,
                   age: updated.age,
                   gender: updated.gender,
                   address: updated.address ?? null,
+                  avatarUrl: updated.avatarUrl ?? null,
                   email: updated.email,
                   phone: updated.phone || undefined,
                   patientCode: updated.patientCode,
@@ -2629,6 +2859,13 @@ export default function PatientDashboard() {
         />
         </div>
       </main>
+      {rescheduleTarget && (
+        <RescheduleModal
+          item={rescheduleTarget}
+          onClose={() => setRescheduleTarget(null)}
+          onSuccess={() => loadData(true)}
+        />
+      )}
     </div>
   );
 }

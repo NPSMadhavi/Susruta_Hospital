@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useRef, useCallback } from "react";
 import { AdminLayout } from "@/components/admin/AdminLayout";
+import { PatientAvatar } from "@/components/PatientAvatar";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Users, Search, BadgeCheck, Clock, Phone, Mail, Send, Trash2, Loader2, RefreshCw, Video, PhoneOff, Monitor, Pencil, Save, AlertTriangle, MapPin, KeyRound, Upload, Download, FileSpreadsheet, CheckCircle2, AlertCircle } from "lucide-react";
 import { AdminVideoRoom } from "@/components/VideoCall";
@@ -85,8 +86,9 @@ function ViewPatientDialog({
             <X size={20} />
           </button>
         </div>
-        <div className="flex items-start justify-between gap-4 border-b border-gray-100 px-5 pb-1 pt-6 pr-14 sm:px-7 sm:pr-14 font-sans">
-          <div>
+        <div className="flex items-center gap-4 border-b border-gray-100 px-5 pb-4 pt-6 pr-14 sm:px-7 sm:pr-14 font-sans">
+          <PatientAvatar name={patient.name} avatarUrl={patient.avatarUrl} size={72} />
+          <div className="min-w-0">
             <p className="text-xs font-bold tracking-widest text-primary mb-1 font-sans">Patient profile</p>
             <DialogTitle className="text-xl font-bold text-gray-900 font-sans tracking-normal wrap-break-words">{patient.name}</DialogTitle>
             <DialogDescription className="mt-1 text-xs text-gray-700 font-sans">

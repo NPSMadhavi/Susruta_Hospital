@@ -3,6 +3,7 @@ import { AdminLayout } from "@/components/admin/AdminLayout";
 import { AdminToastContainer } from "@/components/admin/AdminToast";
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import { useAdminNotifications } from "@/hooks/useAdminNotifications";
+import { subscribeSse } from "@/lib/sse-manager";
 import {
   Users, Upload, Download, Trash2, RefreshCw, AlertCircle,
   CheckCircle2, FileSpreadsheet, Send, X, Loader2, Mail, Bell,
@@ -593,11 +594,8 @@ export default function AdminSubscribers() {
   useEffect(() => { fetchSubs(); }, []);
 
   useEffect(() => {
-    let es: EventSource;
-    let pollTimer: ReturnType<typeof setTimeout>;
-    function connect() {
-      es = new EventSource(`${API}/subscribers/notifications`, { withCredentials: true });
-      es.onmessage = (event) => {
+    return subscribeSse(`${API}/subscribers/notifications`, {
+      message: (event) => {
         try {
           const msg = JSON.parse(event.data);
           if (msg.type === "new_subscriber" && msg.subscriber) {
@@ -608,14 +606,8 @@ export default function AdminSubscribers() {
             notify("🌿 New Subscriber!", `${sub.name}${sub.country ? ` · ${sub.country}` : ""} just subscribed.`);
           }
         } catch {}
-      };
-      es.onerror = () => {
-        es.close();
-        pollTimer = setTimeout(() => { fetchSubs(); connect(); }, 30000);
-      };
-    }
-    connect();
-    return () => { es?.close(); clearTimeout(pollTimer); };
+      },
+    });
   }, []); // eslint-disable-line
 
   async function deleteSub(id: number) {

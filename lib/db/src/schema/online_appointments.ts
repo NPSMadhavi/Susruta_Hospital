@@ -31,6 +31,9 @@ export const onlineAppointmentsTable = pgTable("online_appointments", {
   // Reschedule flow
   rescheduleDates: text("reschedule_dates"),
   rescheduleChosen: varchar("reschedule_chosen", { length: 10 }),
+  // Next Notify tracking
+  nextNotifiedAt: timestamp("next_notified_at"),
+  nextNotifyAckAt: timestamp("next_notify_ack_at"),
   deleteColumn: integer("delete_column").notNull().default(0),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });

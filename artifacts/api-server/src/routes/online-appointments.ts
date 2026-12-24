@@ -6,11 +6,11 @@ import {
 import { eq, and, desc, asc, ne, or, inArray, sql } from "drizzle-orm";
 import { z } from "zod/v4";
 import { requirePatient } from "../lib/patient-auth";
-import { requireAdmin } from "../lib/auth";
-import { requireDoctor } from "../lib/doctor-auth";
-import { sendAppointmentAckEmail, sendAppointmentRescheduleEmail, sendOnlineRescheduleConfirmedEmail } from "../lib/email";
+import { requireAdmin, verifyAdminSession } from "../lib/auth";
+import { requireDoctor, verifyDoctorSession } from "../lib/doctor-auth";
+import { sendAppointmentAckEmail, sendAppointmentEventEmail, sendAppointmentRescheduleEmail, sendDocumentOrPrescriptionEmail, sendOnlineRescheduleConfirmedEmail, sendOnlineNextNotifyEmail } from "../lib/email";
 import type { DocumentFile } from "@workspace/db";
-import { notifyPatientJoinEnabled, notifyPatientSessionEnded, notifyPatientPermissionRequest, notifyPatientAppointmentUpdated } from "./patient";
+import { notifyPatientJoinEnabled, notifyPatientSessionEnded, notifyPatientPermissionRequest, notifyPatientAppointmentUpdated, notifyPatientNextUp } from "./patient";
 import { notifyGuestsJoinEnabled, notifyGuestsSessionEnded } from "../lib/guestSse";
 import { roomService, makeRoomName, createGuestToken } from "./livekit";
 import { broadcastNewOnlineAppointment, broadcastAppointmentUpdated, broadcastPermissionUpdate, addAppointmentSseClient } from "../lib/appointmentSse";
@@ -19,6 +19,8 @@ import { notifyAdminCallEnded, notifyAdminNewOnlineAppointment } from "./appoint
 import { extractClinicalNotes } from "./doctor";
 import { resolvePrescriptionMedicines } from "../lib/prescription-medicine-resolver";
 import { invalidateCachedPrescriptionPdf } from "../lib/prescription-service";
+import { createPatientNotification, dispatchPatientEvent, NOTIFICATION_EVENT_TYPES } from "../lib/notification-service";
+import { scheduleAppointmentReminders, cancelAppointmentReminders } from "../lib/appointment-reminders";
 import { formatToken } from "../lib/token-utils";
 
 function fmtTime(t: string) {
@@ -43,6 +45,7 @@ const BookBody = z.object({
     contentType: z.string(),
     size: z.number(),
   })).default([]),
+  autoAllocate: z.boolean().optional(),
 });
 
 router.post("/", requirePatient, async (req: any, res) => {
@@ -60,7 +63,7 @@ router.post("/", requirePatient, async (req: any, res) => {
     return;
   }
 
-  const { slotId, sessionId, date, sessionName, reason, documents } = parsed.data;
+  const { slotId, sessionId, date, sessionName, reason, documents, autoAllocate } = parsed.data;
 
   // Check if slotId corresponds to a slot
   let slot: any = null;
@@ -79,7 +82,16 @@ router.post("/", requirePatient, async (req: any, res) => {
     slotSession = foundSession;
   }
 
-  const isTokenMode = (settings?.onlineSchedulingType === "TOKEN_BASED") || Boolean(sessionName) || (slotSession?.schedulingType === "TOKEN_BASED");
+  const activeOnlineMode = settings?.onlineSchedulingType || "TIME_BASED";
+  if (slotSession && slotSession.schedulingType !== activeOnlineMode) {
+    res.status(400).json({
+      error: "mode_mismatch",
+      message: `Selected session belongs to ${slotSession.schedulingType} scheduling, but ${activeOnlineMode} mode is active.`,
+    });
+    return;
+  }
+
+  const isTokenMode = activeOnlineMode === "TOKEN_BASED";
 
   // ════════════════════════════════════════════════════════════
   // ── TOKEN-BASED ONLINE BOOKING ──────────────────────────────
@@ -107,13 +119,14 @@ router.post("/", requirePatient, async (req: any, res) => {
           and(
             eq(onlineSlotSessionsTable.date, effectiveDate),
             eq(onlineSlotSessionsTable.sessionName, sessionName),
+            eq(onlineSlotSessionsTable.schedulingType, "TOKEN_BASED"),
             eq(onlineSlotSessionsTable.deleteColumn, 0)
           )
         );
       sessionRecord = found;
     }
 
-    // Fallback: any session for that date if only 1 exists
+    // Fallback: any TOKEN_BASED session for that date if only 1 exists
     if (!sessionRecord) {
       const dateSessions = await db
         .select()
@@ -121,6 +134,7 @@ router.post("/", requirePatient, async (req: any, res) => {
         .where(
           and(
             eq(onlineSlotSessionsTable.date, effectiveDate),
+            eq(onlineSlotSessionsTable.schedulingType, "TOKEN_BASED"),
             eq(onlineSlotSessionsTable.deleteColumn, 0)
           )
         );
@@ -350,15 +364,13 @@ router.post("/", requirePatient, async (req: any, res) => {
   }
 
   // ════════════════════════════════════════════════════════════
-  // ── TIME-BASED ONLINE BOOKING (Existing) ────────────────────
+  // ── TIME-BASED ONLINE BOOKING (Atomic earliest-slot allocation)
   // ════════════════════════════════════════════════════════════
-  if (!slotId) {
-    res.status(400).json({ error: "missing_slot_id", message: "Slot ID is required for time-based booking." });
+  const targetDate = date || slot?.date;
+  if (!slotId && !targetDate) {
+    res.status(400).json({ error: "missing_slot_id", message: "Slot ID or date is required for time-based booking." });
     return;
   }
-
-  if (!slot) { res.status(404).json({ error: "slot_not_found" }); return; }
-  if (slot.isBooked) { res.status(409).json({ error: "slot_taken", message: "This slot has already been booked." }); return; }
 
   const now = new Date();
   const todayStr = now.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
@@ -372,39 +384,110 @@ router.post("/", requirePatient, async (req: any, res) => {
   const minute = parseInt(parts.find(p => p.type === "minute")?.value || "0", 10);
   const currentMinutes = hour * 60 + minute;
 
-  const [slotH, slotM] = slot.startTime.split(":").map(Number);
-  const slotMinutes = (slotH || 0) * 60 + (slotM || 0);
+  const isSlotEligibleTime = (s: { date: string; startTime: string }) => {
+    const [sH, sM] = s.startTime.split(":").map(Number);
+    const sMins = (sH || 0) * 60 + (sM || 0);
+    return s.date > todayStr || (s.date === todayStr && sMins > currentMinutes);
+  };
 
-  if (slot.date < todayStr || (slot.date === todayStr && slotMinutes <= currentMinutes)) {
-    res.status(400).json({ error: "slot_expired", message: "This slot has already passed. Please select an upcoming slot." });
-    return;
-  }
+  const bookingOutcome = await db.transaction(async (tx) => {
+    let claimedSlot: any = null;
 
-  const existing = await db.select().from(onlineAppointmentsTable)
-    .where(and(eq(onlineAppointmentsTable.slotId, slotId), eq(onlineAppointmentsTable.patientId, patient.id), eq(onlineAppointmentsTable.deleteColumn, 0)));
-  if (existing.length > 0) { res.status(409).json({ error: "already_booked" }); return; }
+    if (autoAllocate && targetDate) {
+      const candidates = await tx
+        .select()
+        .from(onlineSlotsTable)
+        .where(
+          and(
+            eq(onlineSlotsTable.date, targetDate),
+            eq(onlineSlotsTable.isBooked, false),
+            eq(onlineSlotsTable.deleteColumn, 0)
+          )
+        )
+        .orderBy(asc(onlineSlotsTable.startTime), asc(onlineSlotsTable.id));
 
-  // Commit the booking and its document library entries together.
-  const appt = await db.transaction(async (tx) => {
-    const [claimedSlot] = await tx.update(onlineSlotsTable).set({ isBooked: true })
-      .where(and(eq(onlineSlotsTable.id, slotId), eq(onlineSlotsTable.isBooked, false), eq(onlineSlotsTable.deleteColumn, 0)))
-      .returning();
-    if (!claimedSlot) return null;
+      for (const candidate of candidates) {
+        if (!isSlotEligibleTime(candidate)) continue;
+        const [claimed] = await tx
+          .update(onlineSlotsTable)
+          .set({ isBooked: true })
+          .where(
+            and(
+              eq(onlineSlotsTable.id, candidate.id),
+              eq(onlineSlotsTable.isBooked, false),
+              eq(onlineSlotsTable.deleteColumn, 0)
+            )
+          )
+          .returning();
+        if (claimed) {
+          claimedSlot = claimed;
+          break;
+        }
+      }
+    } else if (slotId) {
+      if (!slot) return { errorStatus: 404, error: "slot_not_found", message: "Slot not found." };
+      if (!isSlotEligibleTime(slot)) {
+        return { errorStatus: 400, error: "slot_expired", message: "This slot has already passed. Please select an upcoming slot." };
+      }
+      const [claimed] = await tx
+        .update(onlineSlotsTable)
+        .set({ isBooked: true })
+        .where(and(eq(onlineSlotsTable.id, slotId), eq(onlineSlotsTable.isBooked, false), eq(onlineSlotsTable.deleteColumn, 0)))
+        .returning();
+      if (claimed) {
+        claimedSlot = claimed;
+      }
+    }
 
-    const [created] = await tx.insert(onlineAppointmentsTable)
-      .values({ slotId, patientId: patient.id, reason: reason ?? null, documents: documents as DocumentFile[], status: "pending", schedulingType: "TIME_BASED", deleteColumn: 0 })
+    if (!claimedSlot) {
+      return {
+        errorStatus: 409,
+        error: "slot_taken",
+        message: autoAllocate
+          ? "No available slots remain for this session. Please select another session."
+          : "This slot has already been booked.",
+      };
+    }
+
+    const [created] = await tx
+      .insert(onlineAppointmentsTable)
+      .values({
+        slotId: claimedSlot.id,
+        patientId: patient.id,
+        reason: reason ?? null,
+        documents: documents as DocumentFile[],
+        status: "pending",
+        schedulingType: "TIME_BASED",
+        deleteColumn: 0,
+      })
       .returning();
 
     for (const document of documents) {
-      const [saved] = await tx.select({ id: patientDocumentsTable.id }).from(patientDocumentsTable)
-        .where(and(eq(patientDocumentsTable.patientId, patient.id), eq(patientDocumentsTable.objectPath, document.objectPath), eq(patientDocumentsTable.deleteColumn, 0)));
+      const [saved] = await tx
+        .select({ id: patientDocumentsTable.id })
+        .from(patientDocumentsTable)
+        .where(
+          and(
+            eq(patientDocumentsTable.patientId, patient.id),
+            eq(patientDocumentsTable.objectPath, document.objectPath),
+            eq(patientDocumentsTable.deleteColumn, 0)
+          )
+        );
       if (!saved) {
         await tx.insert(patientDocumentsTable).values({ ...document, patientId: patient.id, deleteColumn: 0 });
       }
     }
-    return created;
+
+    return { appt: created, slot: claimedSlot };
   });
-  if (!appt) { res.status(409).json({ error: "slot_taken", message: "This slot has already been booked." }); return; }
+
+  if ("errorStatus" in bookingOutcome && bookingOutcome.errorStatus) {
+    res.status(bookingOutcome.errorStatus).json({ error: bookingOutcome.error, message: bookingOutcome.message });
+    return;
+  }
+
+  const appt = bookingOutcome.appt!;
+  slot = bookingOutcome.slot!;
 
   // Send acknowledgement email (fire and forget)
   if (patient.email) {
@@ -443,6 +526,27 @@ router.post("/", requirePatient, async (req: any, res) => {
     prescription: null,
   });
 
+  createPatientNotification({
+    patientId: patient.id,
+    appointmentId: appt.id,
+    appointmentType: "online",
+    notificationType: "APPOINTMENT_BOOKED",
+    title: "Online Appointment Booked",
+    message: `Your online consultation on ${slot.date} (${fmtTime(slot.startTime)} – ${fmtTime(slot.endTime)}) has been booked.`,
+    relatedEntity: "appointment",
+    navTarget: `appointments:${appt.id}`,
+    dedupeKey: `appt_booked:online:${appt.id}`,
+  }).catch(() => {});
+
+  scheduleAppointmentReminders({
+    patientId: patient.id,
+    appointmentId: appt.id,
+    appointmentType: "online",
+    schedulingType: "SLOT_BASED",
+    date: slot.date,
+    startTime: slot.startTime,
+  }).catch(() => {});
+
   notifyAdminNewOnlineAppointment({
     patient: {
       name: patient.name,
@@ -450,7 +554,7 @@ router.post("/", requirePatient, async (req: any, res) => {
     },
   });
 
-  res.status(201).json(appt);
+  res.status(201).json({ ...appt, slot });
 });
 
 // ── GET /api/online-appointments/mine — Patient's bookings ────
@@ -469,6 +573,9 @@ router.get("/mine", requirePatient, async (req: any, res) => {
     .where(and(eq(onlineAppointmentsTable.patientId, patient.id), eq(onlineAppointmentsTable.deleteColumn, 0)))
     .orderBy(desc(onlineSlotsTable.date));
 
+  const [siteSettings] = await db.select().from(siteSettingsTable);
+  const doctorName = (siteSettings as any)?.doctorName || "Dr. P. Murali Krishna";
+
   res.json(rows.map((r) => {
     const rawNotes = r.prescription?.notes ?? null;
     const clinicalNotes = extractClinicalNotes(rawNotes);
@@ -481,6 +588,9 @@ router.get("/mine", requirePatient, async (req: any, res) => {
       joinEnabled: r.appt.joinEnabled,
       joinEnabledAt: r.appt.joinEnabledAt?.toISOString() ?? null,
       patientJoinedAt: r.appt.patientJoinedAt?.toISOString() ?? null,
+      nextNotifiedAt: r.appt.nextNotifiedAt?.toISOString() ?? null,
+      nextNotifyAckAt: r.appt.nextNotifyAckAt?.toISOString() ?? null,
+      doctorName,
       livekitRoomName: r.appt.livekitRoomName ?? null,
       guestToken: r.appt.guestToken ?? null,
       schedulingType: r.appt.schedulingType || "TIME_BASED",
@@ -505,6 +615,126 @@ router.get("/mine", requirePatient, async (req: any, res) => {
       } : null,
     };
   }));
+});
+
+// ── POST /api/online-appointments/:id/next-notify-ack ─────────
+router.post("/:id/next-notify-ack", requirePatient, async (req: any, res) => {
+  const patient = req.patient;
+  const id = parseInt(req.params.id, 10);
+  if (isNaN(id)) return res.status(400).json({ error: "Invalid id" });
+
+  const [updated] = await db
+    .update(onlineAppointmentsTable)
+    .set({ nextNotifyAckAt: new Date() })
+    .where(and(eq(onlineAppointmentsTable.id, id), eq(onlineAppointmentsTable.patientId, patient.id), eq(onlineAppointmentsTable.deleteColumn, 0)))
+    .returning();
+
+  if (!updated) return res.status(404).json({ error: "Not found" });
+  return res.json({ ok: true, nextNotifyAckAt: updated.nextNotifyAckAt?.toISOString() ?? null });
+});
+
+async function requireAdminOrDoctor(req: any, res: any, next: any) {
+  const adminToken = req.cookies?.admin_session || req.headers.authorization?.replace("Bearer ", "");
+  if (adminToken && (await verifyAdminSession(adminToken))) {
+    return next();
+  }
+  const doctorToken = req.cookies?.doctor_session;
+  if (doctorToken && (await verifyDoctorSession(doctorToken))) {
+    return next();
+  }
+  res.status(401).json({ error: "unauthorized", message: "Admin or Doctor access required" });
+}
+
+// ── POST /api/online-appointments/admin/:id/next-notify ──────
+router.post("/admin/:id/next-notify", requireAdminOrDoctor, async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (isNaN(id)) return res.status(400).json({ error: "Invalid appointment ID." });
+
+  const rows = await db
+    .select({
+      appt: onlineAppointmentsTable,
+      slot: onlineSlotsTable,
+      patient: patientsTable,
+    })
+    .from(onlineAppointmentsTable)
+    .innerJoin(onlineSlotsTable, and(eq(onlineAppointmentsTable.slotId, onlineSlotsTable.id), eq(onlineSlotsTable.deleteColumn, 0)))
+    .innerJoin(patientsTable, and(eq(onlineAppointmentsTable.patientId, patientsTable.id), eq(patientsTable.deleteColumn, 0)))
+    .where(and(eq(onlineAppointmentsTable.id, id), eq(onlineAppointmentsTable.deleteColumn, 0)));
+
+  if (rows.length === 0) {
+    return res.status(404).json({ error: "not_found", message: "Online appointment not found." });
+  }
+
+  const { appt, slot, patient } = rows[0];
+  const todayStr = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+
+  if (slot.date < todayStr) {
+    return res.status(400).json({
+      error: "past_date",
+      message: "Next Notify is not available for past consultations.",
+    });
+  }
+
+  if (appt.joinEnabled || !["pending", "confirmed"].includes(appt.status)) {
+    return res.status(400).json({
+      error: "not_eligible",
+      message: "Next Notify is only available for pending online consultations that have not started.",
+    });
+  }
+
+  const notifiedAt = new Date();
+  const [updated] = await db
+    .update(onlineAppointmentsTable)
+    .set({ nextNotifiedAt: notifiedAt })
+    .where(eq(onlineAppointmentsTable.id, id))
+    .returning();
+
+  const [siteSettings] = await db.select().from(siteSettingsTable);
+  const doctorName = (siteSettings as any)?.doctorName || "Dr. P. Murali Krishna";
+  const notifiedAtIso = (updated.nextNotifiedAt ?? notifiedAt).toISOString();
+
+  // Push real-time notification popup to the respective patient
+  notifyPatientNextUp(patient.id, {
+    apptId: id,
+    doctorName,
+    notifiedAt: notifiedAtIso,
+  });
+  notifyPatientAppointmentUpdated(patient.id);
+
+  // Persist in-app notification for Patient Portal Notification Bell
+  createPatientNotification({
+    patientId: patient.id,
+    appointmentId: id,
+    appointmentType: "online",
+    notificationType: "APPOINTMENT_NEXT_NOTIFY",
+    title: "You're Next! – Online Consultation",
+    message: `Your online consultation with ${doctorName} is coming up next. Please get ready and stay available.`,
+    relatedEntity: "appointment",
+    navTarget: `appointments:${id}`,
+    dedupeKey: `next_notify:online:${id}:${notifiedAt.getTime()}`,
+  }).catch((err) => console.error("[next-notify] createPatientNotification error:", err));
+
+  // Send email notification
+  let emailResult: { ok: boolean; error?: string } = { ok: false };
+  if (patient.email && patient.email.includes("@")) {
+    emailResult = await sendOnlineNextNotifyEmail({
+      to: patient.email,
+      patientName: patient.name || "Patient",
+      doctorName,
+      date: slot.date,
+      startTime: slot.startTime,
+      endTime: slot.endTime,
+    });
+    if (!emailResult.ok) {
+      console.error("[next-notify] Email delivery failed:", emailResult.error);
+    }
+  }
+
+  return res.json({
+    ok: true,
+    nextNotifiedAt: notifiedAtIso,
+    emailSent: emailResult.ok,
+  });
 });
 
 // ── POST /api/online-appointments/:id/patient-joined ──────────
@@ -611,7 +841,7 @@ router.get("/admin", requireAdmin, async (req, res) => {
     .innerJoin(patientsTable, and(eq(onlineAppointmentsTable.patientId, patientsTable.id), eq(patientsTable.deleteColumn, 0)))
     .leftJoin(prescriptionsTable, and(eq(prescriptionsTable.onlineAppointmentId, onlineAppointmentsTable.id), eq(prescriptionsTable.deleteColumn, 0)))
     .where(and(...conditions))
-    .orderBy(desc(onlineSlotsTable.date), asc(onlineSlotsTable.startTime), asc(onlineAppointmentsTable.tokenNumber), asc(onlineAppointmentsTable.id));
+    .orderBy(asc(onlineAppointmentsTable.createdAt), asc(onlineAppointmentsTable.id));
 
   res.json(rows.map((r) => ({
     id: r.appt.id,
@@ -621,6 +851,7 @@ router.get("/admin", requireAdmin, async (req, res) => {
     joinEnabled: r.appt.joinEnabled,
     joinEnabledAt: r.appt.joinEnabledAt?.toISOString() ?? null,
     patientJoinedAt: r.appt.patientJoinedAt?.toISOString() ?? null,
+    nextNotifiedAt: r.appt.nextNotifiedAt?.toISOString() ?? null,
     createdAt: r.appt.createdAt.toISOString(),
     slot: {
       id: r.slot.id,
@@ -973,7 +1204,7 @@ router.post("/tokens/recall", requireAdmin, async (req, res) => {
 // ── POST /api/online-appointments/admin/:id/enable-join ───────
 // Enables the join button for this patient — disables all others first
 // and sends SSE notifications
-router.post("/admin/:id/enable-join", requireAdmin, async (req, res) => {
+router.post("/admin/:id/enable-join", requireAdminOrDoctor, async (req, res) => {
   const id = parseInt(req.params.id);
 
   const rows = await db
@@ -1056,7 +1287,7 @@ router.post("/admin/:id/enable-join", requireAdmin, async (req, res) => {
 });
 
 // ── POST /api/online-appointments/admin/:id/disable-join ──────
-router.post("/admin/:id/disable-join", requireAdmin, async (req, res) => {
+router.post("/admin/:id/disable-join", requireAdminOrDoctor, async (req, res) => {
   const id = parseInt(req.params.id);
 
   const rows = await db
@@ -1163,6 +1394,30 @@ router.patch("/admin/:id/approve", requireAdmin, async (req, res) => {
     .returning();
 
   broadcastAppointmentUpdated({ id, joinEnabled: false, status: "confirmed" });
+  if (appt.patientId) {
+    dispatchPatientEvent({
+      patientId: appt.patientId,
+      recipientEmail: patient.email,
+      appointmentId: id,
+      appointmentType: "online",
+      notificationType: NOTIFICATION_EVENT_TYPES.APPOINTMENT_CONFIRMED,
+      title: "Online Appointment Confirmed",
+      message: `Your online consultation on ${slot.date} (${slot.startTime} – ${slot.endTime}) is confirmed.`,
+      relatedEntity: "appointment",
+      navTarget: `appointments:${id}`,
+      dedupeKey: `appt_confirmed:online:${id}`,
+      sendEmail: (email) =>
+        sendAppointmentEventEmail({
+          to: email,
+          patientName: patient.name || "Patient",
+          eventType: "APPOINTMENT_CONFIRMED",
+          consultationType: "online",
+          date: slot.date,
+          timeSlot: `${slot.startTime} – ${slot.endTime}`,
+          statusLabel: "Confirmed",
+        }),
+    }).catch(() => {});
+  }
 
   res.json({ ...updated, slot, patient });
 });
@@ -1182,72 +1437,53 @@ router.patch("/admin/:id/cancel", requireAdmin, async (req, res) => {
     .returning();
 
   broadcastAppointmentUpdated({ id, joinEnabled: false, status: "cancelled" });
+  cancelAppointmentReminders("online", id, "admin_cancelled").catch(() => {});
   if (appt.patientId) {
     notifyPatientAppointmentUpdated(appt.patientId);
+    const [slotRow] = await db.select().from(onlineSlotsTable).where(eq(onlineSlotsTable.id, appt.slotId));
+    const [patientRow] = await db.select().from(patientsTable).where(eq(patientsTable.id, appt.patientId));
+    dispatchPatientEvent({
+      patientId: appt.patientId,
+      recipientEmail: patientRow?.email,
+      appointmentId: id,
+      appointmentType: "online",
+      notificationType: NOTIFICATION_EVENT_TYPES.APPOINTMENT_CANCELLED,
+      title: "Online Appointment Cancelled",
+      message: `Your online consultation${slotRow ? ` on ${slotRow.date} (${slotRow.startTime} – ${slotRow.endTime})` : ""} has been cancelled.`,
+      relatedEntity: "appointment",
+      navTarget: `appointments:${id}`,
+      dedupeKey: `appt_cancelled:online:${id}`,
+      sendEmail: (email) =>
+        sendAppointmentEventEmail({
+          to: email,
+          patientName: patientRow?.name || "Patient",
+          eventType: "APPOINTMENT_CANCELLED",
+          consultationType: "online",
+          date: slotRow?.date || new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }),
+          timeSlot: slotRow ? `${slotRow.startTime} – ${slotRow.endTime}` : "Online Video Consultation",
+          statusLabel: "Cancelled",
+        }),
+    }).catch(() => {});
   }
 
   res.json(updated);
 });
 
 
-// ── Admin: Propose Reschedule for Online Appointment ─────────
+// ── Admin: Direct Reschedule for Online Appointment ────────────
 router.patch("/admin/:id/reschedule", requireAdmin, async (req, res) => {
-  const id = parseInt(req.params.id);
-  if (isNaN(id)) { res.status(400).json({ error: "invalid_id" }); return; }
-
-  const { option1, option2, dates } = req.body;
-
-  const rawOptions: Array<{ date: string; time: string; slotId?: number }> = [];
-  if (option1 && typeof option1 === "object" && option1.date) {
-    rawOptions.push({
-      date: String(option1.date).trim().slice(0, 10),
-      time: String(option1.time || "").trim().slice(0, 30),
-      slotId: option1.slotId ? Number(option1.slotId) : undefined,
-    });
-  }
-  if (option2 && typeof option2 === "object" && option2.date) {
-    rawOptions.push({
-      date: String(option2.date).trim().slice(0, 10),
-      time: String(option2.time || "").trim().slice(0, 30),
-      slotId: option2.slotId ? Number(option2.slotId) : undefined,
-    });
-  }
-
-  if (rawOptions.length === 0 && Array.isArray(dates)) {
-    for (const item of dates) {
-      if (!item) continue;
-      if (typeof item === "object" && item.date) {
-        rawOptions.push({
-          date: String(item.date).trim().slice(0, 10),
-          time: String(item.time || "").trim().slice(0, 30),
-          slotId: item.slotId ? Number(item.slotId) : undefined,
-        });
-      }
-    }
-  }
-
-  // 1. Validation: Exactly two options required with date and time
-  if (rawOptions.length < 2 || !rawOptions[0].date || !rawOptions[0].time || !rawOptions[1].date || !rawOptions[1].time) {
-    res.status(400).json({ error: "invalid_dates", message: "Option 1 and Option 2 dates and times are required." });
+  const id = parseInt(req.params.id, 10);
+  if (isNaN(id)) {
+    res.status(400).json({ error: "invalid_id", message: "Invalid appointment ID." });
     return;
   }
 
-  // 2. Validation: No past dates
-  const todayStr = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-  if (rawOptions[0].date < todayStr || rawOptions[1].date < todayStr) {
-    res.status(400).json({ error: "past_date", message: "Past dates are not allowed. Please choose upcoming dates." });
+  const targetSlotId = Number(req.body?.slotId);
+  if (!Number.isFinite(targetSlotId) || targetSlotId <= 0) {
+    res.status(400).json({ error: "invalid_slot", message: "Please select an available online slot." });
     return;
   }
 
-  // 3. Validation: No duplicate options
-  const norm1 = rawOptions[0].time.toLowerCase().replace(/[\s–-]+/g, "");
-  const norm2 = rawOptions[1].time.toLowerCase().replace(/[\s–-]+/g, "");
-  if (rawOptions[0].date === rawOptions[1].date && (norm1 === norm2 || (rawOptions[0].slotId && rawOptions[0].slotId === rawOptions[1].slotId))) {
-    res.status(400).json({ error: "duplicate_options", message: "Option 1 and Option 2 cannot have the same date and time slot." });
-    return;
-  }
-
-  // Check appointment exists
   const rows = await db
     .select({
       appt: onlineAppointmentsTable,
@@ -1264,70 +1500,143 @@ router.patch("/admin/:id/reschedule", requireAdmin, async (req, res) => {
     return;
   }
 
-  const { appt, patient, slot } = rows[0];
+  const { appt, patient, slot: oldSlot } = rows[0];
+  const [targetSlot] = await db
+    .select()
+    .from(onlineSlotsTable)
+    .where(and(eq(onlineSlotsTable.id, targetSlotId), eq(onlineSlotsTable.deleteColumn, 0)));
 
-  // Resolve slotId for options if not provided
-  for (const opt of rawOptions) {
-    if (!opt.slotId) {
-      const dateSlots = await db
-        .select()
-        .from(onlineSlotsTable)
-        .where(and(eq(onlineSlotsTable.date, opt.date), eq(onlineSlotsTable.deleteColumn, 0)));
-      const matchedSlot = dateSlots.find((s) => {
-        const timeFormatted = `${fmtTime(s.startTime)} – ${fmtTime(s.endTime)}`;
-        return timeFormatted.toLowerCase().replace(/[\s–-]+/g, "") === opt.time.toLowerCase().replace(/[\s–-]+/g, "") ||
-               s.startTime === opt.time.trim();
-      });
-      if (matchedSlot) {
-        opt.slotId = matchedSlot.id;
-      }
-    }
+  if (!targetSlot) {
+    res.status(404).json({ error: "slot_not_found", message: "Selected slot was not found." });
+    return;
   }
 
-  // Update appointment: store proposals in rescheduleDates, set status = reschedule_proposed
-  const [updated] = await db
-    .update(onlineAppointmentsTable)
-    .set({
-      status: "reschedule_proposed",
-      rescheduleDates: JSON.stringify(rawOptions),
-      rescheduleChosen: null,
-      joinEnabled: false,
-    })
-    .where(eq(onlineAppointmentsTable.id, id))
-    .returning();
+  const [targetSession] = await db
+    .select()
+    .from(onlineSlotSessionsTable)
+    .where(and(eq(onlineSlotSessionsTable.id, targetSlot.sessionId), eq(onlineSlotSessionsTable.deleteColumn, 0)));
+  const [siteSettings] = await db.select().from(siteSettingsTable);
+  const activeOnlineMode = siteSettings?.onlineSchedulingType || "TIME_BASED";
+  if (targetSession && targetSession.schedulingType !== activeOnlineMode) {
+    res.status(400).json({
+      error: "mode_mismatch",
+      message: `Selected slot belongs to ${targetSession.schedulingType} scheduling, but ${activeOnlineMode} mode is active.`,
+    });
+    return;
+  }
 
-  // Send ONE reschedule proposal notification email containing both options
+  const isTargetTokenBased = targetSession?.schedulingType === "TOKEN_BASED";
+
+  const todayStr = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  if (targetSlot.date < todayStr) {
+    res.status(400).json({ error: "past_date", message: "Cannot reschedule to a past date." });
+    return;
+  }
+  if (!isTargetTokenBased && targetSlot.isBooked && targetSlot.id !== appt.slotId) {
+    res.status(409).json({ error: "slot_taken", message: "That slot was just booked. Please select another slot." });
+    return;
+  }
+
+  const updated = await db.transaction(async (tx) => {
+    let nextTokenNumber: number | null | undefined = undefined;
+    if (isTargetTokenBased && targetSession) {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`online_token_alloc_sess_${targetSession.id}`}))`);
+      const existingAppts = await tx
+        .select({
+          id: onlineAppointmentsTable.id,
+          status: onlineAppointmentsTable.status,
+          tokenNumber: onlineAppointmentsTable.tokenNumber,
+        })
+        .from(onlineAppointmentsTable)
+        .innerJoin(onlineSlotsTable, eq(onlineAppointmentsTable.slotId, onlineSlotsTable.id))
+        .where(and(eq(onlineAppointmentsTable.deleteColumn, 0), eq(onlineSlotsTable.sessionId, targetSession.id)));
+
+      const activeBooked = existingAppts.filter((a) => a.status !== "cancelled" && a.id !== id);
+      const maxCap = targetSession.maxTokens || targetSession.maxBookings || 30;
+      if (activeBooked.length >= maxCap) return null;
+
+      let maxTok = 0;
+      for (const a of existingAppts) {
+        if (typeof a.tokenNumber === "number" && a.tokenNumber > maxTok) maxTok = a.tokenNumber;
+      }
+      nextTokenNumber = maxTok + 1;
+    } else if (appt.slotId !== targetSlot.id) {
+      const [claimed] = await tx
+        .update(onlineSlotsTable)
+        .set({ isBooked: true })
+        .where(and(eq(onlineSlotsTable.id, targetSlot.id), eq(onlineSlotsTable.isBooked, false), eq(onlineSlotsTable.deleteColumn, 0)))
+        .returning();
+      if (!claimed) return null;
+
+      await tx
+        .update(onlineSlotsTable)
+        .set({ isBooked: false })
+        .where(eq(onlineSlotsTable.id, oldSlot.id));
+    }
+
+    const [up] = await tx
+      .update(onlineAppointmentsTable)
+      .set({
+        slotId: targetSlot.id,
+        status: "rescheduled",
+        rescheduleChosen: targetSlot.date,
+        rescheduleDates: null,
+        joinEnabled: false,
+        ...(nextTokenNumber !== undefined ? { tokenNumber: nextTokenNumber, schedulingType: "TOKEN_BASED" } : {}),
+      })
+      .where(eq(onlineAppointmentsTable.id, id))
+      .returning();
+
+    return up;
+  });
+
+  if (!updated) {
+    res.status(409).json({ error: "slot_taken", message: "That slot was just booked. Please select another slot." });
+    return;
+  }
+
   if (patient.email && patient.email.includes("@")) {
     try {
-      await sendAppointmentRescheduleEmail({
+      await sendOnlineRescheduleConfirmedEmail({
         to: patient.email,
         patientName: patient.name,
-        type: "online",
-        originalDate: slot.date,
-        originalTimeSlot: `${fmtTime(slot.startTime)} – ${fmtTime(slot.endTime)}`,
-        options: rawOptions.map(o => ({ date: o.date, time: o.time })),
+        slotDate: targetSlot.date,
+        startTime: targetSlot.startTime,
+        endTime: targetSlot.endTime,
       });
     } catch (emailErr) {
-      console.error("[email] Failed to send online reschedule notification email:", emailErr);
+      console.error("[email] Failed to send online reschedule confirmation email:", emailErr);
     }
   }
 
   broadcastAppointmentUpdated({
     id,
     joinEnabled: false,
-    status: "reschedule_proposed",
-    rescheduleDates: JSON.stringify(rawOptions),
-    rescheduleChosen: null,
+    status: "rescheduled",
+    slot: targetSlot,
+    rescheduleDates: null,
+    rescheduleChosen: targetSlot.date,
   });
 
   notifyPatientAppointmentUpdated(patient.id);
+  createPatientNotification({
+    patientId: patient.id,
+    appointmentId: id,
+    appointmentType: "online",
+    notificationType: NOTIFICATION_EVENT_TYPES.APPOINTMENT_RESCHEDULED,
+    title: "Online Appointment Rescheduled",
+    message: `Your online consultation has been rescheduled from ${oldSlot.date} (${oldSlot.startTime} – ${oldSlot.endTime}) to ${targetSlot.date} (${targetSlot.startTime} – ${targetSlot.endTime}).`,
+    relatedEntity: "appointment",
+    navTarget: `appointments:${id}`,
+    dedupeKey: `appt_resched:online:${id}:${targetSlot.id}:${Date.now()}`,
+  }).catch(() => {});
 
   res.json({
     ...updated,
-    slot,
+    slot: targetSlot,
     patient,
-    rescheduleDates: JSON.stringify(rawOptions),
-    rescheduleChosen: null,
+    rescheduleDates: null,
+    rescheduleChosen: targetSlot.date,
   });
 });
 
@@ -1512,6 +1821,17 @@ router.patch("/:id/choose-reschedule", requirePatient, async (req: any, res) => 
   });
 
   notifyPatientAppointmentUpdated(patient.id);
+  createPatientNotification({
+    patientId: patient.id,
+    appointmentId: id,
+    appointmentType: "online",
+    notificationType: NOTIFICATION_EVENT_TYPES.APPOINTMENT_RESCHEDULED,
+    title: "Online Appointment Rescheduled",
+    message: `Your online consultation has been rescheduled from ${oldSlot.date} (${oldSlot.startTime} – ${oldSlot.endTime}) to ${targetSlot.date} (${targetSlot.startTime} – ${targetSlot.endTime}).`,
+    relatedEntity: "appointment",
+    navTarget: `appointments:${id}`,
+    dedupeKey: `appt_resched:online:${id}:${targetSlot.id}:${Date.now()}`,
+  }).catch(() => {});
 
   res.json({
     ...updatedAppt,
@@ -1590,6 +1910,30 @@ router.patch("/doctor/:id/notes", requireDoctor, async (req, res) => {
       .where(eq(prescriptionsTable.onlineAppointmentId, id))
       .returning();
     invalidateCachedPrescriptionPdf({ rxId: updated.id, type: "online", appointmentId: id });
+    if (appt.patientId) {
+      const [slotRow] = await db.select().from(onlineSlotsTable).where(eq(onlineSlotsTable.id, appt.slotId));
+      const [patientRow] = await db.select().from(patientsTable).where(eq(patientsTable.id, appt.patientId));
+      dispatchPatientEvent({
+        patientId: appt.patientId,
+        recipientEmail: patientRow?.email,
+        appointmentId: id,
+        appointmentType: "online",
+        notificationType: NOTIFICATION_EVENT_TYPES.PRESCRIPTION_UPLOADED,
+        title: "New Prescription Available",
+        message: `Your prescription for your online consultation${slotRow ? ` on ${slotRow.date}` : ""} is now available in your portal.`,
+        relatedEntity: "prescription",
+        navTarget: "prescriptions",
+        dedupeKey: `rx_uploaded:online:${id}:${updated.id}:${updated.updatedAt.getTime()}`,
+        sendEmail: (email) =>
+          sendDocumentOrPrescriptionEmail({
+            to: email,
+            patientName: patientRow?.name || "Patient",
+            eventType: "PRESCRIPTION_UPLOADED",
+            date: slotRow?.date,
+            consultationType: "online",
+          }),
+      }).catch(() => {});
+    }
     res.json({ id: updated.id, photoObjectPath: updated.photoObjectPath, notes: updated.notes, updatedAt: updated.updatedAt.toISOString() });
   } else {
     const [created] = await db
@@ -1597,6 +1941,30 @@ router.patch("/doctor/:id/notes", requireDoctor, async (req, res) => {
       .values({ onlineAppointmentId: id, photoObjectPath: null, notes })
       .returning();
     invalidateCachedPrescriptionPdf({ rxId: created.id, type: "online", appointmentId: id });
+    if (appt.patientId) {
+      const [slotRow] = await db.select().from(onlineSlotsTable).where(eq(onlineSlotsTable.id, appt.slotId));
+      const [patientRow] = await db.select().from(patientsTable).where(eq(patientsTable.id, appt.patientId));
+      dispatchPatientEvent({
+        patientId: appt.patientId,
+        recipientEmail: patientRow?.email,
+        appointmentId: id,
+        appointmentType: "online",
+        notificationType: NOTIFICATION_EVENT_TYPES.PRESCRIPTION_UPLOADED,
+        title: "New Prescription Available",
+        message: `Your prescription for your online consultation${slotRow ? ` on ${slotRow.date}` : ""} is now available in your portal.`,
+        relatedEntity: "prescription",
+        navTarget: "prescriptions",
+        dedupeKey: `rx_uploaded:online:${id}:${created.id}`,
+        sendEmail: (email) =>
+          sendDocumentOrPrescriptionEmail({
+            to: email,
+            patientName: patientRow?.name || "Patient",
+            eventType: "PRESCRIPTION_UPLOADED",
+            date: slotRow?.date,
+            consultationType: "online",
+          }),
+      }).catch(() => {});
+    }
     res.status(201).json({ id: created.id, photoObjectPath: created.photoObjectPath, notes: created.notes, updatedAt: created.updatedAt.toISOString() });
   }
 });
@@ -1638,23 +2006,67 @@ router.delete("/:id/documents", requirePatient, async (req: any, res) => {
 });
 
 // ── POST /api/online-appointments/:id/add-document — Upload during call ──
-// Accessible by patient (auth) or guest (no auth) when joinEnabled = true
+// Accessible by authenticated patient (owner), doctor, or admin when joinEnabled = true
 router.post("/:id/add-document", async (req: any, res) => {
-  const id = parseInt(req.params.id);
+  const id = parseInt(req.params.id, 10);
+  if (isNaN(id)) { res.status(400).json({ error: "invalid_id" }); return; }
+
+  const { verifyPatientSession } = await import("../lib/patient-auth");
+  const patientToken = req.cookies?.patient_session;
+  const adminToken = req.cookies?.admin_session;
+  const doctorToken = req.cookies?.doctor_session;
+
+  const authedPatient = patientToken ? await verifyPatientSession(patientToken) : null;
+  const isAuthedAdmin = adminToken ? await verifyAdminSession(adminToken) : false;
+  const isAuthedDoctor = doctorToken ? await verifyDoctorSession(doctorToken) : false;
+
+  if (!authedPatient && !isAuthedAdmin && !isAuthedDoctor) {
+    res.status(401).json({ error: "unauthorized", message: "Authentication required to attach documents." });
+    return;
+  }
+
   const parsed = z.object({
-    name: z.string(),
-    objectPath: z.string(),
-    contentType: z.string(),
-    size: z.number(),
+    name: z.string().min(1).max(255),
+    objectPath: z.string().min(1).max(500),
+    contentType: z.string().min(1).max(150),
+    size: z.number().int().nonnegative().max(15 * 1024 * 1024),
   }).safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: "invalid_body" }); return; }
 
   const [appt] = await db.select().from(onlineAppointmentsTable).where(eq(onlineAppointmentsTable.id, id));
   if (!appt) { res.status(404).json({ error: "not_found" }); return; }
+  if (authedPatient && !isAuthedAdmin && !isAuthedDoctor && appt.patientId !== authedPatient.id) {
+    res.status(403).json({ error: "forbidden" });
+    return;
+  }
   if (!appt.joinEnabled) { res.status(403).json({ error: "call_not_active" }); return; }
 
   const updated = [...(appt.documents ?? []), parsed.data];
   await db.update(onlineAppointmentsTable).set({ documents: updated }).where(eq(onlineAppointmentsTable.id, id));
+  if (appt.patientId) {
+    const [slotRow] = await db.select().from(onlineSlotsTable).where(eq(onlineSlotsTable.id, appt.slotId));
+    const [patientRow] = await db.select().from(patientsTable).where(eq(patientsTable.id, appt.patientId));
+    dispatchPatientEvent({
+      patientId: appt.patientId,
+      recipientEmail: patientRow?.email,
+      appointmentId: id,
+      appointmentType: "online",
+      notificationType: NOTIFICATION_EVENT_TYPES.CONSULTATION_DOCUMENTS_AVAILABLE,
+      title: "Consultation Documents Available",
+      message: `Document "${parsed.data.name}" has been uploaded for your online consultation${slotRow ? ` on ${slotRow.date}` : ""}.`,
+      relatedEntity: "appointment",
+      navTarget: `appointments:${id}`,
+      dedupeKey: `doc_uploaded:online:${id}:${parsed.data.objectPath}`,
+      sendEmail: (email) =>
+        sendDocumentOrPrescriptionEmail({
+          to: email,
+          patientName: patientRow?.name || "Patient",
+          eventType: "CONSULTATION_DOCUMENTS_AVAILABLE",
+          date: slotRow?.date,
+          consultationType: "online",
+        }),
+    }).catch(() => {});
+  }
   res.json({ ok: true, documents: updated });
 });
 
