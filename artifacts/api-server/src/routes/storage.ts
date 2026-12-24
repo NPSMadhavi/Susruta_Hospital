@@ -14,7 +14,7 @@ import {
   siteSettingsTable,
   galleryTable,
 } from "@workspace/db";
-import { eq, and, gt } from "drizzle-orm";
+import { eq, and, gt, or } from "drizzle-orm";
 import { verifyAdminSession } from "../lib/auth";
 import { verifyDoctorSession } from "../lib/doctor-auth";
 import { verifyInHouseAdminSession, INHOUSE_ADMIN_COOKIE } from "../lib/inhouse-admin-auth";
@@ -68,27 +68,30 @@ function pruneExpiredUploadTokens() {
   }
 }
 
+function isValidImageSignature(buf: Buffer): boolean {
+  if (buf.length < 4) return false;
+  // PNG
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return true;
+  // JPEG
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return true;
+  // GIF
+  if (buf.subarray(0, 4).toString("ascii") === "GIF8") return true;
+  // BMP
+  if (buf[0] === 0x42 && buf[1] === 0x4d) return true;
+  // WEBP
+  if (buf.length >= 12 && buf.subarray(0, 4).toString("ascii") === "RIFF" && buf.subarray(8, 12).toString("ascii") === "WEBP") return true;
+  // HEIC / HEIF / AVIF (ISO BMFF ftyp box)
+  if (buf.length >= 12 && buf.subarray(4, 8).toString("ascii") === "ftyp") return true;
+  return false;
+}
+
 function validateFileSignature(buf: Buffer, contentType: string): boolean {
   const ct = contentType.toLowerCase();
   if (ct === "application/pdf") {
     return buf.length >= 5 && buf.subarray(0, 5).toString("ascii") === "%PDF-";
   }
-  if (ct === "image/png") {
-    return buf.length >= 4 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
-  }
-  if (ct === "image/jpeg" || ct === "image/jpg") {
-    return buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
-  }
-  if (ct === "image/gif") {
-    const hdr = buf.subarray(0, 4).toString("ascii");
-    return hdr === "GIF8";
-  }
-  if (ct === "image/webp") {
-    return (
-      buf.length >= 12 &&
-      buf.subarray(0, 4).toString("ascii") === "RIFF" &&
-      buf.subarray(8, 12).toString("ascii") === "WEBP"
-    );
+  if (ct.startsWith("image/")) {
+    return isValidImageSignature(buf);
   }
   return true;
 }
@@ -130,12 +133,18 @@ async function resolveStorageActor(req: Request): Promise<{
 }
 
 async function isPublicAssetObject(objectPath: string): Promise<boolean> {
+  const apiPrefixed = `/api/storage${objectPath}`;
   const [settings] = await db.select({ phonepeQrObjectPath: siteSettingsTable.phonepeQrObjectPath }).from(siteSettingsTable);
-  if (settings?.phonepeQrObjectPath === objectPath) return true;
+  if (settings?.phonepeQrObjectPath === objectPath || settings?.phonepeQrObjectPath === apiPrefixed) return true;
   const [gallery] = await db
     .select({ id: galleryTable.id })
     .from(galleryTable)
-    .where(and(eq(galleryTable.imageUrl, objectPath), eq(galleryTable.deleteColumn, 0)))
+    .where(
+      and(
+        or(eq(galleryTable.imageUrl, objectPath), eq(galleryTable.imageUrl, apiPrefixed)),
+        eq(galleryTable.deleteColumn, 0)
+      )
+    )
     .limit(1);
   if (gallery) return true;
   return false;
