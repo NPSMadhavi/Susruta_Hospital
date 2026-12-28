@@ -36,6 +36,7 @@ import { ensureSiteSettingsAndInhouseSchema } from "../migrations/ensure_site_se
 import { resolvePrescriptionMedicines } from "../lib/prescription-medicine-resolver";
 import { registerNewPatientWithNextId } from "../lib/patient-id";
 import { logAuditEvent } from "../lib/audit-logger";
+import { sendWhatsAppNotification } from "../services/whatsapp/whatsapp.service";
 import { parsePhoneNumberWithError } from "libphonenumber-js";
 
 const router = Router();
@@ -916,6 +917,17 @@ router.patch("/offline-appointments/:id/done", requireDoctor, async (req, res) =
     broadcastAppointmentUpdated({ id: updatedAppt.id, status: "completed", tokenStatus: "completed" });
     broadcastInHouseQueueUpdated({ id: updatedAppt.id, status: "completed" });
     notifyAdminAppointmentUpdated({ id: updatedAppt.id, status: "completed" });
+    if (updatedAppt.patientId || updatedAppt.patientPhone) {
+      sendWhatsAppNotification({
+        event: "CONSULTATION_COMPLETED",
+        patientId: updatedAppt.patientId,
+        recipientPhone: updatedAppt.patientPhone,
+        appointmentId: updatedAppt.id,
+        appointmentType: "offline",
+        dedupeKey: `wa:appt_completed:offline:${updatedAppt.id}`,
+        data: { patientName: updatedAppt.patientName },
+      }).catch(() => {});
+    }
     for (const p of result.promoted || []) {
       if (p.patientId) notifyPatientAppointmentUpdated(p.patientId);
       broadcastInHouseQueueUpdated({ id: p.id, status: p.status });
@@ -966,6 +978,20 @@ router.put("/offline-appointments/:id/prescription", requireDoctor, async (req, 
   }
 
   invalidateCachedPrescriptionPdf({ rxId: rx.id, type: "offline", appointmentId: id });
+  if (rx) {
+    const [apptRow] = await db.select().from(appointmentsTable).where(eq(appointmentsTable.id, id)).limit(1);
+    if (apptRow?.patientId || apptRow?.patientPhone) {
+      sendWhatsAppNotification({
+        event: "PRESCRIPTION_AVAILABLE",
+        patientId: apptRow.patientId,
+        recipientPhone: apptRow.patientPhone,
+        appointmentId: id,
+        appointmentType: "offline",
+        dedupeKey: `wa:rx_available:offline:${id}:${rx.id}:${rx.updatedAt.getTime()}`,
+        data: { patientName: apptRow.patientName },
+      }).catch(() => {});
+    }
+  }
 
   res.json({
     id: rx.id,

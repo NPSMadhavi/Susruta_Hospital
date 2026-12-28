@@ -8,6 +8,7 @@ import { COUNTRIES, normalizePatientEmail, validatePatientPhone, checkPasswordRe
 import { executeRecaptcha, RecaptchaLegalNotice } from "@/lib/recaptcha";
 
 type Mode = "login" | "register" | "forgot" | "reset";
+type LoginMethod = "email" | "mobile";
 
 const defaultForm = { name: "", dateOfBirth: "", gender: "", address: "", email: "", phone: "", countryCode: "IN", confirmPassword: "", password: "" };
 
@@ -53,6 +54,15 @@ export default function PortalLogin() {
   const resetToken = params.get("reset_token");
 
   const [mode, setMode] = useState<Mode>(resetToken ? "reset" : "login");
+  const [loginMethod, setLoginMethod] = useState<LoginMethod>("email");
+  const [mobileCountryCode, setMobileCountryCode] = useState<string>("IN");
+  const [mobilePhone, setMobilePhone] = useState<string>("");
+  const [otpSent, setOtpSent] = useState<boolean>(false);
+  const [maskedMobile, setMaskedMobile] = useState<string>("");
+  const [otpDigits, setOtpDigits] = useState<string[]>(["", "", "", "", "", ""]);
+  const [resendCooldown, setResendCooldown] = useState<number>(0);
+  const [otpSending, setOtpSending] = useState<boolean>(false);
+  const otpInputRefs = React.useRef<Array<HTMLInputElement | null>>([]);
   const [showPw, setShowPw] = useState(false);
   const [showConfirmPw, setShowConfirmPw] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -67,6 +77,15 @@ export default function PortalLogin() {
   const [agreeTerms, setAgreeTerms] = useState(false);
 
   const selectedCountry = COUNTRIES.find(c => c.code === form.countryCode) ?? COUNTRIES[0];
+  const selectedMobileCountry = COUNTRIES.find(c => c.code === mobileCountryCode) ?? COUNTRIES[0];
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [resendCooldown]);
 
   useEffect(() => {
     if (!resetToken) {
@@ -138,6 +157,167 @@ export default function PortalLogin() {
     }));
   };
 
+  const handleMobileCountryChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const nextCode = e.target.value;
+    const country = COUNTRIES.find(c => c.code === nextCode);
+    const maxLen = country?.maxLength ?? 15;
+    setMobileCountryCode(nextCode);
+    setMobilePhone(p => p.slice(0, maxLen));
+    setError("");
+  };
+
+  const handleSwitchLoginMethod = (method: LoginMethod) => {
+    if (method === loginMethod) return;
+    setLoginMethod(method);
+    setError("");
+    setSuccess("");
+    setCanReactivate(false);
+  };
+
+  const formatCountdown = (seconds: number) => {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return `${mins}:${String(secs).padStart(2, "0")}`;
+  };
+
+  const handleSendOtp = async (isResend = false) => {
+    if (otpSending || loading) return;
+    if (isResend && resendCooldown > 0) return;
+
+    setError("");
+    setSuccess("");
+    setCanReactivate(false);
+
+    const phoneValidation = validatePatientPhone(mobilePhone, selectedMobileCountry.code);
+    if (!phoneValidation.valid) {
+      setError(phoneValidation.message);
+      return;
+    }
+
+    setOtpSending(true);
+    try {
+      const recaptchaToken = await executeRecaptcha("patient_mobile_send_otp");
+      const res = await patientApi.sendMobileLoginOtp(
+        { phone: phoneValidation.e164, countryCode: selectedMobileCountry.code },
+        recaptchaToken
+      );
+      setOtpSent(true);
+      setMaskedMobile(res?.maskedPhone || `${selectedMobileCountry.dial} ${mobilePhone}`);
+      setOtpDigits(["", "", "", "", "", ""]);
+      setResendCooldown(typeof res?.cooldownSeconds === "number" ? res.cooldownSeconds : 30);
+      setTimeout(() => {
+        otpInputRefs.current[0]?.focus();
+      }, 50);
+    } catch (err: any) {
+      if (err?.error === "cooldown" && typeof err?.cooldownSeconds === "number") {
+        setResendCooldown(err.cooldownSeconds);
+      }
+      setError(err?.message || "Failed to send OTP. Please try again.");
+    } finally {
+      setOtpSending(false);
+    }
+  };
+
+  const handleVerifyOtp = async () => {
+    if (loading || otpSending) return;
+    setError("");
+    setSuccess("");
+
+    const otpCode = otpDigits.join("").trim();
+    if (!/^\d{6}$/.test(otpCode)) {
+      setError("Please enter the 6-digit OTP sent to your mobile number.");
+      return;
+    }
+
+    const phoneValidation = validatePatientPhone(mobilePhone, selectedMobileCountry.code);
+    if (!phoneValidation.valid) {
+      setError(phoneValidation.message);
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const recaptchaToken = await executeRecaptcha("patient_mobile_verify_otp");
+      await patientApi.verifyMobileLoginOtp(
+        { phone: phoneValidation.e164, countryCode: selectedMobileCountry.code, otp: otpCode },
+        recaptchaToken
+      );
+      navigate(nextUrl, { replace: true });
+    } catch (err: any) {
+      setError(err?.message || "Invalid or expired OTP. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleOtpChange = (index: number, rawValue: string) => {
+    const digits = rawValue.replace(/\D/g, "");
+    if (!digits) {
+      setOtpDigits(prev => {
+        const next = [...prev];
+        next[index] = "";
+        return next;
+      });
+      return;
+    }
+
+    if (digits.length > 1) {
+      const chars = digits.slice(0, 6).split("");
+      setOtpDigits(prev => {
+        const next = [...prev];
+        const start = chars.length === 6 ? 0 : index;
+        chars.forEach((ch, offset) => {
+          if (start + offset < 6) next[start + offset] = ch;
+        });
+        return next;
+      });
+      const focusIdx = Math.min(5, (digits.length >= 6 ? 0 : index) + chars.length - 1);
+      otpInputRefs.current[focusIdx]?.focus();
+      return;
+    }
+
+    setOtpDigits(prev => {
+      const next = [...prev];
+      next[index] = digits;
+      return next;
+    });
+    if (index < 5) {
+      otpInputRefs.current[index + 1]?.focus();
+    }
+  };
+
+  const handleOtpKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Backspace") {
+      if (!otpDigits[index] && index > 0) {
+        setOtpDigits(prev => {
+          const next = [...prev];
+          next[index - 1] = "";
+          return next;
+        });
+        otpInputRefs.current[index - 1]?.focus();
+      }
+    } else if (e.key === "ArrowLeft" && index > 0) {
+      e.preventDefault();
+      otpInputRefs.current[index - 1]?.focus();
+    } else if (e.key === "ArrowRight" && index < 5) {
+      e.preventDefault();
+      otpInputRefs.current[index + 1]?.focus();
+    }
+  };
+
+  const handleOtpPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    e.preventDefault();
+    const pasted = e.clipboardData.getData("text").replace(/\D/g, "").slice(0, 6);
+    if (!pasted) return;
+    const next = ["", "", "", "", "", ""];
+    pasted.split("").forEach((ch, idx) => {
+      next[idx] = ch;
+    });
+    setOtpDigits(next);
+    const focusIdx = Math.min(5, Math.max(0, pasted.length - 1));
+    otpInputRefs.current[focusIdx]?.focus();
+  };
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
@@ -192,6 +372,15 @@ export default function PortalLogin() {
       }
       return;
     }
+    if (mode === "login" && loginMethod === "mobile") {
+      if (!otpSent) {
+        await handleSendOtp(false);
+      } else {
+        await handleVerifyOtp();
+      }
+      return;
+    }
+
     setLoading(true);
     setCanReactivate(false);
     try {
@@ -457,6 +646,53 @@ export default function PortalLogin() {
                 {/* ── Main login / register form ── */}
                 {(mode === "login" || mode === "register") && (
                 <form onSubmit={submit} className="space-y-4">
+                  {/* Auth method selector — login mode only */}
+                  {mode === "login" && (
+                    <div className="flex items-center gap-6 mb-1" role="radiogroup" aria-label="Sign in method">
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={loginMethod === "email"}
+                        onClick={() => handleSwitchLoginMethod("email")}
+                        className="flex items-center gap-2 text-sm font-medium text-foreground cursor-pointer select-none focus:outline-none"
+                      >
+                        <span
+                          className={`w-4 h-4 rounded-full flex items-center justify-center border transition-colors ${
+                            loginMethod === "email"
+                              ? "border-[#D95B2F]"
+                              : "border-muted-foreground/50"
+                          }`}
+                        >
+                          {loginMethod === "email" && (
+                            <span className="w-2 h-2 rounded-full bg-[#D95B2F]" />
+                          )}
+                        </span>
+                        <span>Email</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={loginMethod === "mobile"}
+                        onClick={() => handleSwitchLoginMethod("mobile")}
+                        className="flex items-center gap-2 text-sm font-medium text-foreground cursor-pointer select-none focus:outline-none"
+                      >
+                        <span
+                          className={`w-4 h-4 rounded-full flex items-center justify-center border transition-colors ${
+                            loginMethod === "mobile"
+                              ? "border-[#D95B2F]"
+                              : "border-muted-foreground/50"
+                          }`}
+                        >
+                          {loginMethod === "mobile" && (
+                            <span className="w-2 h-2 rounded-full bg-[#D95B2F]" />
+                          )}
+                        </span>
+                        <span>Mobile Number</span>
+                      </button>
+                    </div>
+                  )}
+
                   <AnimatePresence initial={false}>
                     {mode === "register" && (
                       <motion.div key="reg"
@@ -573,6 +809,108 @@ export default function PortalLogin() {
                     )}
                   </AnimatePresence>
 
+                  {/* Mobile Number Login fields */}
+                  {mode === "login" && loginMethod === "mobile" && (
+                    <>
+                      {!otpSent ? (
+                        <div>
+                          <label className="block text-sm font-medium text-foreground/80 mb-1.5">Mobile Number *</label>
+                          <div className="flex border border-border rounded-xl overflow-hidden focus-within:ring-2 focus-within:ring-primary/30 focus-within:border-primary transition-all" style={inputStyle}>
+                            <div className="relative flex items-center gap-1.5 px-3 bg-muted/40 border-r border-border shrink-0 text-sm font-medium text-foreground/80 select-none">
+                              <span>{selectedMobileCountry.flag}</span>
+                              <span>{selectedMobileCountry.dial}</span>
+                              <ChevronDown size={13} className="text-muted-foreground" />
+                              <select
+                                aria-label="Country code"
+                                value={mobileCountryCode}
+                                onChange={handleMobileCountryChange}
+                                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                              >
+                                {COUNTRIES.map(c => (
+                                  <option key={c.code} value={c.code}>
+                                    {c.flag} {c.name} ({c.dial})
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <input
+                              type="tel"
+                              required
+                              value={mobilePhone}
+                              onChange={(e) => {
+                                const val = e.target.value.replace(/\D/g, "").slice(0, selectedMobileCountry.maxLength);
+                                setMobilePhone(val);
+                                if (error) setError("");
+                              }}
+                              maxLength={selectedMobileCountry.maxLength}
+                              placeholder={selectedMobileCountry.code === "IN" ? "10-digit mobile number" : selectedMobileCountry.placeholder}
+                              autoComplete="tel-national"
+                              inputMode="numeric"
+                              className="flex-1 min-w-0 px-3 py-3 bg-transparent text-sm focus:outline-none tracking-wider"
+                            />
+                          </div>
+                        </div>
+                      ) : (
+                        <div>
+                          <label className="block text-sm font-medium text-foreground/80 mb-2">Enter OTP *</label>
+                          <div className="grid grid-cols-6 gap-2 sm:gap-2.5">
+                            {otpDigits.map((digit, idx) => (
+                              <input
+                                key={idx}
+                                ref={(el) => { otpInputRefs.current[idx] = el; }}
+                                type="text"
+                                inputMode="numeric"
+                                autoComplete={idx === 0 ? "one-time-code" : "off"}
+                                maxLength={6}
+                                aria-label={`OTP digit ${idx + 1}`}
+                                value={digit}
+                                onChange={(e) => handleOtpChange(idx, e.target.value)}
+                                onKeyDown={(e) => handleOtpKeyDown(idx, e)}
+                                onPaste={handleOtpPaste}
+                                className="w-full h-12 text-center text-base font-semibold border border-border rounded-xl focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all"
+                                style={inputStyle}
+                              />
+                            ))}
+                          </div>
+                          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                            <span>OTP sent to {maskedMobile}</span>
+                            <div className="flex items-center gap-3">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOtpSent(false);
+                                  setOtpDigits(["", "", "", "", "", ""]);
+                                  setError("");
+                                  setSuccess("");
+                                }}
+                                className="text-foreground/80 hover:text-foreground underline underline-offset-2 font-medium transition-colors"
+                              >
+                                Change number
+                              </button>
+                              {resendCooldown > 0 ? (
+                                <span className="tabular-nums">
+                                  Resend OTP in {formatCountdown(resendCooldown)}
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={otpSending}
+                                  onClick={() => handleSendOtp(true)}
+                                  className="text-[#D95B2F] hover:text-[#D95B2F]/80 font-semibold underline underline-offset-2 disabled:opacity-50 transition-colors"
+                                >
+                                  {otpSending ? "Sending..." : "Resend OTP"}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
+
+                  {/* Email & Password fields (register or email login) */}
+                  {(mode === "register" || (mode === "login" && loginMethod === "email")) && (
+                  <>
                   {/* Email */}
                   <div>
                     <label className="block text-sm font-medium text-foreground/80 mb-1.5">Email Address *</label>
@@ -603,6 +941,8 @@ export default function PortalLogin() {
                     </div>
                     {mode === "register" && <PasswordRequirementsGuide password={form.password} />}
                   </div>
+                  </>
+                  )}
 
                   {/* Confirm Password — register only */}
                   <AnimatePresence initial={false}>
@@ -690,8 +1030,8 @@ export default function PortalLogin() {
                     )}
                   </AnimatePresence>
 
-                  {/* Forgot password link — login mode only */}
-                  {mode === "login" && (
+                  {/* Forgot password link — email login mode only */}
+                  {mode === "login" && loginMethod === "email" && (
                     <div className="text-right -mt-1">
                       <button type="button"
                         onClick={() => { setMode("forgot"); setError(""); setSuccess(""); setForgotEmail(form.email); }}
@@ -701,13 +1041,22 @@ export default function PortalLogin() {
                     </div>
                   )}
 
-                  <button type="submit" disabled={loading}
-                    className="w-full text-white py-3.5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all disabled:opacity-60 shadow-lg"
+                  <button type="submit" disabled={loading || otpSending}
+                    className="w-full text-white py-3.5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all disabled:opacity-60 shadow-lg cursor-pointer"
                     style={{ background: "#D95B2F" }}
                   >
-                    {loading
+                    {(loading || otpSending)
                       ? <span className="w-5 h-5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
-                      : <><span>{mode === "login" ? "Sign In to Portal" : "Create Account"}</span><ArrowRight size={15} /></>
+                      : <>
+                          <span>
+                            {mode === "register"
+                              ? "Create Account"
+                              : loginMethod === "mobile"
+                                ? (otpSent ? "Verify OTP" : "Send OTP")
+                                : "Sign In to Portal"}
+                          </span>
+                          <ArrowRight size={15} />
+                        </>
                     }
                   </button>
                 </form>

@@ -310,6 +310,11 @@ export default function AdminAvailability() {
     try {
       const parsedDate = parseDateSafe(customDate);
       const dateToSend = parsedDate ? format(parsedDate, "yyyy-MM-dd") : customDate;
+      if (dateToSend < todayStr) {
+        setCustomTimingError("Please select today or a future date.");
+        setSavingCustomTiming(false);
+        return;
+      }
 
       const res = await fetch("/api/availability/custom-timings", {
         method: "POST",
@@ -1322,6 +1327,7 @@ export default function AdminAvailability() {
                 <input
                   type="date"
                   required
+                  min={todayStr}
                   value={customDate}
                   onChange={(e) => setCustomDate(e.target.value)}
                   className="w-full px-3.5 py-2 rounded-xl border border-[#CBD5E1] text-sm text-[#1E293B]"

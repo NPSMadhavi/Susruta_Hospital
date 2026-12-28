@@ -61,6 +61,9 @@ app.use((req, res, next) => {
 // ------------------------------------------------------------
 
 app.use("/api", apiRateLimiter, csrfProtectionMiddleware, auditHttpMiddleware, router);
+app.use("/api", (_req, res) => {
+  res.status(404).json({ error: "not_found", message: "API endpoint not found" });
+});
 
 // ------------------------------------------------------------
 // PRODUCTION FRONTEND

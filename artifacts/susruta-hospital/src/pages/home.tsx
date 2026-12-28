@@ -21,10 +21,11 @@ import {
 import {
   Award, Leaf, ShieldCheck, Clock, Trophy, Activity,
   Droplets, Heart, MapPin, Phone, Mail, Star, Quote,
-  CheckCircle2, Calendar, Info, ChevronLeft, ChevronRight,
+  CheckCircle2, Calendar, Info, ChevronLeft, ChevronRight, ChevronDown, ChevronUp,
 } from "lucide-react";
 import { format, parseISO, getDaysInMonth, startOfMonth, getDay } from "date-fns";
 import drPhoto from "@assets/Dr_Murali_Krishna_1773837837953.jpeg";
+import { DoctorNoteSection } from "@/components/DoctorNoteSection";
 import { executeRecaptcha, RecaptchaLegalNotice } from "@/lib/recaptcha";
 import { todayIST } from "@/lib/ist";
 
@@ -2725,6 +2726,38 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
     timeEveningStart?: string;
     timeEveningEnd?: string;
   } | null>(null);
+  const [weeklySchedule, setWeeklySchedule] = useState<
+    Array<{
+      date: string;
+      dayName: string;
+      isToday: boolean;
+      isOpen: boolean;
+      isBlocked: boolean;
+      hasCustomTiming: boolean;
+      timings: string[];
+      reason: string | null;
+    }>
+  >([]);
+  const [workingHoursOpen, setWorkingHoursOpen] = useState(false);
+  const workingHoursRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!workingHoursOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (workingHoursRef.current && !workingHoursRef.current.contains(e.target as Node)) {
+        setWorkingHoursOpen(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setWorkingHoursOpen(false);
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [workingHoursOpen]);
 
   useEffect(() => {
     const base = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -2738,6 +2771,12 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data) setOfflineConfig(data);
+      })
+      .catch(() => {});
+    fetch(`${base}/api/availability/weekly-schedule`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (Array.isArray(data?.days)) setWeeklySchedule(data.days);
       })
       .catch(() => {});
   }, [todayDateStr]);
@@ -2822,7 +2861,7 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
       </style>
 
       {galleryImages.length > 0 && (
-      <div ref={galleryViewportRef} className="w-full overflow-hidden pt-20 pb-14 md:pb-16">
+      <div ref={galleryViewportRef} className="w-full overflow-hidden pt-12 pb-6 md:pb-8">
         <div
           className="gallery-continuous-track flex w-max"
           style={{ "--gallery-copies": galleryCopies } as React.CSSProperties}
@@ -2869,6 +2908,9 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
         </div>
       </div>
       )}
+
+      {/* ───────────────── A NOTE FROM THE DOCTOR ───────────────── */}
+      <DoctorNoteSection />
 
       {/* ───────────────── CONTACT HEADER ───────────────── */}
       <section id="contact" className="scroll-mt-12">
@@ -2992,15 +3034,20 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
               </div>
 
               {/* Working Hours */}
-              <div className="bg-white rounded-[15px] border border-[#DDD9CF]/60 px-5 py-5 flex-1 min-h-[220px] transition-all duration-300 hover:shadow-lg hover:-translate-y-1">
-                <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 pb-4 border-b border-[#EEEAE2]">
-                  <div className="flex items-center gap-3">
-                    <div className="shrink-0 h-10 w-10 bg-[#FEF3ED] text-[#D95B2F] border border-[#F3CDBB] rounded-[12px] flex items-center justify-center">
+              <div
+                ref={workingHoursRef}
+                className={`relative bg-white rounded-[15px] border border-[#DDD9CF]/60 px-4 sm:px-5 py-5 flex-1 min-h-[220px] transition-all duration-300 hover:shadow-lg ${
+                  workingHoursOpen ? "z-30 shadow-lg" : "hover:-translate-y-1"
+                }`}
+              >
+                <div className="relative flex items-center justify-between gap-2 pb-4 border-b border-[#EEEAE2]">
+                  <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                    <div className="shrink-0 h-9 w-9 sm:h-10 sm:w-10 bg-[#FEF3ED] text-[#D95B2F] border border-[#F3CDBB] rounded-[12px] flex items-center justify-center">
                       <Clock size={18} strokeWidth={1.8} />
                     </div>
 
                     <h4
-                      className="text-[#1B3227] text-[16px] md:text-[18px] leading-tight"
+                      className="text-[#1B3227] text-[15px] sm:text-[16px] md:text-[18px] leading-tight truncate"
                       style={{
                         fontFamily: "DM Serif Display",
                         letterSpacing: "0.35px",
@@ -3010,28 +3057,31 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
                     </h4>
                   </div>
 
-                  <span
+                  <button
+                    type="button"
+                    onClick={() => setWorkingHoursOpen((v) => !v)}
+                    aria-expanded={workingHoursOpen}
                     className={`
                       inline-flex
-                      self-start
-                      md:self-auto
+                      shrink-0
                       items-center
-                      gap-1.5
-                      px-3
+                      gap-1 sm:gap-1.5
+                      px-2.5 sm:px-3
                       py-1
                       rounded-full
                       border
+                      cursor-pointer
+                      transition-colors
                       ${
                         isTodayClosed
-                          ? "border-red-200 bg-red-50 text-red-700"
-                          : "border-[#A7E7C9] bg-[#F0FFF7] text-[#16A36C]"
+                          ? "border-red-200 bg-red-50 text-red-700 hover:bg-red-100/70"
+                          : "border-[#A7E7C9] bg-[#F0FFF7] text-[#16A36C] hover:bg-[#E2FAEE]"
                       }
                       text-[11px]
+                      sm:text-[12.5px]
                       md:text-[14px]
                       font-semibold
                       whitespace-nowrap
-                      ml-[52px]
-                      md:ml-0
                     `}
                   >
                     <span
@@ -3040,7 +3090,101 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
                       }`}
                     />
                     {isTodayClosed ? `Today (Closed)` : `Today (Open)`}
-                  </span>
+                    {workingHoursOpen ? (
+                      <ChevronUp size={14} className="shrink-0" />
+                    ) : (
+                      <ChevronDown size={14} className="shrink-0" />
+                    )}
+                  </button>
+
+                  {workingHoursOpen && (
+                    <div
+                      role="dialog"
+                      aria-label="Weekly Working Hours"
+                      className="fixed inset-0 z-50 bg-black/35 flex items-center justify-center p-4 sm:p-0 sm:bg-transparent sm:inset-auto sm:absolute sm:right-0 sm:top-full sm:mt-1.5 sm:block"
+                      onClick={(e) => {
+                        if (e.target === e.currentTarget) setWorkingHoursOpen(false);
+                      }}
+                    >
+                      <div className="w-full max-w-[300px] sm:w-[320px] md:w-[330px] rounded-xl border border-[#E5E0D6] bg-white shadow-[0_12px_32px_rgba(20,54,40,0.16)] max-h-[75vh] sm:max-h-[210px] overflow-y-auto overflow-x-hidden divide-y divide-[#F1EDE4]">
+                        {(weeklySchedule.length > 0
+                          ? weeklySchedule
+                          : [
+                              "Monday",
+                              "Tuesday",
+                              "Wednesday",
+                              "Thursday",
+                              "Friday",
+                              "Saturday",
+                              "Sunday",
+                            ].map((dayName) => ({
+                              date: dayName,
+                              dayName,
+                              isToday: dayName === todayName,
+                              isOpen: dayName === todayName ? !isTodayClosed : true,
+                              isBlocked: false,
+                              hasCustomTiming: false,
+                              timings:
+                                dayName === todayName
+                                  ? todayTimingLines
+                                  : dayName === "Sunday"
+                                  ? ["10:00 AM – 01:00 PM"]
+                                  : monSatTimingLines,
+                              reason: null,
+                            }))
+                        ).map((day) => {
+                          const formattedLines =
+                            day.timings.length > 0
+                              ? day.timings.map((line) => {
+                                  const parts = line.split("–").map((s) => s.trim());
+                                  return parts.length === 2
+                                    ? `${fmtTime00(parts[0])} – ${fmtTime00(parts[1])}`
+                                    : line;
+                                })
+                              : [];
+                          const rowBg = !day.isOpen
+                            ? "bg-[#FDF1F2]"
+                            : day.isToday
+                            ? "bg-[#EEF9F2]"
+                            : "bg-white";
+
+                          return (
+                            <div key={day.date} className={`px-2.5 sm:px-3 py-1.5 sm:py-2 ${rowBg}`}>
+                              <div className="grid grid-cols-[minmax(58px,1fr)_auto_auto] items-center gap-2 sm:gap-3">
+                                <div className="text-[11.5px] sm:text-[12px] font-medium text-[#15392D] whitespace-nowrap">
+                                  {day.dayName}
+                                </div>
+                                <div className="text-right text-[10.5px] sm:text-[11.5px] text-[#15392D] space-y-0.5 tabular-nums whitespace-nowrap">
+                                  {formattedLines.map((line, i) => (
+                                    <div key={i}>{line}</div>
+                                  ))}
+                                </div>
+                                <div
+                                  className={`text-[11px] sm:text-[12px] font-semibold min-w-[36px] sm:min-w-[40px] text-right whitespace-nowrap ${
+                                    day.isOpen ? "text-[#16A36C]" : "text-[#DC2626]"
+                                  }`}
+                                >
+                                  {day.isOpen ? "Open" : "Closed"}
+                                </div>
+                              </div>
+
+                              {day.reason && (
+                                <div
+                                  className={`mt-1.5 rounded-md px-2 py-1 text-[10.5px] sm:text-[11.5px] font-medium break-words ${
+                                    day.isOpen
+                                      ? "bg-[#FEF4E6] border border-[#F8D8B0] text-[#B45309]"
+                                      : "bg-[#FDE8EA] border border-[#F5C2C7] text-[#B91C1C]"
+                                  }`}
+                                >
+                                  {day.reason}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div className="pt-4">
@@ -3054,9 +3198,7 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
                   >
                     <div className="font-medium text-[14px] md:text-[16px]">
                       {todaySlotsStatus?.hasCustomTiming && !isTodayClosed
-                        ? `${todayName} (Custom Timing)`
-                        : todayName === "Monday"
-                        ? "Monday (Special Timing)"
+                        ? `${todayName} (Special Timing)`
                         : todayName}
                     </div>
 

@@ -10,7 +10,9 @@ import {
   verifyPatientSession, hashPassword, verifyPassword,
 } from "../lib/patient-auth";
 import { sendMagicLink, sendPasswordResetEmail, sendProfileEmailOtp, sendProfilePhoneOtp, sendEmailChangeNotification, sendAppointmentAckEmail, sendAppointmentEventEmail, sendOnlineRescheduleConfirmedEmail } from "../lib/email";
-import { sendMobileOtp } from "../lib/sms";
+import { sendMobileOtp, deliverMobileLoginOtp } from "../lib/sms";
+import { getOpenWaStatus } from "../lib/openwa-client";
+import { sendWhatsAppNotification } from "../services/whatsapp/whatsapp.service";
 import { broadcastNewDonation } from "../lib/donationSse";
 import { broadcastAppointmentUpdated, broadcastInHouseQueueUpdated, addPatientNotificationSseClient, registerPatientNotificationResponse } from "../lib/appointmentSse";
 import { randomBytes, randomInt, createHash, timingSafeEqual } from "crypto";
@@ -431,6 +433,274 @@ router.post("/auth/reactivate", verifyRecaptcha("patient_login"), async (req, re
     message: "Your account has been reactivated successfully.",
     patient: serializePatient(patient),
   });
+});
+
+// ── Mobile Number OTP Login ───────────────────────────────────
+function maskPhoneForDisplay(e164Phone: string, dialCode?: string): string {
+  const digits = e164Phone.replace(/\D/g, "");
+  const dialDigits = (dialCode || "").replace(/\D/g, "");
+  const local = dialDigits && digits.startsWith(dialDigits)
+    ? digits.slice(dialDigits.length)
+    : digits.slice(-10);
+  const prefix = dialCode || (e164Phone.startsWith("+91") ? "+91" : "");
+  if (local.length >= 4) {
+    const masked = `${local.slice(0, 2)}${"•".repeat(Math.max(2, local.length - 4))}${local.slice(-2)}`;
+    return prefix ? `${prefix} ${masked}` : masked;
+  }
+  return e164Phone;
+}
+
+async function findPatientByPhone(formattedPhone: string) {
+  const [exact] = await db
+    .select()
+    .from(patientsTable)
+    .where(eq(patientsTable.phone, formattedPhone))
+    .orderBy(patientsTable.deleteColumn, desc(patientsTable.id))
+    .limit(1);
+  if (exact) return exact;
+
+  const digits = formattedPhone.replace(/\D/g, "");
+  if (digits.length >= 10) {
+    const last10 = digits.slice(-10);
+    const [byDigits] = await db
+      .select()
+      .from(patientsTable)
+      .where(sql`regexp_replace(${patientsTable.phone}, '\\D', '', 'g') LIKE '%' || ${last10}`)
+      .orderBy(patientsTable.deleteColumn, desc(patientsTable.id))
+      .limit(1);
+    if (byDigits) return byDigits;
+  }
+  return null;
+}
+
+const MobileSendOtpBody = z.object({
+  phone: z.string().min(1),
+  countryCode: z.string().optional(),
+});
+
+router.post("/auth/mobile/send-otp", verifyRecaptcha("patient_mobile_send_otp"), async (req, res) => {
+  const parsedBody = MobileSendOtpBody.safeParse(req.body);
+  if (!parsedBody.success) {
+    res.status(400).json({ error: "validation_error", message: "Please enter a valid mobile number." });
+    return;
+  }
+
+  const { phone, countryCode } = parsedBody.data;
+  const effectiveCountry = countryCode || detectCountryFromPhone(phone)?.code || "IN";
+  const parsedPhone = validatePatientPhone(phone, effectiveCountry);
+  if (!parsedPhone.valid) {
+    res.status(400).json({ error: "validation_error", message: parsedPhone.message });
+    return;
+  }
+  const formattedPhone = parsedPhone.e164;
+
+  const patient = await findPatientByPhone(formattedPhone);
+  if (!patient) {
+    res.status(404).json({
+      error: "account_not_found",
+      message: "No account is registered with this mobile number. Please create an account first or sign in with Email.",
+    });
+    return;
+  }
+
+  if (patient.deleteColumn === 1) {
+    res.status(403).json({
+      error: "account_deactivated",
+      message: "This account has been temporarily deactivated. Please sign in with Email to reactivate it.",
+    });
+    return;
+  }
+
+  const now = new Date();
+  const [activeOtp] = await db.select().from(patientOtpsTable).where(
+    and(
+      eq(patientOtpsTable.patientId, patient.id),
+      eq(patientOtpsTable.type, "mobile_login"),
+      eq(patientOtpsTable.verified, false),
+      sql`${patientOtpsTable.resendAfter} > ${now}`
+    )
+  );
+  if (activeOtp) {
+    const remainingSecs = Math.max(1, Math.ceil((activeOtp.resendAfter.getTime() - now.getTime()) / 1000));
+    res.status(429).json({
+      error: "cooldown",
+      message: `Please wait ${remainingSecs} seconds before requesting another OTP.`,
+      cooldownSeconds: remainingSecs,
+    });
+    return;
+  }
+
+  const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
+  const [hourlyCount] = await db.select({ count: sql<number>`count(*)` }).from(patientOtpsTable).where(
+    and(
+      eq(patientOtpsTable.patientId, patient.id),
+      eq(patientOtpsTable.type, "mobile_login"),
+      sql`${patientOtpsTable.createdAt} > ${oneHourAgo}`
+    )
+  );
+  if (Number(hourlyCount?.count || 0) >= 5) {
+    res.status(429).json({
+      error: "rate_limit",
+      message: "Too many OTP requests. For security, please try again in an hour.",
+    });
+    return;
+  }
+
+  await db.delete(patientOtpsTable).where(
+    and(eq(patientOtpsTable.patientId, patient.id), eq(patientOtpsTable.type, "mobile_login"))
+  );
+
+  const otp = randomInt(100000, 1000000).toString();
+  const otpHash = hashOtp(patient.id, formattedPhone, otp);
+  const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
+  const resendAfter = new Date(Date.now() + 30 * 1000);
+
+  const [insertedOtp] = await db.insert(patientOtpsTable).values({
+    patientId: patient.id,
+    type: "mobile_login",
+    targetValue: formattedPhone,
+    otpHash,
+    attempts: 0,
+    expiresAt,
+    resendAfter,
+    verified: false,
+  }).returning();
+
+  const openWaStatus = getOpenWaStatus();
+  let channel: string = "whatsapp";
+  let deliveryOk = false;
+  let deliveryError: string | undefined;
+
+  if (openWaStatus.configured) {
+    const waRes = await sendWhatsAppNotification({
+      event: "LOGIN_OTP",
+      patientId: patient.id,
+      recipientPhone: formattedPhone,
+      skipConsentCheck: true,
+      data: { otp, patientName: patient.name },
+    });
+    if (waRes.status === "SENT") {
+      deliveryOk = true;
+      channel = "whatsapp";
+    } else if (waRes.status === "SKIPPED") {
+      deliveryError = "otp_disabled";
+    } else {
+      deliveryError = waRes.error || "otp_delivery_failed";
+    }
+  } else {
+    const fallback = await deliverMobileLoginOtp({ phone: formattedPhone, otp });
+    deliveryOk = fallback.success;
+    channel = fallback.channel || "sms";
+    deliveryError = fallback.error;
+  }
+
+  if (!deliveryOk) {
+    if (insertedOtp?.id) {
+      await db.delete(patientOtpsTable).where(eq(patientOtpsTable.id, insertedOtp.id)).catch(() => {});
+    }
+    if (deliveryError === "sms_not_configured") {
+      res.status(503).json({
+        error: "otp_service_unavailable",
+        message: "WhatsApp OTP delivery is not configured yet. Please sign in with Email.",
+      });
+      return;
+    }
+    res.status(502).json({
+      error: "otp_delivery_failed",
+      message: "Failed to send OTP via WhatsApp. Please try again or sign in with Email.",
+    });
+    return;
+  }
+
+  const dialCode = detectCountryFromPhone(formattedPhone)?.dial;
+  res.json({
+    success: true,
+    message: "OTP sent via WhatsApp.",
+    maskedPhone: maskPhoneForDisplay(formattedPhone, dialCode),
+    cooldownSeconds: 30,
+    expiresInSeconds: 300,
+    channel,
+  });
+});
+
+const MobileVerifyOtpBody = z.object({
+  phone: z.string().min(1),
+  countryCode: z.string().optional(),
+  otp: z.string().regex(/^\d{6}$/, "A 6-digit OTP is required."),
+});
+
+router.post("/auth/mobile/verify-otp", verifyRecaptcha("patient_mobile_verify_otp"), async (req, res) => {
+  const parsedBody = MobileVerifyOtpBody.safeParse(req.body);
+  if (!parsedBody.success) {
+    res.status(400).json({
+      error: "validation_error",
+      message: parsedBody.error.issues[0]?.message || "Valid mobile number and 6-digit OTP are required.",
+    });
+    return;
+  }
+
+  const { phone, countryCode, otp } = parsedBody.data;
+  const effectiveCountry = countryCode || detectCountryFromPhone(phone)?.code || "IN";
+  const parsedPhone = validatePatientPhone(phone, effectiveCountry);
+  if (!parsedPhone.valid) {
+    res.status(400).json({ error: "validation_error", message: parsedPhone.message });
+    return;
+  }
+  const formattedPhone = parsedPhone.e164;
+
+  const patient = await findPatientByPhone(formattedPhone);
+  if (!patient || patient.deleteColumn === 1) {
+    res.status(400).json({
+      error: "invalid_otp",
+      message: "OTP has expired or is invalid. Please request a new one.",
+    });
+    return;
+  }
+
+  const [record] = await db.select().from(patientOtpsTable).where(
+    and(
+      eq(patientOtpsTable.patientId, patient.id),
+      eq(patientOtpsTable.type, "mobile_login"),
+      eq(patientOtpsTable.targetValue, formattedPhone),
+      eq(patientOtpsTable.verified, false)
+    )
+  );
+
+  if (!record || record.expiresAt < new Date()) {
+    res.status(400).json({
+      error: "expired_otp",
+      message: "OTP has expired or is invalid. Please request a new one.",
+    });
+    return;
+  }
+
+  if (record.attempts >= 5) {
+    res.status(400).json({
+      error: "too_many_attempts",
+      message: "Too many failed attempts. Please request a new OTP.",
+    });
+    return;
+  }
+
+  const isValid = verifyOtpHash(patient.id, formattedPhone, otp.trim(), record.otpHash);
+  if (!isValid) {
+    const newAttempts = record.attempts + 1;
+    await db.update(patientOtpsTable).set({ attempts: newAttempts }).where(eq(patientOtpsTable.id, record.id));
+    const remaining = 5 - newAttempts;
+    res.status(400).json({
+      error: "invalid_otp",
+      message: remaining > 0
+        ? `Incorrect OTP. ${remaining} attempt${remaining === 1 ? "" : "s"} remaining.`
+        : "Incorrect OTP. Maximum attempts exceeded. Please request a new OTP.",
+    });
+    return;
+  }
+
+  await db.update(patientOtpsTable).set({ verified: true }).where(eq(patientOtpsTable.id, record.id));
+
+  const sessionToken = await createPatientSession(patient.id);
+  res.cookie("patient_session", sessionToken, cookieOpts());
+  res.json(serializePatient(patient));
 });
 
 // ── Google OAuth status (disabled) ─────────────────────────────
@@ -2858,6 +3128,32 @@ router.patch("/notifications/:id/read", requirePatient, async (req: any, res) =>
   } catch (err: any) {
     res.status(500).json({ error: "server_error", message: err?.message || "Failed to mark notification as read" });
   }
+});
+
+// ── WhatsApp Notification Consent Preferences ─────────────────
+router.get("/preferences/whatsapp", requirePatient, async (req: any, res) => {
+  res.json({
+    whatsappOptIn: req.patient.whatsappOptIn !== false,
+    whatsappConsentUpdatedAt: req.patient.whatsappConsentUpdatedAt ?? null,
+  });
+});
+
+router.patch("/preferences/whatsapp", requirePatient, async (req: any, res) => {
+  const optIn = Boolean(req.body?.whatsappOptIn);
+  const now = new Date();
+  const [updated] = await db
+    .update(patientsTable)
+    .set({
+      whatsappOptIn: optIn,
+      whatsappConsentUpdatedAt: now,
+    })
+    .where(eq(patientsTable.id, req.patient.id))
+    .returning();
+
+  res.json({
+    whatsappOptIn: updated?.whatsappOptIn !== false,
+    whatsappConsentUpdatedAt: updated?.whatsappConsentUpdatedAt ?? now,
+  });
 });
 
 export default router;
