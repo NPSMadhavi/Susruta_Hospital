@@ -1,3 +1,6 @@
+import { patientError } from '@/lib/patient-feedback';
+import { pt, patientText, usePatientLanguage } from "@/lib/patient-i18n";
+
 import React, { useState, useEffect } from "react";
 import { useLocation, useSearch } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
@@ -23,6 +26,7 @@ async function detectCountryCode(): Promise<string> {
 }
 
 function PasswordRequirementsGuide({ password }: { password?: string }) {
+  usePatientLanguage();
   const status = checkPasswordRequirements(password || "");
 
   const isValid =
@@ -37,14 +41,12 @@ function PasswordRequirementsGuide({ password }: { password?: string }) {
   }
 
   return (
-    <p className="mt-2 text-xs text-red-600">
-      Password must start with a capital letter and contain small letters, numbers,
-      symbols, and at least 6 characters.
-    </p>
+    <p className="mt-2 text-xs text-red-600">{pt("auth.password_must_start_with_a_capital_letter_and_contain_small_letters_numbers_symbols_a")}</p>
   );
 }
 
 export default function PortalLogin() {
+  usePatientLanguage();
   const [, navigate] = useLocation();
   const search = useSearch();
   const params = new URLSearchParams(search);
@@ -82,22 +84,22 @@ export default function PortalLogin() {
 
   useEffect(() => {
     const err = params.get("error");
-    if (err === "expired_token") setError("This verification link has expired. Please sign in and request a new one.");
-    else if (err === "invalid_token") setError("This verification link is invalid.");
+    if (err === "expired_token") setError(pt("auth.this_verification_link_has_expired_please_sign_in_and_request_a_new_one"));
+    else if (err === "invalid_token") setError(pt("auth.this_verification_link_is_invalid"));
     const deact = params.get("deactivated");
-    if (deact === "true" || deact === "1") setSuccess("Your account has been deactivated. You can sign in and reactivate it anytime.");
+    if (deact === "true" || deact === "1") setSuccess(pt("auth.your_account_has_been_deactivated_you_can_sign_in_and_reactivate_it_anytime"));
   }, [search]);
 
   async function submitForgot(e: React.FormEvent) {
     e.preventDefault();
-    if (!forgotEmail.trim()) { setError("Please enter your email address."); return; }
+    if (!forgotEmail.trim()) { setError(pt("auth.please_enter_your_email_address")); return; }
     setLoading(true); setError("");
     try {
       const recaptchaToken = await executeRecaptcha("patient_forgot_password");
       await patientApi.forgotPassword(forgotEmail.trim(), recaptchaToken);
-      setSuccess("If an account exists for that email, a reset link has been sent. Please check your inbox.");
+      setSuccess(pt("auth.if_an_account_exists_for_that_email_a_reset_link_has_been_sent_please_check_your_inbo"));
     } catch {
-      setSuccess("If an account exists for that email, a reset link has been sent. Please check your inbox.");
+      setSuccess(pt("auth.if_an_account_exists_for_that_email_a_reset_link_has_been_sent_please_check_your_inbo"));
     } finally { setLoading(false); }
   }
 
@@ -105,12 +107,12 @@ export default function PortalLogin() {
     e.preventDefault();
     const passwordValidation = validatePatientPassword(newPassword);
     if (!passwordValidation.valid) { setError(passwordValidation.message); return; }
-    if (newPassword !== confirmNewPassword) { setError("Passwords do not match."); return; }
+    if (newPassword !== confirmNewPassword) { setError(pt("auth.passwords_do_not_match")); return; }
     setLoading(true); setError("");
     try {
       const recaptchaToken = await executeRecaptcha("patient_reset_password");
       await patientApi.resetPassword(resetToken!, newPassword, recaptchaToken);
-      setSuccess("Your password has been reset successfully. Please sign in with your new password.");
+      setSuccess(pt("auth.your_password_has_been_reset_successfully_please_sign_in_with_your_new_password"));
       setMode("login");
       setNewPassword("");
       setConfirmNewPassword("");
@@ -120,7 +122,7 @@ export default function PortalLogin() {
         window.history.replaceState({}, document.title, u.pathname + (u.search ? u.search : ""));
       }
     } catch (err: any) {
-      setError(err?.message || "This reset link is invalid or has expired. Please request a new one.");
+      setError(patientError(err?.message || "This reset link is invalid or has expired. Please request a new one.", err));
     } finally { setLoading(false); }
   }
 
@@ -143,31 +145,31 @@ export default function PortalLogin() {
     setError("");
     if (mode === "register") {
       if (!form.dateOfBirth) {
-        setError("Please select your date of birth.");
+        setError(pt("auth.please_select_your_date_of_birth"));
         return;
       }
       const dobDate = new Date(form.dateOfBirth);
       const today = new Date();
       if (isNaN(dobDate.getTime()) || dobDate > today) {
-        setError("Please enter a valid date of birth.");
+        setError(pt("auth.please_enter_a_valid_date_of_birth"));
         return;
       }
       if (!form.gender) {
-        setError("Please select your gender.");
+        setError(pt("auth.please_select_your_gender"));
         return;
       }
       if (!form.address || !form.address.trim()) {
-        setError("Please enter your address.");
+        setError(pt("auth.please_enter_your_address"));
         return;
       }
       const passwordValidation = validatePatientPassword(form.password);
       if (!passwordValidation.valid) { setError(passwordValidation.message); return; }
-      if (form.password !== form.confirmPassword) { setError("Passwords do not match."); return; }
-      if (!agreeDisclaimer) { setError("Please read and accept the Privacy & Medical Data Disclaimer to continue."); return; }
-      if (!agreeTerms) { setError("Please accept the Terms & Conditions and Privacy Policy to continue."); return; }
+      if (form.password !== form.confirmPassword) { setError(pt("auth.passwords_do_not_match")); return; }
+      if (!agreeDisclaimer) { setError(pt("auth.please_read_and_accept_the_privacy_medical_data_disclaimer_to_continue")); return; }
+      if (!agreeTerms) { setError(pt("auth.please_accept_the_terms_conditions_and_privacy_policy_to_continue")); return; }
 
       const normalizedEmail = normalizePatientEmail(form.email);
-      if (!normalizedEmail) { setError("Please enter a valid email address."); return; }
+      if (!normalizedEmail) { setError(pt("auth.please_enter_a_valid_email_address")); return; }
       const phoneValidation = validatePatientPhone(form.phone, selectedCountry.code);
       if (!phoneValidation.valid) { setError(phoneValidation.message); return; }
 
@@ -186,7 +188,7 @@ export default function PortalLogin() {
         }, recaptchaToken);
         navigate(nextUrl, { replace: true });
       } catch (err: any) {
-        setError(err?.message || "Something went wrong. Please try again.");
+        setError(patientError(err?.message || "Something went wrong. Please try again.", err));
       } finally {
         setLoading(false);
       }
@@ -204,7 +206,7 @@ export default function PortalLogin() {
       if (err?.error === "account_deactivated" && err?.canReactivate) {
         setCanReactivate(true);
       }
-      setError(err?.message || "Something went wrong. Please try again.");
+      setError(patientError(err?.message || "Something went wrong. Please try again.", err));
     } finally {
       setLoading(false);
     }
@@ -219,7 +221,7 @@ export default function PortalLogin() {
       await patientApi.reactivate({ email: form.email, password: form.password }, recaptchaToken);
       navigate(nextUrl, { replace: true });
     } catch (err: any) {
-      setError(err?.message || "Failed to reactivate account. Please verify your credentials.");
+      setError(patientError(err?.message || "Failed to reactivate account. Please verify your credentials.", err));
     } finally {
       setLoading(false);
     }
@@ -246,10 +248,8 @@ export default function PortalLogin() {
             <div className="w-20 h-20 rounded-full bg-white/10 flex items-center justify-center mx-auto mb-8 border border-white/20">
               <Leaf size={36} className="text-green-300" />
             </div>
-            <h2 className="text-[20px] md:text-[32px] font-serif font-bold mb-4">Your Health, Your Journey</h2>
-            <p className="text-white/75 text-base leading-6 mb-10">
-              Access your Ayurvedic care records, track appointments, and stay connected with Dr. P. Murali Krishna's expert guidance.
-            </p>
+            <h2 className="text-[20px] md:text-[32px] font-serif font-bold mb-4">{pt("auth.your_health_your_journey")}</h2>
+            <p className="text-white/75 text-base leading-6 mb-10">{pt("auth.access_your_ayurvedic_care_records_track_appointments_and_stay_connected_with_dr_p_mu")}</p>
            <div className="grid grid-cols-2 gap-4 text-left">
   {[
     {
@@ -290,11 +290,11 @@ export default function PortalLogin() {
       </div>
 
       <div className="font-semibold text-sm text-white">
-        {f.title}
+        {patientText(f.title)}
       </div>
 
       <div className="text-white/60 text-xs mt-0.5">
-        {f.desc}
+        {patientText(f.desc)}
       </div>
     </div>
   ))}
@@ -307,14 +307,14 @@ export default function PortalLogin() {
       <div className="flex-1 lg:w-1/2 flex flex-col min-h-screen lg:min-h-0 lg:h-screen lg:overflow-y-auto lg:overflow-x-hidden bg-gradient-to-br from-white via-green-50/20 to-white">
         <div className="lg:hidden bg-[#D95B2F] py-4 px-5 flex items-center gap-2.5">
           <Leaf size={18} className="text-white" />
-          <span className="text-white font-semibold text-sm">Patient Portal</span>
+          <span className="text-white font-semibold text-sm">{pt("auth.patient_portal")}</span>
         </div>
 
         <div className="flex-1 flex flex-col items-center min-h-full p-6 py-8 lg:py-10">
           <div className="w-full max-w-[440px] my-auto">
             <div className="text-center mb-7">
-              <img src={logoImg} alt="Susruta Hospital" className="h-10 w-auto object-contain mx-auto mb-4" />
-              <p className="text-muted-foreground text-sm mb-10">Patient Portal</p>
+              <img src={logoImg} alt={pt("hospital.name")} className="h-10 w-auto object-contain mx-auto mb-4" />
+              <p className="text-muted-foreground text-sm mb-10">{pt("auth.patient_portal")}</p>
             </div>
 
             <AnimatePresence mode="wait">
@@ -326,8 +326,8 @@ export default function PortalLogin() {
                       <button key={m} onClick={() => { setMode(m); setError(""); setSuccess(""); setCanReactivate(false); setShowPw(false); setShowConfirmPw(false); }}
                         className={`flex-1 py-2.5 text-sm font-semibold rounded-xl transition-all ${mode === m ? "bg-white shadow-sm" : "hover:opacity-80"}`}
                         style={{ color: "#628474" }}
-                      >
-                        {m === "login" ? "Sign In" : "Create Account"}
+                       >
+                        {m === "login" ? pt("auth.sign_in") : pt("auth.create_account")}
                       </button>
                     ))}
                   </div>
@@ -341,13 +341,13 @@ export default function PortalLogin() {
                     </div>
 
                     <h2 className="text-xl font-bold text-foreground font-['DM_Sans',sans-serif]">
-                      {mode === "forgot" ? "Forgot your password?" : "Set a new password"}
+                      {mode === "forgot" ? pt("auth.forgot_your_password") : pt("auth.set_a_new_password")}
                     </h2>
 
                     <p className="text-sm text-muted-foreground mt-1 font-['DM_Sans',sans-serif]">
                       {mode === "forgot"
-                        ? "Enter your registered email and we'll send you a reset link."
-                        : "Choose a strong password for your account."}
+                        ? pt("auth.enter_your_registered_email_and_we_ll_send_you_a_reset_link")
+                        : pt("auth.choose_a_strong_password_for_your_account")}
                     </p>
                   </div>
                 )}
@@ -355,24 +355,20 @@ export default function PortalLogin() {
                 {error && (
                   <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }}
                     className="mb-4 bg-red-50 border border-red-200 text-red-700 text-sm rounded-xl px-4 py-3">
-                    {error}
+                    {patientText(error)}
                   </motion.div>
                 )}
 
                 {canReactivate && (
                   <div className="mb-4 p-4 bg-amber-50 border border-amber-200 rounded-xl space-y-2.5">
-                    <p className="text-xs text-amber-900 font-medium">
-                      This account is currently deactivated. Would you like to reactivate it now and sign in?
-                    </p>
+                    <p className="text-xs text-amber-900 font-medium">{pt("auth.this_account_is_currently_deactivated_would_you_like_to_reactivate_it_now_and_sign_in")}</p>
                     <button
                       type="button"
                       onClick={handleReactivate}
                       disabled={loading}
                       className="w-full py-2.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-lg transition-colors shadow-sm disabled:opacity-50 flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer"
                     >
-                      {loading ? <Loader2 size={13} className="animate-spin" /> : null}
-                      Reactivate &amp; Sign In
-                    </button>
+                      {loading ? <Loader2 size={13} className="animate-spin" /> : null}{pt("auth.reactivate_sign_in")}</button>
                   </div>
                 )}
 
@@ -380,7 +376,7 @@ export default function PortalLogin() {
                   <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }}
                     className="mb-4 bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm rounded-xl px-4 py-3 flex items-start gap-2">
                     <CheckCircle2 size={15} className="shrink-0 mt-0.5" />
-                    <span>{success}</span>
+                    <span>{patientText(success)}</span>
                   </motion.div>
                 )}
 
@@ -388,7 +384,7 @@ export default function PortalLogin() {
                 {mode === "forgot" && !success && (
                   <form onSubmit={submitForgot} className="space-y-4">
                     <div>
-                      <label className="block text-sm font-medium text-foreground/80 mb-1.5">Email Address *</label>
+                      <label className="block text-sm font-medium text-foreground/80 mb-1.5">{pt("auth.email_address")}</label>
                       <div className="relative">
                         <Mail size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
                         <input type="email" required value={forgotEmail} onChange={e => setForgotEmail(e.target.value)}
@@ -397,58 +393,54 @@ export default function PortalLogin() {
                     </div>
                     <button type="submit" disabled={loading}
                       className="w-full py-3 rounded-xl bg-[#D95B2F] text-white font-semibold text-sm flex items-center justify-center gap-2 hover:bg-[#D95B2F]/90 disabled:opacity-60 transition-all shadow-sm shadow-[#D95B2F]/20">
-                      {loading ? "Sending..." : "Send Reset Link"}
+                      {loading ? pt("auth.sending") : pt("auth.send_reset_link")}
                       {!loading && <ArrowRight size={15} />}
                     </button>
                     <button type="button" onClick={() => { setMode("login"); setError(""); setSuccess(""); }}
-                      className="w-full text-sm text-muted-foreground hover:text-foreground transition-colors">
-                      ← Back to Sign In
-                    </button>
+                      className="w-full text-sm text-muted-foreground hover:text-foreground transition-colors">{pt("auth.back_to_sign_in")}</button>
                   </form>
                 )}
 
                 {mode === "forgot" && success && (
                   <button onClick={() => { setMode("login"); setSuccess(""); setForgotEmail(""); }}
-                    className="w-full py-3 rounded-xl border border-border text-sm font-semibold text-foreground hover:bg-muted/40 transition-all">
-                    ← Back to Sign In
-                  </button>
+                    className="w-full py-3 rounded-xl border border-border text-sm font-semibold text-foreground hover:bg-muted/40 transition-all">{pt("auth.back_to_sign_in")}</button>
                 )}
 
                 {/* ── Reset password form ── */}
                 {mode === "reset" && (
                   <form onSubmit={submitReset} className="space-y-4">
                     <div>
-                      <label className="block text-sm font-medium text-foreground/80 mb-1.5">New Password *</label>
+                      <label className="block text-sm font-medium text-foreground/80 mb-1.5">{pt("auth.new_password")}</label>
                       <div className="relative">
                         <Lock size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
                         <input type={showPw ? "text" : "password"} required value={newPassword}
                           onChange={e => setNewPassword(e.target.value)}
-                          placeholder="At least 6 characters" autoComplete="new-password"
+                          placeholder={pt("auth.at_least_6_characters")} autoComplete="new-password"
                           className={`${inputCls} pr-10`} style={inputStyle} />
                         <button type="button" onClick={() => setShowPw(v => !v)}
-                          className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors">
+                          className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors" aria-label={patientText(showPw ? 'Hide password' : 'Show password')}>
                           {showPw ? <EyeOff size={15} /> : <Eye size={15} />}
                         </button>
                       </div>
                       <PasswordRequirementsGuide password={newPassword} />
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-foreground/80 mb-1.5">Confirm Password *</label>
+                      <label className="block text-sm font-medium text-foreground/80 mb-1.5">{pt("auth.confirm_password")}</label>
                       <div className="relative">
                         <Lock size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
                         <input type={showConfirmPw ? "text" : "password"} required value={confirmNewPassword}
                           onChange={e => setConfirmNewPassword(e.target.value)}
-                          placeholder="Re-enter your new password" autoComplete="new-password"
+                          placeholder={pt("auth.re_enter_your_new_password")} autoComplete="new-password"
                           className={`${inputCls} pr-10`} style={inputStyle} />
                         <button type="button" onClick={() => setShowConfirmPw(v => !v)}
-                          className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors">
+                          className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors" aria-label={patientText(showConfirmPw ? 'Hide password' : 'Show password')}>
                           {showConfirmPw ? <EyeOff size={15} /> : <Eye size={15} />}
                         </button>
                       </div>
                     </div>
                     <button type="submit" disabled={loading}
                       className="w-full py-3 rounded-xl bg-[#D95B2F] text-white font-semibold text-sm flex items-center justify-center gap-2 hover:bg-[#c44e25] disabled:opacity-60 transition-all shadow-sm shadow-[#D95B2F]/20">
-                      {loading ? "Updating..." : "Set New Password"}
+                      {loading ? pt("auth.updating") : pt("auth.set_new_password")}
                       {!loading && <ArrowRight size={15} />}
                     </button>
                   </form>
@@ -467,18 +459,18 @@ export default function PortalLogin() {
                       >
                         {/* Full Name */}
                         <div>
-                          <label className="block text-sm font-medium text-foreground/80 mb-1.5">Full Name *</label>
+                          <label className="block text-sm font-medium text-foreground/80 mb-1.5">{pt("auth.full_name")}</label>
                           <div className="relative">
                             <User size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
                             <input type="text" required value={form.name ?? ""} onChange={set("name")}
-                              placeholder="Your full name" autoComplete="name" className={inputCls} style={inputStyle} />
+                              placeholder={pt("auth.your_full_name")} autoComplete="name" className={inputCls} style={inputStyle} />
                           </div>
                         </div>
 
                         {/* Date of Birth & Gender */}
                         <div className="grid grid-cols-2 gap-3">
                           <div>
-                            <label className="block text-sm font-medium text-foreground/80 mb-1.5">Date of Birth *</label>
+                            <label className="block text-sm font-medium text-foreground/80 mb-1.5">{pt("auth.date_of_birth")}</label>
                             <input
                               type="date"
                               required
@@ -490,7 +482,7 @@ export default function PortalLogin() {
                             />
                           </div>
                           <div>
-                            <label className="block text-sm font-medium text-foreground/80 mb-1.5">Gender *</label>
+                            <label className="block text-sm font-medium text-foreground/80 mb-1.5">{pt("auth.gender")}</label>
                             <div className="relative">
                               <select
                                 value={form.gender ?? ""}
@@ -499,10 +491,10 @@ export default function PortalLogin() {
                                 className="w-full pl-3.5 pr-10 py-3 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all appearance-none cursor-pointer"
                                 style={inputStyle}
                               >
-                                <option value="" disabled>Select the Gender</option>
-                                <option value="Male">Male</option>
-                                <option value="Female">Female</option>
-                                <option value="Other">Other</option>
+                                <option value="" disabled>{pt("auth.select_the_gender")}</option>
+                                <option value="Male">{pt("auth.male")}</option>
+                                <option value="Female">{pt("auth.female")}</option>
+                                <option value="Other">{pt("auth.other")}</option>
                               </select>
                               <ChevronDown size={15} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none z-10" />
                             </div>
@@ -511,7 +503,7 @@ export default function PortalLogin() {
 
                         {/* Address */}
                         <div>
-                          <label className="block text-sm font-medium text-foreground/80 mb-1.5">Address *</label>
+                          <label className="block text-sm font-medium text-foreground/80 mb-1.5">{pt("auth.address")}</label>
                           <div className="relative">
                             <MapPin size={15} className="absolute left-3.5 top-3.5 text-muted-foreground pointer-events-none z-10" />
                             <textarea
@@ -519,7 +511,7 @@ export default function PortalLogin() {
                               required
                               value={form.address ?? ""}
                               onChange={(e) => setForm(f => ({ ...f, address: e.target.value }))}
-                              placeholder="Enter your full address"
+                              placeholder={pt("auth.enter_your_full_address")}
                               className="w-full pl-9 pr-4 py-2.5 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all resize-none"
                               style={inputStyle}
                             />
@@ -528,13 +520,13 @@ export default function PortalLogin() {
 
                         {/* Country */}
                         <div>
-                          <label className="block text-sm font-medium text-foreground/80 mb-1.5">Country *</label>
+                          <label className="block text-sm font-medium text-foreground/80 mb-1.5">{pt("auth.country")}</label>
                           <div className="relative">
                             <Globe size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none z-10" />
                             <select value={form.countryCode ?? "IN"} onChange={handleCountryChange} className={selectCls} required style={inputStyle}>
                               {COUNTRIES.map(c => (
                                 <option key={c.code} value={c.code}>
-                                  {c.flag} {c.name} ({c.dial})
+                                  {c.flag} {patientText(c.name)} ({c.dial})
                                 </option>
                               ))}
                             </select>
@@ -544,7 +536,7 @@ export default function PortalLogin() {
 
                         {/* Phone with dial code */}
                         <div>
-                          <label className="block text-sm font-medium text-foreground/80 mb-1.5">Phone Number *</label>
+                          <label className="block text-sm font-medium text-foreground/80 mb-1.5">{pt("auth.phone_number")}</label>
                           <div className="flex border border-border rounded-xl overflow-hidden focus-within:ring-2 focus-within:ring-primary/30 focus-within:border-primary transition-all" style={inputStyle}>
                             <div className="flex items-center gap-1.5 px-3 bg-muted/40 border-r border-border shrink-0 text-sm font-medium text-foreground/70 select-none">
                               <span>{selectedCountry.flag}</span>
@@ -565,9 +557,7 @@ export default function PortalLogin() {
                               className="flex-1 px-3 py-3 bg-transparent text-sm focus:outline-none tracking-wider"
                             />
                           </div>
-                          <p className="mt-1.5 text-xs text-muted-foreground">
-                            Enter {selectedCountry.localFormat} after {selectedCountry.dial} ({(form.phone ?? "").length}/{selectedCountry.maxLength} numbers).
-                          </p>
+                          <p className="mt-1.5 text-xs text-muted-foreground">{pt("auth.enter")}{" "}{patientText(selectedCountry.localFormat)}{" "}{pt("auth.after")}{" "}{selectedCountry.dial} ({(form.phone ?? "").length}/{selectedCountry.maxLength}{" "}{pt("auth.numbers")}</p>
                         </div>
                       </motion.div>
                     )}
@@ -575,7 +565,7 @@ export default function PortalLogin() {
 
                   {/* Email */}
                   <div>
-                    <label className="block text-sm font-medium text-foreground/80 mb-1.5">Email Address *</label>
+                    <label className="block text-sm font-medium text-foreground/80 mb-1.5">{pt("auth.email_address")}</label>
                     <div className="relative">
                       <Mail size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
                       <input type="email" required value={form.email ?? ""} onChange={set("email")}
@@ -585,19 +575,19 @@ export default function PortalLogin() {
 
                   {/* Password */}
                   <div>
-                    <label className="block text-sm font-medium text-foreground/80 mb-1.5">Password *</label>
+                    <label className="block text-sm font-medium text-foreground/80 mb-1.5">{pt("auth.password")}</label>
                     <div className="relative">
                       <Lock size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
                       <input
                         type={showPw ? "text" : "password"} required value={form.password ?? ""} onChange={set("password")}
-                        placeholder={mode === "register" ? "Create a password (min 6 chars)" : "Your password"}
+                        placeholder={mode === "register" ? pt("auth.create_a_password_min_6_chars") : pt("auth.your_password")}
                         autoComplete={mode === "login" ? "current-password" : "new-password"}
                         className={`${inputCls} pr-10`}
                         style={inputStyle}
                       />
                       <button type="button" onClick={() => setShowPw(v => !v)}
                         className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
-                      >
+                       aria-label={patientText(showPw ? 'Hide password' : 'Show password')}>
                         {showPw ? <EyeOff size={15} /> : <Eye size={15} />}
                       </button>
                     </div>
@@ -613,19 +603,19 @@ export default function PortalLogin() {
                         exit={{ opacity: 0, height: 0, overflow: "hidden" }}
                       >
                         <div>
-                          <label className="block text-sm font-medium text-foreground/80 mb-1.5">Confirm Password *</label>
+                          <label className="block text-sm font-medium text-foreground/80 mb-1.5">{pt("auth.confirm_password")}</label>
                           <div className="relative">
                             <Lock size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
                             <input
                               type={showConfirmPw ? "text" : "password"} required value={form.confirmPassword ?? ""} onChange={set("confirmPassword")}
-                              placeholder="Re-enter your password"
+                              placeholder={pt("auth.re_enter_your_password")}
                               autoComplete="new-password"
                               className={`${inputCls} pr-10`}
                               style={inputStyle}
                             />
                             <button type="button" onClick={() => setShowConfirmPw(v => !v)}
                               className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
-                            >
+                             aria-label={patientText(showConfirmPw ? 'Hide password' : 'Show password')}>
                               {showConfirmPw ? <EyeOff size={15} /> : <Eye size={15} />}
                             </button>
                           </div>
@@ -651,13 +641,10 @@ export default function PortalLogin() {
                               className="w-4 h-4 rounded border-gray-300 accent-[#1a3d2b] cursor-pointer"
                             />
                           </div>
-                          <span className="text-xs text-gray-600 leading-relaxed">
-                            I have read and agree to the{" "}
+                          <span className="text-xs text-gray-600 leading-relaxed">{pt("auth.i_have_read_and_agree_to_the")}{" "}
                             <a href="/medical-disclaimer" target="_blank" rel="noopener noreferrer"
                               className="text-[#1a3d2b] font-semibold underline underline-offset-2 hover:text-[#1a3d2b]/80"
-                              onClick={e => e.stopPropagation()}>
-                              Privacy & Medical Data Disclaimer
-                            </a>
+                              onClick={e => e.stopPropagation()}>{pt("auth.privacy_medical_data_disclaimer")}</a>
                           </span>
                         </label>
 
@@ -671,19 +658,14 @@ export default function PortalLogin() {
                               className="w-4 h-4 rounded border-gray-300 accent-[#1a3d2b] cursor-pointer"
                             />
                           </div>
-                          <span className="text-xs text-gray-600 leading-relaxed">
-                            I agree to the{" "}
+                          <span className="text-xs text-gray-600 leading-relaxed">{pt("auth.i_agree_to_the")}{" "}
                             <a href="/terms" target="_blank" rel="noopener noreferrer"
                               className="text-[#1a3d2b] font-semibold underline underline-offset-2 hover:text-[#1a3d2b]/80"
-                              onClick={e => e.stopPropagation()}>
-                              Terms & Conditions
-                            </a>
-                            {" "}and{" "}
+                              onClick={e => e.stopPropagation()}>{pt("auth.terms_conditions")}</a>
+                            {" "}{pt("auth.and")}{" "}
                             <a href="/privacy-policy" target="_blank" rel="noopener noreferrer"
                               className="text-[#1a3d2b] font-semibold underline underline-offset-2 hover:text-[#1a3d2b]/80"
-                              onClick={e => e.stopPropagation()}>
-                              Privacy Policy
-                            </a>
+                              onClick={e => e.stopPropagation()}>{pt("auth.privacy_policy")}</a>
                           </span>
                         </label>
                       </motion.div>
@@ -695,9 +677,7 @@ export default function PortalLogin() {
                     <div className="text-right -mt-1">
                       <button type="button"
                         onClick={() => { setMode("forgot"); setError(""); setSuccess(""); setForgotEmail(form.email); }}
-                        className="text-xs text-primary/80 hover:text-primary font-medium underline underline-offset-2 transition-colors">
-                        Forgot password?
-                      </button>
+                        className="text-xs text-primary/80 hover:text-primary font-medium underline underline-offset-2 transition-colors">{pt("auth.forgot_password")}</button>
                     </div>
                   )}
 
@@ -707,7 +687,7 @@ export default function PortalLogin() {
                   >
                     {loading
                       ? <span className="w-5 h-5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
-                      : <><span>{mode === "login" ? "Sign In to Portal" : "Create Account"}</span><ArrowRight size={15} /></>
+                      : <><span>{mode === "login" ? pt("auth.sign_in_to_portal") : pt("auth.create_account")}</span><ArrowRight size={15} /></>
                     }
                   </button>
                 </form>
@@ -719,8 +699,7 @@ export default function PortalLogin() {
 
             <div className="mt-6 text-center">
               <a href="/" className="text-sm text-muted-foreground hover:text-primary transition-colors inline-flex items-center gap-1.5">
-                <Sparkles size={13} /> Back to Susruta Hospital Website
-              </a>
+                <Sparkles size={13} />{" "}{pt("auth.back_to_susruta_hospital_website")}</a>
             </div>
           </div>
         </div>

@@ -114,26 +114,20 @@ export async function executeRecaptcha(action: string): Promise<string> {
  */
 export function RecaptchaLegalNotice({ className = "" }: { className?: string }) {
   return (
-    <p className={`text-[11px] text-muted-foreground/75 leading-relaxed ${className}`}>
+    <p lang="en" className={`text-[11px] text-muted-foreground/75 leading-relaxed ${className}`}>
       This site is protected by reCAPTCHA and the Google{" "}
       <a
         href="https://policies.google.com/privacy"
         target="_blank"
         rel="noopener noreferrer"
         className="underline hover:text-foreground transition-colors"
-      >
-        Privacy Policy
-      </a>{" "}
+      >Privacy Policy</a>{" "}
       and{" "}
       <a
         href="https://policies.google.com/terms"
         target="_blank"
         rel="noopener noreferrer"
         className="underline hover:text-foreground transition-colors"
-      >
-        Terms of Service
-      </a>{" "}
-      apply.
-    </p>
+      >Terms of Service</a>{" "}apply.</p>
   );
 }

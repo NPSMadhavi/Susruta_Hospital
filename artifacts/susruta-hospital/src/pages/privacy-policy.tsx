@@ -1,3 +1,4 @@
+import { pt, usePatientLanguage } from '@/lib/patient-i18n';
 import React from "react";
 import { motion } from "framer-motion";
 import { Lock, ArrowLeft } from "lucide-react";
@@ -34,6 +35,7 @@ const Bullet = ({ children }: { children: React.ReactNode }) => (
 );
 
 export default function PrivacyPolicy() {
+  usePatientLanguage();
   return (
     <div className="min-h-screen bg-gradient-to-br from-green-50/40 via-white to-green-50/20">
 
@@ -43,7 +45,7 @@ export default function PrivacyPolicy() {
 
           <img
             src={logoImg}
-            alt="Susruta Hospital"
+            alt={pt("hospital.name")}
             className="h-8 w-auto object-contain"
           />
 
@@ -51,8 +53,7 @@ export default function PrivacyPolicy() {
             href="/portal"
             className="flex items-center gap-2 text-[#D95B2F] hover:underline text-[16px] md:text-[18px] hover:text-[#D95B2F] transition-colors"
           >
-            <ArrowLeft size={18} /> Back to Portal
-          </a>
+            <ArrowLeft size={18} />{" "}{pt("legal.back_to_portal")}</a>
 
         </div>
       </div>
@@ -73,256 +74,198 @@ export default function PrivacyPolicy() {
             </div>
 
             <div>
-              <h1 className="text-[22px] md:text-[24px] font-bold text-[#0A2B21]">
-                Privacy Policy
-              </h1>
+              <h1 className="text-[22px] md:text-[24px] font-bold text-[#0A2B21]">{pt("auth.privacy_policy")}</h1>
 
-              <p className="text-[16px] md:text-[18px] text-gray-500 mt-0.5">
-                Susruta Hospital Patient Portal · Last updated: January 2025
-              </p>
+              <p className="text-[16px] md:text-[18px] text-gray-500 mt-0.5">{pt("legal.susruta_hospital_patient_portal_last_updated_january_2025")}</p>
             </div>
 
           </div>
 
           {/* Intro */}
-          <div className="bg-green-50 border border-green-200 rounded-2xl px-5 py-4 mb-8 text-[16px] md:text-[18px] text-green-800">
-            At Susruta Hospital, your privacy is our priority. This Privacy Policy explains how we collect, use, and protect your personal and medical information when you use our Patient Portal.
-          </div>
+          <div className="bg-green-50 border border-green-200 rounded-2xl px-5 py-4 mb-8 text-[16px] md:text-[18px] text-green-800">{pt("legal.at_susruta_hospital_your_privacy_is_our_priority_this_privacy_policy_explains_how_we_collect_use_and")}</div>
 
           <div className="space-y-8">
 
             {/* Section 1 */}
-            <Section num={1} title="Who We Are">
+            <Section num={1} title={pt("legal.who_we_are")}>
               <p>
-                <strong>Susruta Hospital</strong> is an Ayurvedic healthcare institution operated under the guidance of Dr. P. Murali Krishna, located at 119, Ramulavari North Mada Street, Tirupati - 517 507, Andhra Pradesh, India. We are the data controller for information collected via this Portal.
-              </p>
+                <strong>{pt("hospital.name")}</strong>{" "}{pt("legal.is_an_ayurvedic_healthcare_institution_operated_under_the_guidance_of_dr_p_murali_krishna_located_at")}</p>
             </Section>
 
             {/* Section 2 */}
-            <Section num={2} title="Information We Collect">
+            <Section num={2} title={pt("legal.information_we_collect")}>
               <p>
-                <strong>Personal Information:</strong>
+                <strong>{pt("legal.personal_information")}</strong>
               </p>
 
               <ul className="space-y-1.5 ml-1 mt-1">
-                <Bullet>Full name, email address, and phone number</Bullet>
-                <Bullet>Country of residence</Bullet>
-                <Bullet>Account credentials (password stored in encrypted form)</Bullet>
+                <Bullet>{pt("legal.full_name_email_address_and_phone_number")}</Bullet>
+                <Bullet>{pt("legal.country_of_residence")}</Bullet>
+                <Bullet>{pt("legal.account_credentials_password_stored_in_encrypted_form")}</Bullet>
               </ul>
 
               <p className="mt-3">
-                <strong>Medical Information:</strong>
+                <strong>{pt("legal.medical_information")}</strong>
               </p>
 
               <ul className="space-y-1.5 ml-1 mt-1">
-                <Bullet>Medical history and health conditions you disclose during consultation</Bullet>
-                <Bullet>Documents and reports you upload (lab reports, scans, prescriptions)</Bullet>
-                <Bullet>Consultation notes and prescriptions issued by the doctor</Bullet>
-                <Bullet>Appointment history and booking records</Bullet>
+                <Bullet>{pt("legal.medical_history_and_health_conditions_you_disclose_during_consultation")}</Bullet>
+                <Bullet>{pt("legal.documents_and_reports_you_upload_lab_reports_scans_prescriptions")}</Bullet>
+                <Bullet>{pt("legal.consultation_notes_and_prescriptions_issued_by_the_doctor")}</Bullet>
+                <Bullet>{pt("legal.appointment_history_and_booking_records")}</Bullet>
               </ul>
 
               <p className="mt-3">
-                <strong>Technical Information:</strong>
+                <strong>{pt("legal.technical_information")}</strong>
               </p>
 
               <ul className="space-y-1.5 ml-1 mt-1">
-                <Bullet>IP address and browser/device information (for security and fraud prevention)</Bullet>
-                <Bullet>Session tokens stored as secure, HTTP-only cookies</Bullet>
-                <Bullet>Usage data such as pages visited and actions performed within the Portal</Bullet>
+                <Bullet>{pt("legal.ip_address_and_browser_device_information_for_security_and_fraud_prevention")}</Bullet>
+                <Bullet>{pt("legal.session_tokens_stored_as_secure_http_only_cookies")}</Bullet>
+                <Bullet>{pt("legal.usage_data_such_as_pages_visited_and_actions_performed_within_the_portal")}</Bullet>
               </ul>
             </Section>
 
             {/* Section 3 */}
-            <Section num={3} title="How We Use Your Information">
-              <p>We use your information exclusively for:</p>
+            <Section num={3} title={pt("legal.how_we_use_your_information")}>
+              <p>{pt("legal.we_use_your_information_exclusively_for")}</p>
 
               <ul className="space-y-1.5 ml-1 mt-2">
-                <Bullet>Providing Ayurvedic medical consultation and advisory services</Bullet>
-                <Bullet>Managing your appointments and sending appointment-related notifications</Bullet>
-                <Bullet>Sending account verification and security emails</Bullet>
-                <Bullet>Maintaining your consultation and prescription records</Bullet>
-                <Bullet>Improving the Portal's functionality and user experience</Bullet>
-                <Bullet>Complying with applicable legal and regulatory obligations</Bullet>
+                <Bullet>{pt("legal.providing_ayurvedic_medical_consultation_and_advisory_services")}</Bullet>
+                <Bullet>{pt("legal.managing_your_appointments_and_sending_appointment_related_notifications")}</Bullet>
+                <Bullet>{pt("legal.sending_account_verification_and_security_emails")}</Bullet>
+                <Bullet>{pt("legal.maintaining_your_consultation_and_prescription_records")}</Bullet>
+                <Bullet>{pt("legal.improving_the_portal_s_functionality_and_user_experience")}</Bullet>
+                <Bullet>{pt("legal.complying_with_applicable_legal_and_regulatory_obligations")}</Bullet>
               </ul>
 
-              <p className="mt-3 font-medium text-gray-800">
-                We do not use your data for advertising, profiling, or any commercial purpose beyond your healthcare.
-              </p>
+              <p className="mt-3 font-medium text-gray-800">{pt("legal.we_do_not_use_your_data_for_advertising_profiling_or_any_commercial_purpose_beyond_your_healthcare")}</p>
             </Section>
 
             {/* Section 4 */}
-            <Section num={4} title="Legal Basis for Processing">
-              <p>We process your data under the following legal bases:</p>
+            <Section num={4} title={pt("legal.legal_basis_for_processing")}>
+              <p>{pt("legal.we_process_your_data_under_the_following_legal_bases")}</p>
 
               <ul className="space-y-1.5 ml-1 mt-2">
                 <Bullet>
-                  <strong>Consent:</strong> You provide explicit consent by registering and using the Portal
-                </Bullet>
+                  <strong>{pt("legal.consent")}</strong>{" "}{pt("legal.you_provide_explicit_consent_by_registering_and_using_the_portal")}</Bullet>
                 <Bullet>
-                  <strong>Contract:</strong> Processing is necessary to fulfil the consultation services you request
-                </Bullet>
+                  <strong>{pt("legal.contract")}</strong>{" "}{pt("legal.processing_is_necessary_to_fulfil_the_consultation_services_you_request")}</Bullet>
                 <Bullet>
-                  <strong>Legitimate Interests:</strong> Security, fraud prevention, and Portal improvement
-                </Bullet>
+                  <strong>{pt("legal.legitimate_interests")}</strong>{" "}{pt("legal.security_fraud_prevention_and_portal_improvement")}</Bullet>
                 <Bullet>
-                  <strong>Legal Obligation:</strong> Where required by applicable law
-                </Bullet>
+                  <strong>{pt("legal.legal_obligation")}</strong>{" "}{pt("legal.where_required_by_applicable_law")}</Bullet>
               </ul>
             </Section>
 
             {/* Section 5 */}
-            <Section num={5} title="Data Sharing & Third Parties">
-              <p>
-                We do not sell, rent, or trade your personal or medical data. We may share data with:
-              </p>
+            <Section num={5} title={pt("legal.data_sharing_third_parties")}>
+              <p>{pt("legal.we_do_not_sell_rent_or_trade_your_personal_or_medical_data_we_may_share_data_with")}</p>
 
               <ul className="space-y-1.5 ml-1 mt-2">
                 <Bullet>
-                  <strong>Authorised clinical staff</strong> directly involved in your care (e.g., administrative coordinators supporting the doctor)
-                </Bullet>
+                  <strong>{pt("legal.authorised_clinical_staff")}</strong>{" "}{pt("legal.directly_involved_in_your_care_e_g_administrative_coordinators_supporting_the_doctor")}</Bullet>
                 <Bullet>
-                  <strong>Cloud infrastructure providers</strong> (for secure data storage) under strict data processing agreements
-                </Bullet>
+                  <strong>{pt("legal.cloud_infrastructure_providers")}</strong>{" "}{pt("legal.for_secure_data_storage_under_strict_data_processing_agreements")}</Bullet>
                 <Bullet>
-                  <strong>Email service providers</strong> for sending transactional notifications (verification, appointment confirmations)
-                </Bullet>
+                  <strong>{pt("legal.email_service_providers")}</strong>{" "}{pt("legal.for_sending_transactional_notifications_verification_appointment_confirmations")}</Bullet>
                 <Bullet>
-                  <strong>Law enforcement or regulatory bodies</strong> where legally required
-                </Bullet>
+                  <strong>{pt("legal.law_enforcement_or_regulatory_bodies")}</strong>{" "}{pt("legal.where_legally_required")}</Bullet>
               </ul>
 
-              <p className="mt-3">
-                All third-party providers are vetted and contractually obligated to maintain confidentiality and security of your data.
-              </p>
+              <p className="mt-3">{pt("legal.all_third_party_providers_are_vetted_and_contractually_obligated_to_maintain_confidentiality_and_sec")}</p>
             </Section>
 
             {/* Section 6 */}
-            <Section num={6} title="International Data Transfers">
-              <p>
-                As this Portal is accessible globally, your data may be stored on servers or accessed by authorised personnel outside your country of residence. In all cases, we ensure appropriate safeguards are in place to protect your data in accordance with applicable privacy laws.
-              </p>
+            <Section num={6} title={pt("legal.international_data_transfers")}>
+              <p>{pt("legal.as_this_portal_is_accessible_globally_your_data_may_be_stored_on_servers_or_accessed_by_authorised_p")}</p>
             </Section>
 
             {/* Section 7 */}
-            <Section num={7} title="Data Retention">
+            <Section num={7} title={pt("legal.data_retention")}>
               <ul className="space-y-1.5 ml-1">
-                <Bullet>
-                  Your account data is retained for the duration of your account's existence and up to 5 years after your last consultation, to allow for follow-up care.
-                </Bullet>
-                <Bullet>
-                  Medical records are retained as required by applicable medical record-keeping regulations.
-                </Bullet>
-                <Bullet>
-                  You may request deletion of your account and associated data (see Section 9 — Your Rights).
-                </Bullet>
+                <Bullet>{pt("legal.your_account_data_is_retained_for_the_duration_of_your_account_s_existence_and_up_to_5_years_after_y")}</Bullet>
+                <Bullet>{pt("legal.medical_records_are_retained_as_required_by_applicable_medical_record_keeping_regulations")}</Bullet>
+                <Bullet>{pt("legal.you_may_request_deletion_of_your_account_and_associated_data_see_section_9_your_rights")}</Bullet>
               </ul>
             </Section>
 
             {/* Section 8 */}
-            <Section num={8} title="Data Security">
-              <p>We implement industry-standard security measures, including:</p>
+            <Section num={8} title={pt("legal.data_security")}>
+              <p>{pt("legal.we_implement_industry_standard_security_measures_including")}</p>
 
               <ul className="space-y-1.5 ml-1 mt-2">
-                <Bullet>HTTPS encryption for all data transmission</Bullet>
-                <Bullet>Bcrypt hashing for all stored passwords</Bullet>
-                <Bullet>HTTP-only, secure session cookies to prevent cross-site scripting attacks</Bullet>
-                <Bullet>Role-based access controls ensuring only authorised personnel access medical data</Bullet>
-                <Bullet>Regular security reviews and updates</Bullet>
+                <Bullet>{pt("legal.https_encryption_for_all_data_transmission")}</Bullet>
+                <Bullet>{pt("legal.bcrypt_hashing_for_all_stored_passwords")}</Bullet>
+                <Bullet>{pt("legal.http_only_secure_session_cookies_to_prevent_cross_site_scripting_attacks")}</Bullet>
+                <Bullet>{pt("legal.role_based_access_controls_ensuring_only_authorised_personnel_access_medical_data")}</Bullet>
+                <Bullet>{pt("legal.regular_security_reviews_and_updates")}</Bullet>
               </ul>
 
-              <p className="mt-3">
-                No system is 100% secure. We encourage you to use a strong, unique password and to log out after each session, especially on shared devices.
-              </p>
+              <p className="mt-3">{pt("legal.no_system_is_100_secure_we_encourage_you_to_use_a_strong_unique_password_and_to_log_out_after_each_s")}</p>
             </Section>
 
             {/* Section 9 */}
-            <Section num={9} title="Your Rights">
-              <p>
-                Depending on your location, you may have the following rights regarding your personal data:
-              </p>
+            <Section num={9} title={pt("legal.your_rights")}>
+              <p>{pt("legal.depending_on_your_location_you_may_have_the_following_rights_regarding_your_personal_data")}</p>
 
               <ul className="space-y-1.5 ml-1 mt-2">
                 <Bullet>
-                  <strong>Right to Access:</strong> Request a copy of the personal data we hold about you
-                </Bullet>
+                  <strong>{pt("legal.right_to_access")}</strong>{" "}{pt("legal.request_a_copy_of_the_personal_data_we_hold_about_you")}</Bullet>
                 <Bullet>
-                  <strong>Right to Rectification:</strong> Request correction of inaccurate or incomplete data
-                </Bullet>
+                  <strong>{pt("legal.right_to_rectification")}</strong>{" "}{pt("legal.request_correction_of_inaccurate_or_incomplete_data")}</Bullet>
                 <Bullet>
-                  <strong>Right to Erasure:</strong> Request deletion of your personal data (subject to legal obligations)
-                </Bullet>
+                  <strong>{pt("legal.right_to_erasure")}</strong>{" "}{pt("legal.request_deletion_of_your_personal_data_subject_to_legal_obligations")}</Bullet>
                 <Bullet>
-                  <strong>Right to Restriction:</strong> Request that we limit how we process your data
-                </Bullet>
+                  <strong>{pt("legal.right_to_restriction")}</strong>{" "}{pt("legal.request_that_we_limit_how_we_process_your_data")}</Bullet>
                 <Bullet>
-                  <strong>Right to Data Portability:</strong> Request your data in a structured, machine-readable format
-                </Bullet>
+                  <strong>{pt("legal.right_to_data_portability")}</strong>{" "}{pt("legal.request_your_data_in_a_structured_machine_readable_format")}</Bullet>
                 <Bullet>
-                  <strong>Right to Withdraw Consent:</strong> Withdraw your consent at any time (this may affect your ability to use the Portal)
-                </Bullet>
+                  <strong>{pt("legal.right_to_withdraw_consent")}</strong>{" "}{pt("legal.withdraw_your_consent_at_any_time_this_may_affect_your_ability_to_use_the_portal")}</Bullet>
               </ul>
 
-              <p className="mt-3">
-                To exercise any of these rights, please contact us at{" "}
+              <p className="mt-3">{pt("legal.to_exercise_any_of_these_rights_please_contact_us_at")}{" "}
                 <a
                   href="mailto:noreply@susrutahospital.com"
                   className="text-[#1a3d2b] font-medium hover:underline"
                 >
                   noreply@susrutahospital.com
-                </a>
-                . We will respond within 30 days.
-              </p>
+                </a>{pt("legal.we_will_respond_within_30_days")}</p>
             </Section>
 
             {/* Section 10 */}
-            <Section num={10} title="Cookies & Session Tokens">
-              <p>
-                This Portal uses <strong>HTTP-only cookies</strong> to manage your authenticated session. These cookies:
-              </p>
+            <Section num={10} title={pt("legal.cookies_session_tokens")}>
+              <p>{pt("legal.this_portal_uses")}{" "}<strong>{pt("legal.http_only_cookies")}</strong>{" "}{pt("legal.to_manage_your_authenticated_session_these_cookies")}</p>
 
               <ul className="space-y-1.5 ml-1 mt-2">
-                <Bullet>Are strictly necessary for the Portal to function</Bullet>
-                <Bullet>Do not track your browsing activity outside this Portal</Bullet>
-                <Bullet>Expire automatically after 30 days of inactivity</Bullet>
+                <Bullet>{pt("legal.are_strictly_necessary_for_the_portal_to_function")}</Bullet>
+                <Bullet>{pt("legal.do_not_track_your_browsing_activity_outside_this_portal")}</Bullet>
+                <Bullet>{pt("legal.expire_automatically_after_30_days_of_inactivity")}</Bullet>
               </ul>
 
-              <p className="mt-2">
-                We do not use advertising cookies, tracking pixels, or third-party analytics cookies.
-              </p>
+              <p className="mt-2">{pt("legal.we_do_not_use_advertising_cookies_tracking_pixels_or_third_party_analytics_cookies")}</p>
             </Section>
 
             {/* Section 11 */}
-            <Section num={11} title="Children's Privacy">
-              <p>
-                This Portal is not intended for children under 18 years of age. Minors may only use the Portal when registered and supervised by a parent or legal guardian. We do not knowingly collect personal data from children without parental consent.
-              </p>
+            <Section num={11} title={pt("legal.children_s_privacy")}>
+              <p>{pt("legal.this_portal_is_not_intended_for_children_under_18_years_of_age_minors_may_only_use_the_portal_when_r")}</p>
             </Section>
 
             {/* Section 12 */}
-            <Section num={12} title="Changes to This Policy">
-              <p>
-                We may update this Privacy Policy periodically. When we do, we will revise the "Last updated" date at the top. If changes are material, we will notify you via email or a prominent notice on the Portal. Your continued use of the Portal after changes constitutes acceptance of the updated policy.
-              </p>
+            <Section num={12} title={pt("legal.changes_to_this_policy")}>
+              <p>{pt("legal.we_may_update_this_privacy_policy_periodically_when_we_do_we_will_revise_the_last_updated_date_at_th")}</p>
             </Section>
 
             {/* Section 13 */}
-            <Section num={13} title="Contact & Complaints">
-              <p>
-                For privacy-related questions or to make a complaint, contact our Data Protection contact:
-              </p>
+            <Section num={13} title={pt("legal.contact_complaints")}>
+              <p>{pt("legal.for_privacy_related_questions_or_to_make_a_complaint_contact_our_data_protection_contact")}</p>
 
               <div className="mt-3 bg-gray-50 border border-gray-200 rounded-xl px-4 py-3">
-                <p className="font-semibold text-gray-900">
-                  Susruta Hospital — Data Privacy
-                </p>
+                <p className="font-semibold text-gray-900">{pt("legal.susruta_hospital_data_privacy")}</p>
 
-                <p className="text-gray-600">
-                  119, Ramulavari North Mada Street, Tirupati - 517 507
-                </p>
+                <p className="text-gray-600">{pt("public.119_ramulavari_north_mada_street_tirupati_517_507")}</p>
 
-                <p className="text-gray-600">
-                  Andhra Pradesh, India
-                </p>
+                <p className="text-gray-600">{pt("legal.andhra_pradesh_india")}</p>
 
                 <a
                   href="mailto:noreply@susrutahospital.com"
@@ -332,18 +275,14 @@ export default function PrivacyPolicy() {
                 </a>
               </div>
 
-              <p className="mt-3">
-                If you are unsatisfied with our response, you have the right to lodge a complaint with the relevant data protection authority in your country.
-              </p>
+              <p className="mt-3">{pt("legal.if_you_are_unsatisfied_with_our_response_you_have_the_right_to_lodge_a_complaint_with_the_relevant_d")}</p>
             </Section>
 
           </div>
 
           {/* Footer */}
           <div className="mt-12 pt-6 border-t border-gray-200 text-center">
-            <p className="text-[14px] md:text-[16px] text-gray-400">
-              Susruta Hospital · Tirupati · © 2025 All Rights Reserved
-            </p>
+            <p className="text-[14px] md:text-[16px] text-gray-400">{pt("legal.susruta_hospital_tirupati_2025_all_rights_reserved")}</p>
           </div>
 
         </motion.div>

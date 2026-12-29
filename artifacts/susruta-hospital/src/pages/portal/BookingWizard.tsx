@@ -1,3 +1,6 @@
+import { patientError } from '@/lib/patient-feedback';
+import { patientDate, patientLocale, patientTime, pt, patientText, usePatientLanguage } from "@/lib/patient-i18n";
+
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -46,11 +49,12 @@ function getConsultationTitle(label: string, defaultTitle: string): string {
 function fmtTime(t: string) {
   const [h, m] = t.split(":").map(Number);
   const ampm = h >= 12 ? "PM" : "AM";
-  return `${h % 12 || 12}:${m.toString().padStart(2, "0")} ${ampm}`;
+  return patientTime(`${h % 12 || 12}:${m.toString().padStart(2, "0")} ${ampm}`);
 }
 
 /** Render IST + local time range for a slot (start…end). Shows local only if timezone differs. */
 function SlotTimeRange({ date, start, end, selected }: { date: string; start: string; end: string; selected?: boolean }) {
+  usePatientLanguage();
   const s = dualSlotTime(date, start);
   const e = dualSlotTime(date, end);
   const dim = selected ? "text-white/70" : "text-gray-500";
@@ -58,9 +62,9 @@ function SlotTimeRange({ date, start, end, selected }: { date: string; start: st
   return (
     <>
       <p className={`text-sm font-bold ${bold}`}>{s.ist} <span className={`text-[10px] font-normal ${dim}`}>IST</span></p>
-      <p className={`text-xs mt-0.5 ${dim}`}>to {e.ist} IST</p>
+      <p className={`text-xs mt-0.5 ${dim}`}>{pt("booking.to")}{" "}{e.ist} IST</p>
       {s.local && (
-        <p className={`text-[10px] mt-0.5 ${dim}`}>{s.local} – {e.local} <span className="opacity-70">local</span></p>
+        <p className={`text-[10px] mt-0.5 ${dim}`}>{s.local} – {e.local} <span className="opacity-70">{pt("booking.local")}</span></p>
       )}
     </>
   );
@@ -73,7 +77,7 @@ function slotRangeText(date: string, start: string, end: string): { ist: string;
   return { ist: `${s.ist} – ${e.ist} IST`, local: s.local ? `${s.local} – ${e.local} local` : null };
 }
 function fmtDate(d: string) {
-  return new Date(d + "T00:00:00").toLocaleDateString("en-IN", {
+  return new Date(d + "T00:00:00").toLocaleDateString(patientLocale("en-IN"), {
     weekday: "long", day: "numeric", month: "long", year: "numeric",
   });
 }
@@ -91,6 +95,7 @@ function CalendarGrid({ month, openMonths, availability, monthDays, selectedDate
   monthDays?: Record<string, { status: string }> | null;
   selectedDate: string | null; onSelect: (d: string) => void;
 }) {
+  usePatientLanguage();
   const [year, mon] = month.split("-").map(Number);
   const firstDay = getDay(startOfMonth(new Date(year, mon - 1, 1)));
   const daysInMonth = getDaysInMonth(new Date(year, mon - 1));
@@ -106,7 +111,7 @@ function CalendarGrid({ month, openMonths, availability, monthDays, selectedDate
   return (
     <div className="grid grid-cols-7 gap-1">
       {DAYS.map(d => (
-        <div key={d} className="text-center text-[11px] sm:text-xs font-semibold text-gray-400 py-0.5 sm:py-1">{d}</div>
+        <div key={d} className="text-center text-[11px] sm:text-xs font-semibold text-gray-400 py-0.5 sm:py-1">{patientText(d)}</div>
       ))}
       {cells.map((day, i) => {
         if (!day) return <div key={`e${i}`} />;
@@ -144,6 +149,7 @@ function BookingSuccessView({
   timeDetail: React.ReactNode;
   onBackToDashboard: () => void;
 }) {
+  usePatientLanguage();
   return (
     <motion.div
       initial={{ opacity: 0, scale: 0.94 }}
@@ -160,34 +166,28 @@ function BookingSuccessView({
         />
       </div>
 
-      <h2 className="text-xl sm:text-2xl font-extrabold text-gray-900 mb-2.5">
-        Appointment Confirmed!
-      </h2>
+      <h2 className="text-xl sm:text-2xl font-extrabold text-gray-900 mb-2.5">{pt("booking.appointment_confirmed")}</h2>
 
-      <p className="text-gray-500 text-xs sm:text-sm mb-1">
-        Your appointment on <strong className="text-gray-800">{dateLabel}</strong>
+      <p className="text-gray-500 text-xs sm:text-sm mb-1">{pt("booking.your_appointment_on")}{" "}<strong className="text-gray-800">{dateLabel}</strong>
       </p>
       <p className="text-gray-500 text-xs sm:text-sm mb-4">
         {timeDetail}
       </p>
 
-      <p className="text-[11px] sm:text-xs text-gray-400 mb-6 max-w-xs mx-auto leading-relaxed">
-        The clinic will attend to your consultation in order.
-      </p>
+      <p className="text-[11px] sm:text-xs text-gray-400 mb-6 max-w-xs mx-auto leading-relaxed">{pt("booking.the_clinic_will_attend_to_your_consultation_in_order")}</p>
 
       <button
         type="button"
         onClick={onBackToDashboard}
         className="w-full max-w-[220px] bg-[#D95B2F] text-white font-bold py-3 sm:py-3.5 px-6 rounded-xl hover:bg-[#D95B2F]/90 transition-colors text-sm sm:text-base cursor-pointer shadow-md"
-      >
-        Back to Dashboard
-      </button>
+      >{pt("booking.back_to_dashboard")}</button>
     </motion.div>
   );
 }
 
 // ── Step progress bar ────────────────────────────────────────────
 function StepBar({ steps, current }: { steps: string[]; current: number }) {
+  usePatientLanguage();
   return (
     <div className="flex items-center gap-1.5 mb-3.5 sm:mb-6">
       {steps.map((label, i) => {
@@ -199,7 +199,7 @@ function StepBar({ steps, current }: { steps: string[]; current: number }) {
               <div className={`w-5 h-5 sm:w-6 sm:h-6 rounded-full flex items-center justify-center text-[10px] font-black ${active ? "bg-[#D95B2F] text-white" : done ? "bg-emerald-500 text-white" : "bg-gray-100 text-gray-400"}`}>
                 {done ? <CheckCircle2 size={11} /> : i + 1}
               </div>
-              <span className="hidden sm:block">{label}</span>
+              <span className="hidden sm:block">{patientText(label)}</span>
             </div>
             {i < steps.length - 1 && (
               <div className={`flex-1 h-0.5 rounded-full ${done ? "bg-emerald-400" : "bg-gray-100"}`} />
@@ -213,9 +213,10 @@ function StepBar({ steps, current }: { steps: string[]; current: number }) {
 
 // ── Error banner ─────────────────────────────────────────────────
 function ErrorBanner({ msg }: { msg: string }) {
+  usePatientLanguage();
   return (
     <div className="flex items-center gap-2 text-red-700 bg-red-50 border border-red-200 rounded-2xl px-4 py-3 text-sm mb-4">
-      <AlertCircle size={15} className="shrink-0" /> {msg}
+      <AlertCircle size={15} className="shrink-0" /> {patientText(msg)}
     </div>
   );
 }
@@ -234,6 +235,7 @@ interface Props {
 }
 
 export function BookingWizard({ patient, onClose, onSuccess }: Props) {
+  usePatientLanguage();
   const { data: settings } = useGetSettings();
 
   // Centralized scroll lock: freezes background and prevents touch/wheel scroll
@@ -255,10 +257,10 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
         setWizardResent(true);
       } else {
         const d = await res.json();
-        alert(d.message || "Failed to send verification email.");
+        alert(patientError(d.message || "Failed to send verification email.", d));
       }
     } catch {
-      alert("Network error. Please try again.");
+      alert(pt("booking.network_error_please_try_again"));
     } finally {
       setWizardResending(false);
     }
@@ -392,7 +394,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
       fetchOnlineSlots();
       setOfflineStep("done");
     } catch (err: any) {
-      setOfflineError(err?.message ?? "Booking failed. Please try again.");
+      setOfflineError(patientError(err?.message ?? "Booking failed. Please try again.", err));
     } finally {
       setSubmitting(false);
     }
@@ -726,7 +728,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
         setOnlineError("This slot was just booked. Please pick another.");
         fetchOnlineSlots();
       } else {
-        setOnlineError(err?.message || "Booking failed. Please try again.");
+        setOnlineError(patientError(err?.message || "Booking failed. Please try again.", err));
       }
     } finally {
       setBooking(false);
@@ -758,16 +760,16 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
         <div className="bg-[#D95B2F] px-5 py-3.5 sm:px-7 sm:py-5 flex items-center gap-3 sm:gap-4 shrink-0">
           <div className="flex-1">
             <p className="text-white/80 text-[11px] sm:text-xs font-semibold tracking-wide">
-              {wizType === null ? "" : wizType === "offline" ? "Offline Consultation" : "Online Consultation"}
+              {wizType === null ? "" : wizType === "offline" ? pt("booking.offline_consultation") : pt("booking.online_consultation")}
             </p>
             <p className="text-white font-extrabold text-base sm:text-lg md:text-xl leading-tight">
-              {isDone ? "Booking Confirmed!" : "Book Appointment"}
+              {isDone ? pt("booking.booking_confirmed") : pt("btn.book")}
             </p>
           </div>
           <button
             onClick={handleClose}
             className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center text-white transition-colors cursor-pointer"
-            aria-label="Close"
+            aria-label={pt("booking.close")}
           >
             <X size={16} className="sm:hidden" />
             <X size={18} className="hidden sm:block" />
@@ -781,8 +783,8 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
             {/* ── STEP 0: Type selection ──────────────────────── */}
             {wizType === null && (
               <motion.div key="type" initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.98 }} transition={{ duration: 0.15 }}>
-                <p className="text-base sm:text-lg font-bold text-gray-900 leading-snug sm:mb-1">How would you like to consult?</p>
-                <p className="text-xs sm:text-sm text-gray-500 mt-0.5 mb-3 sm:mb-6">Choose your preferred appointment type</p>
+                <p className="text-base sm:text-lg font-bold text-gray-900 leading-snug sm:mb-1">{pt("booking.how_would_you_like_to_consult")}</p>
+                <p className="text-xs sm:text-sm text-gray-500 mt-0.5 mb-3 sm:mb-6">{pt("booking.choose_your_preferred_appointment_type")}</p>
 
                 <div className="space-y-2.5 sm:space-y-4">
                   {/* In-Person / Offline */}
@@ -796,10 +798,8 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                         <MapPin size={28} className="text-[#1a3d2b] hidden sm:block" />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="font-bold text-gray-900 text-sm sm:text-base md:text-lg leading-tight group-hover:text-[#1a3d2b] transition-colors">Offline Consultation</p>
-                        <p className="text-gray-500 text-xs sm:text-sm mt-1 sm:mt-1.5 leading-snug sm:leading-relaxed">
-                          Visit the clinic in Tirupati. Book a offline slot and get treatment.
-                        </p>
+                        <p className="font-bold text-gray-900 text-sm sm:text-base md:text-lg leading-tight group-hover:text-[#1a3d2b] transition-colors">{pt("booking.offline_consultation")}</p>
+                        <p className="text-gray-500 text-xs sm:text-sm mt-1 sm:mt-1.5 leading-snug sm:leading-relaxed">{pt("booking.visit_the_clinic_in_tirupati_book_a_offline_slot_and_get_treatment")}</p>
                       
                       </div>
                     </div>
@@ -817,10 +817,8 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                           <Video size={28} className="text-[#D95B2F] hidden sm:block" />
                         </div>
                         <div className="min-w-0 flex-1">
-                          <p className="font-bold text-gray-900 text-sm sm:text-base md:text-lg leading-tight group-hover:text-[#D95B2F] transition-colors">Online Consultation</p>
-                          <p className="text-gray-500 text-xs sm:text-sm mt-1 sm:mt-1.5 leading-snug sm:leading-relaxed">
-                            Video call with Dr. Murali Krishna from the comfort of your home. Sunday slots only.
-                          </p>
+                          <p className="font-bold text-gray-900 text-sm sm:text-base md:text-lg leading-tight group-hover:text-[#D95B2F] transition-colors">{pt("booking.online_consultation")}</p>
+                          <p className="text-gray-500 text-xs sm:text-sm mt-1 sm:mt-1.5 leading-snug sm:leading-relaxed">{pt("booking.video_call_with_dr_murali_krishna_from_the_comfort_of_your_home_sunday_slots_only")}</p>
                         </div>
                       </div>
                     </button>
@@ -838,14 +836,13 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
               <motion.div key="offline-date" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
                 <StepBar steps={["Choose Date", offlineSchedulingType === "TOKEN_BASED" ? "Choose Session" : "Choose Time", "Confirm"]} current={0} />
                 <p className="text-base sm:text-lg font-bold text-gray-900 mb-2 sm:mb-2.5 flex items-center gap-2">
-                  <Calendar size={18} className="text-[#D95B2F]" /> Choose a Date
-                </p>
+                  <Calendar size={18} className="text-[#D95B2F]" />{" "}{pt("booking.choose_a_date")}</p>
 
                 {openMonths.length === 0 ? (
                   <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-center">
                     <AlertCircle size={22} className="mx-auto mb-1.5 text-amber-500" />
-                    <p className="text-sm font-semibold text-amber-800">No months are open for booking yet.</p>
-                    <p className="text-xs text-amber-700 mt-0.5">Please check back later or call the clinic directly.</p>
+                    <p className="text-sm font-semibold text-amber-800">{pt("booking.no_months_are_open_for_booking_yet")}</p>
+                    <p className="text-xs text-amber-700 mt-0.5">{pt("booking.please_check_back_later_or_call_the_clinic_directly")}</p>
                   </div>
                 ) : (
                   <>
@@ -855,17 +852,17 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                         <button disabled={monthIdx <= 0}
                           onClick={() => { setMonthIdx(m => m - 1); setSelectedDate(null); }}
                           className="w-8 h-8 rounded-lg bg-white border border-gray-200 flex items-center justify-center text-gray-600 hover:bg-gray-100 disabled:opacity-30 disabled:cursor-not-allowed transition-colors font-bold text-base cursor-pointer"
-                          title="Previous month"
+                          title={pt("booking.previous_month")}
                         >
                           ‹
                         </button>
                         <p className="font-bold text-gray-900 text-sm sm:text-base">
-                          {currentMonth ? format(parseISO(currentMonth + "-01"), "MMMM yyyy") : ""}
+                          {currentMonth ? patientDate(parseISO(currentMonth + "-01"), "MMMM yyyy") : ""}
                         </p>
                         <button disabled={monthIdx >= openMonths.length - 1}
                           onClick={() => { setMonthIdx(m => m + 1); setSelectedDate(null); }}
                           className="w-8 h-8 rounded-lg bg-white border border-gray-200 flex items-center justify-center text-gray-600 hover:bg-gray-100 disabled:opacity-30 disabled:cursor-not-allowed transition-colors font-bold text-base cursor-pointer"
-                          title="Next month"
+                          title={pt("booking.next_month")}
                         >
                           ›
                         </button>
@@ -888,19 +885,17 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                 <p className="text-base sm:text-lg font-bold text-gray-900 mb-0.5 flex items-center gap-2">
                   {offlineSchedulingType === "TOKEN_BASED" ? (
                     <>
-                      <Ticket size={18} className="text-[#D95B2F]" /> Choose a Session
-                    </>
+                      <Ticket size={18} className="text-[#D95B2F]" />{" "}{pt("booking.choose_a_session")}</>
                   ) : (
                     <>
-                      <Clock size={18} className="text-[#D95B2F]" /> Choose a Time
-                    </>
+                      <Clock size={18} className="text-[#D95B2F]" />{" "}{pt("booking.choose_a_time")}</>
                   )}
                 </p>
-                <p className="text-xs sm:text-sm text-gray-500 mb-3">{selectedDate && format(parseISO(selectedDate), "EEEE, d MMMM yyyy")}</p>
+                <p className="text-xs sm:text-sm text-gray-500 mb-3">{selectedDate && patientDate(parseISO(selectedDate), "EEEE, d MMMM yyyy")}</p>
 
                 {loadingOfflineSlots ? (
                   <div className="flex items-center justify-center py-8 text-gray-400 text-xs sm:text-sm gap-2">
-                    <Loader2 size={16} className="animate-spin text-[#1a3d2b]" /> Loading available {offlineSchedulingType === "TOKEN_BASED" ? "sessions" : "slots"}…
+                    <Loader2 size={16} className="animate-spin text-[#1a3d2b]" />{" "}{pt("booking.loading_available")}{" "}{offlineSchedulingType === "TOKEN_BASED" ? pt("booking.sessions") : pt("booking.slots")}…
                   </div>
                 ) : (
                   <div className="space-y-2.5 sm:space-y-3 mb-3">
@@ -911,7 +906,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                     ) && (
                       <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-600 flex items-center gap-2 mb-2.5">
                         <AlertCircle size={15} className="shrink-0 text-red-500" />
-                        <span>No consultation {offlineSchedulingType === "TOKEN_BASED" ? "tokens" : "slots"} are available for this date. All sessions have either been booked or session timings have passed. Please select another date.</span>
+                        <span>{pt("booking.no_consultation")}{" "}{offlineSchedulingType === "TOKEN_BASED" ? pt("booking.tokens") : pt("booking.slots")}{" "}{pt("booking.are_available_for_this_date_all_sessions_have_either_been_booked_or_session_timings_h")}</span>
                       </div>
                     )}
                     {[
@@ -945,7 +940,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                           onClick={() => {
                             if (isAvailable) setSelectedSlot(session.label);
                           }}
-                          className={`w-full p-3 sm:p-4 rounded-2xl border text-left transition-all flex items-center justify-between gap-2.5 sm:gap-3.5 ${
+                          className={`patient-session-option w-full p-3 sm:p-4 rounded-2xl border text-left transition-all flex items-center justify-between gap-2.5 sm:gap-3.5 ${
                             !isAvailable
                               ? "bg-gray-50 border-gray-200 text-gray-400 cursor-not-allowed opacity-60"
                               : isSelected
@@ -967,9 +962,9 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                             </div>
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="font-bold text-sm sm:text-base leading-tight">{session.label}</span>
+                                <span className="font-bold text-sm sm:text-base leading-tight">{patientText(session.label)}</span>
                                 <span className={`text-[11px] sm:text-xs font-medium ${isSelected ? "text-white/80" : "text-gray-500"}`}>
-                                  ({session.title})
+                                  ({patientText(session.title)})
                                 </span>
                               </div>
                               
@@ -988,15 +983,15 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                             >
                               {isAvailable
                                 ? offlineSchedulingType === "TOKEN_BASED"
-                                  ? `${remaining} Tokens Left`
-                                  : `${remaining} Slots Available`
+                                  ? pt("booking.v0_tokens_left", {v0: remaining})
+                                  : pt("booking.v0_slots_available", {v0: remaining})
                                 : isClosed || session.label === "Closed on Sunday"
-                                ? "Closed on Sunday"
+                                ? pt("booking.closed_on_sunday")
                                 : session.label === "Closed"
-                                ? "Closed"
+                                ? pt("booking.closed")
                                 : offlineSchedulingType === "TOKEN_BASED"
-                                ? "Tokens Full"
-                                : "No slots available"}
+                                ? pt("booking.tokens_full")
+                                : pt("booking.no_slots_available")}
                             </span>
                             {isSelected && <CheckCircle2 size={16} className="text-white shrink-0" />}
                           </div>
@@ -1013,43 +1008,40 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
               <motion.div key="offline-confirm" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
                 <StepBar steps={["Choose Date", offlineSchedulingType === "TOKEN_BASED" ? "Choose Session" : "Choose Time", "Confirm"]} current={2} />
                 <p className="text-base sm:text-lg font-bold text-gray-900 mb-2.5 flex items-center gap-2">
-                  <CheckCircle2 size={18} className="text-[#D95B2F]" /> Confirm Booking
-                </p>
+                  <CheckCircle2 size={18} className="text-[#D95B2F]" />{" "}{pt("booking.confirm_booking")}</p>
 
                 {/* Summary card */}
                 <div className="bg-[#1a3d2b]/5 border border-[#1a3d2b]/10 rounded-2xl p-3 sm:p-3.5 mb-2.5 space-y-1">
                   <div className="flex items-center gap-1.5">
                     <MapPin size={14} className="text-[#1a3d2b] shrink-0" />
-                    <p className="text-xs sm:text-sm font-semibold text-gray-800">
-                      Offline Visit · Tirupati Clinic {offlineSchedulingType === "TOKEN_BASED" && "· Token-Based"}
+                    <p className="text-xs sm:text-sm font-semibold text-gray-800">{pt("booking.offline_visit_tirupati_clinic")}{" "}{offlineSchedulingType === "TOKEN_BASED" && pt("booking.token_based")}
                     </p>
                   </div>
                   <p className="text-sm sm:text-base font-bold text-[#1a3d2b] ml-5">
-                    {selectedDate && format(parseISO(selectedDate), "EEEE, d MMMM yyyy")}
+                    {selectedDate && patientDate(parseISO(selectedDate), "EEEE, d MMMM yyyy")}
                   </p>
                   <p className="text-xs sm:text-sm font-semibold text-gray-700 ml-5">
-                    {offlineSchedulingType === "TOKEN_BASED" ? `Session: ${selectedSlot}` : `at ${selectedSlot}`}
+                    {offlineSchedulingType === "TOKEN_BASED" ? pt("booking.session_v0", {v0: patientText(selectedSlot)}) : pt("booking.at_v0", {v0: patientText(selectedSlot)})}
                   </p>
                 </div>
 
                 {/* Patient info */}
                 <div className="bg-gray-50 rounded-2xl border border-gray-200 p-3 sm:p-3.5 mb-2.5">
-                  <p className="text-[10px] text-gray-400 font-bold tracking-wider mb-1">Booking as</p>
+                  <p className="text-[10px] text-gray-400 font-bold tracking-wider mb-1">{pt("public.booking_as")}</p>
                   <p className="text-sm sm:text-base font-bold text-gray-900">{patient?.name}</p>
                   {patient?.phone && <p className="text-xs sm:text-sm text-gray-500">{patient.phone}</p>}
                 </div>
 
                 {!patient?.phone && (
                   <div className="mb-2.5">
-                    <label className="text-xs sm:text-sm font-semibold text-gray-700 block mb-1">
-                      Phone Number <span className="text-red-500">*</span>
+                    <label className="text-xs sm:text-sm font-semibold text-gray-700 block mb-1">{pt("form.phone")}{" "}<span className="text-red-500">*</span>
                     </label>
                     <input
                       type="tel"
                       value={phone}
                       onChange={e => setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
                       maxLength={10}
-                      placeholder="10-digit mobile number"
+                      placeholder={pt("booking.10_digit_mobile_number")}
                       inputMode="numeric"
                       className="w-full border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#1a3d2b]/30 focus:border-[#1a3d2b] transition-all tracking-wider"
                     />
@@ -1057,11 +1049,10 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                 )}
 
                 <div className="mb-2.5">
-                  <label className="text-xs sm:text-sm font-semibold text-gray-700 block mb-1">
-                    Reason for Consultation <span className="text-gray-400 font-normal">(optional)</span>
+                  <label className="text-xs sm:text-sm font-semibold text-gray-700 block mb-1">{pt("form.reason")}{" "}<span className="text-gray-400 font-normal">{pt("booking.optional")}</span>
                   </label>
                   <textarea rows={2} value={reason} onChange={e => setReason(e.target.value)}
-                    placeholder="e.g. Joint pain, digestive issues, general consultation…"
+                    placeholder={pt("booking.e_g_joint_pain_digestive_issues_general_consultation")}
                     className="w-full border border-gray-200 rounded-xl px-3.5 py-2 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-[#1a3d2b]/30 focus:border-[#1a3d2b] transition-all" />
                 </div>
 
@@ -1073,12 +1064,12 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
             {wizType === "offline" && offlineStep === "done" && (
               <BookingSuccessView
                 key="offline-done"
-                dateLabel={selectedDate ? format(parseISO(selectedDate), "EEEE, d MMMM") : ""}
+                dateLabel={selectedDate ? patientDate(parseISO(selectedDate), "EEEE, d MMMM") : ""}
                 timeDetail={
                   offlineSchedulingType === "TOKEN_BASED" ? (
-                    <>for <strong className="text-gray-800">{selectedSlot}</strong> session has been confirmed.</>
+                    <>{pt("booking.for")}{" "}<strong className="text-gray-800">{patientText(selectedSlot)}</strong>{" "}{pt("booking.session_has_been_confirmed")}</>
                   ) : (
-                    <>at <strong className="text-gray-800">{selectedSlot}</strong> has been confirmed.</>
+                    <>{pt("booking.at")}{" "}<strong className="text-gray-800">{patientText(selectedSlot)}</strong>{" "}{pt("booking.has_been_confirmed")}</>
                   )
                 }
                 onBackToDashboard={() => {
@@ -1100,21 +1091,19 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                   <div>
                     <StepBar steps={["Choose Session", "Upload Docs", "Confirm"]} current={0} />
                     <p className="text-base sm:text-lg font-bold text-gray-900 mb-0.5 flex items-center gap-2">
-                      <Ticket size={18} className="text-[#D95B2F]" /> Choose an Online Session
-                    </p>
-                    <p className="text-xs sm:text-sm text-gray-500 mb-3">Video consultation · Token-based scheduling</p>
+                      <Ticket size={18} className="text-[#D95B2F]" />{" "}{pt("booking.choose_an_online_session")}</p>
+                    <p className="text-xs sm:text-sm text-gray-500 mb-3">{pt("booking.video_consultation_token_based_scheduling")}</p>
 
                     {onlineError && <ErrorBanner msg={onlineError} />}
 
                     {loadingOnlineStatus && availableOnlineDates.length === 0 ? (
                       <div className="flex items-center gap-2 text-gray-500 py-8 justify-center text-xs sm:text-sm">
-                        <Loader2 size={16} className="animate-spin text-[#D95B2F]" /> Loading online sessions…
-                      </div>
+                        <Loader2 size={16} className="animate-spin text-[#D95B2F]" />{" "}{pt("booking.loading_online_sessions")}</div>
                     ) : availableOnlineDates.length === 0 ? (
                       <div className="text-center py-8 bg-gray-50 rounded-2xl border border-gray-200">
                         <Ticket size={28} className="mx-auto mb-2 text-red-400" />
-                        <p className="text-sm sm:text-base font-bold text-red-600">No token sessions available</p>
-                        <p className="text-xs text-gray-400 mt-1">There are no online token sessions scheduled. Please check back later.</p>
+                        <p className="text-sm sm:text-base font-bold text-red-600">{pt("booking.no_token_sessions_available")}</p>
+                        <p className="text-xs text-gray-400 mt-1">{pt("booking.there_are_no_online_token_sessions_scheduled_please_check_back_later")}</p>
                       </div>
                     ) : (
                       <div className="space-y-3 mb-3">
@@ -1158,36 +1147,30 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                                 <div>
                                   <p className="font-bold text-gray-900 text-xs sm:text-sm">{fmtDate(date)}</p>
                                   <p className={`text-[11px] sm:text-xs mt-0.5 font-medium ${allUnavailable ? "text-[#D95B2F] font-semibold" : "text-gray-500"}`}>
-                                    {sessionTimeRange} <span className="ml-1">
-                                      {allUnavailable ? "· 0 available tokens" : `· ${totalRemaining} available tokens`}
+                                    {patientText(sessionTimeRange)} <span className="ml-1">
+                                      {allUnavailable ? pt("booking.0_available_tokens") : pt("booking.v0_available_tokens", {v0: totalRemaining})}
                                     </span>
                                   </p>
                                 </div>
                                 {allUnavailable ? (
-                                  <span className="text-[10px] sm:text-[11px] font-bold text-[#D95B2F] bg-red-50 border border-red-200 px-2.5 py-0.5 rounded-full">
-                                    Tokens Full
-                                  </span>
+                                  <span className="text-[10px] sm:text-[11px] font-bold text-[#D95B2F] bg-red-50 border border-red-200 px-2.5 py-0.5 rounded-full">{pt("booking.tokens_full")}</span>
                                 ) : isDateSelected && selectedOnlineSessionRecord ? (
-                                  <span className="text-[10px] sm:text-[11px] font-semibold text-[#D95B2F] bg-orange-50 px-2 py-0.5 rounded-full border border-orange-200">
-                                    Selected
-                                  </span>
+                                  <span className="text-[10px] sm:text-[11px] font-semibold text-[#D95B2F] bg-orange-50 px-2 py-0.5 rounded-full border border-orange-200">{pt("appt.legend_selected")}</span>
                                 ) : null}
                               </div>
 
                               <div className="p-3 sm:p-4">
                                 <div className="flex items-center justify-between mb-2">
                                   <p className="text-[11px] sm:text-xs font-bold text-gray-700 flex items-center gap-1.5">
-                                    <Clock size={13} className="text-[#D95B2F]" /> Select Online Session:
-                                  </p>
+                                    <Clock size={13} className="text-[#D95B2F]" />{" "}{pt("booking.select_online_session")}</p>
                                 </div>
 
                                 {loadingOnlineStatus && !dateData && sessions.length === 0 ? (
                                   <div className="flex items-center gap-2 text-gray-500 py-4 justify-center text-xs">
-                                    <Loader2 size={14} className="animate-spin text-[#D95B2F]" /> Loading sessions…
-                                  </div>
+                                    <Loader2 size={14} className="animate-spin text-[#D95B2F]" />{" "}{pt("booking.loading_sessions")}</div>
                                 ) : sessions.length === 0 ? (
                                   <div className="text-center py-4 bg-white rounded-xl border border-gray-200">
-                                    <p className="text-xs font-bold text-gray-500">No sessions configured for this date</p>
+                                    <p className="text-xs font-bold text-gray-500">{pt("booking.no_sessions_configured_for_this_date")}</p>
                                   </div>
                                 ) : (
                                   <div className="space-y-2.5">
@@ -1211,7 +1194,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                                               setSelectedOnlineSession(null);
                                             }
                                           }}
-                                          className={`w-full p-3.5 sm:p-4 rounded-xl border text-left transition-all flex items-center justify-between gap-3 ${
+                                          className={`patient-session-option w-full p-3.5 sm:p-4 rounded-xl border text-left transition-all flex items-center justify-between gap-3 ${
                                             !isAvailable
                                               ? "bg-gray-100/70 border-gray-200 text-gray-400 cursor-not-allowed opacity-60"
                                               : isSelected
@@ -1233,7 +1216,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                                             </div>
                                             <div className="min-w-0">
                                               <span className="font-bold text-sm sm:text-base leading-tight">
-                                                {session.label}
+                                                {patientText(session.label)}
                                               </span>
                                             </div>
                                           </div>
@@ -1248,7 +1231,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                                                   : "bg-emerald-50 text-emerald-700 border border-emerald-200"
                                               }`}
                                             >
-                                              {isAvailable ? `${remaining} Tokens Left` : "Tokens Full"}
+                                              {isAvailable ? pt("booking.v0_tokens_left", {v0: remaining}) : pt("booking.tokens_full")}
                                             </span>
                                             {isSelected && <CheckCircle2 size={16} className="text-white shrink-0" />}
                                           </div>
@@ -1268,21 +1251,19 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                   <div>
                     <StepBar steps={["Choose Session", "Upload Docs", "Confirm"]} current={0} />
                     <p className="text-base sm:text-lg font-bold text-gray-900 mb-0.5 flex items-center gap-2">
-                      <Video size={18} className="text-[#D95B2F]" /> Choose an Online Session
-                    </p>
-                    <p className="text-xs sm:text-sm text-gray-500 mb-3">Video consultation · Time-based scheduling</p>
+                      <Video size={18} className="text-[#D95B2F]" />{" "}{pt("booking.choose_an_online_session")}</p>
+                    <p className="text-xs sm:text-sm text-gray-500 mb-3">{pt("booking.video_consultation_time_based_scheduling")}</p>
 
                     {onlineError && <ErrorBanner msg={onlineError} />}
 
                     {onlineLoading ? (
                       <div className="flex items-center gap-2 text-gray-500 py-8 justify-center text-xs sm:text-sm">
-                        <Loader2 size={16} className="animate-spin" /> Loading available sessions…
-                      </div>
+                        <Loader2 size={16} className="animate-spin" />{" "}{pt("booking.loading_available_sessions")}</div>
                     ) : dateGroups.length === 0 ? (
                       <div className="text-center py-8 bg-gray-50 rounded-2xl border border-gray-200">
                         <Video size={28} className="mx-auto mb-2 text-red-400" />
-                        <p className="text-sm sm:text-base font-bold text-red-600">No Slots Available</p>
-                        <p className="text-xs text-gray-400 mt-1">All online consultation slots are currently booked or have ended. Please check back later.</p>
+                        <p className="text-sm sm:text-base font-bold text-red-600">{pt("booking.no_slots_available_2")}</p>
+                        <p className="text-xs text-gray-400 mt-1">{pt("booking.all_online_consultation_slots_are_currently_booked_or_have_ended_please_check_back_la")}</p>
                       </div>
                     ) : (
                       <div className="space-y-3 mb-3">
@@ -1300,27 +1281,22 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                                 <div>
                                   <p className="font-bold text-gray-900 text-xs sm:text-sm">{fmtDate(group.date)}</p>
                                   <p className={`text-[11px] sm:text-xs mt-0.5 font-medium ${allUnavailable ? "text-[#D95B2F] font-semibold" : "text-gray-500"}`}>
-                                    {sessionTimeRange} <span className="ml-1">
-                                      {allUnavailable ? "· 0 Slots Available" : `· ${availableSlots.length} ${availableSlots.length === 1 ? "Slot" : "Slots"} Available`}
+                                    {patientText(sessionTimeRange)} <span className="ml-1">
+                                      {allUnavailable ? pt("booking.0_slots_available") : pt("booking.v0_v1_available", {v0: availableSlots.length, v1: patientText(availableSlots.length === 1 ? "Slot" : "Slots")})}
                                     </span>
                                   </p>
                                 </div>
                                 {allUnavailable ? (
-                                  <span className="text-[10px] sm:text-[11px] font-bold text-[#D95B2F] bg-red-50 border border-red-200 px-2.5 py-0.5 rounded-full">
-                                    No Slots Available
-                                  </span>
+                                  <span className="text-[10px] sm:text-[11px] font-bold text-[#D95B2F] bg-red-50 border border-red-200 px-2.5 py-0.5 rounded-full">{pt("booking.no_slots_available_2")}</span>
                                 ) : isSelected ? (
-                                  <span className="text-[10px] sm:text-[11px] font-semibold text-[#D95B2F] bg-orange-50 px-2 py-0.5 rounded-full border border-orange-200">
-                                    Selected
-                                  </span>
+                                  <span className="text-[10px] sm:text-[11px] font-semibold text-[#D95B2F] bg-orange-50 px-2 py-0.5 rounded-full border border-orange-200">{pt("appt.legend_selected")}</span>
                                 ) : null}
                               </div>
 
                               <div className="p-3 sm:p-4">
                                 <div className="flex items-center justify-between mb-2">
                                   <p className="text-[11px] sm:text-xs font-bold text-gray-700 flex items-center gap-1.5">
-                                    <Clock size={13} className="text-[#D95B2F]" /> Select Online Session:
-                                  </p>
+                                    <Clock size={13} className="text-[#D95B2F]" />{" "}{pt("booking.select_online_session")}</p>
                                 </div>
 
                                 <button
@@ -1331,7 +1307,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                                       setOnlineSlot(availableSlots[0]);
                                     }
                                   }}
-                                  className={`w-full p-3.5 sm:p-4 rounded-xl border text-left transition-all flex items-center justify-between gap-3 ${
+                                  className={`patient-session-option w-full p-3.5 sm:p-4 rounded-xl border text-left transition-all flex items-center justify-between gap-3 ${
                                     allUnavailable
                                       ? "bg-gray-100/70 border-gray-200 text-gray-400 cursor-not-allowed opacity-60"
                                       : isSelected
@@ -1347,7 +1323,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                                     </div>
                                     <div className="min-w-0">
                                       <p className={`text-sm sm:text-base font-bold leading-tight ${isSelected ? "text-white" : "text-gray-900"}`}>
-                                        {sessionTimeRange}
+                                        {patientText(sessionTimeRange)}
                                       </p>
                                     </div>
                                   </div>
@@ -1362,8 +1338,8 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                                       }`}
                                     >
                                       {allUnavailable
-                                        ? "No Slots Available"
-                                        : `${availableSlots.length} ${availableSlots.length === 1 ? "Slot" : "Slots"} Available`}
+                                        ? pt("booking.no_slots_available_2")
+                                        : pt("booking.v0_v1_available_2", {v0: availableSlots.length, v1: patientText(availableSlots.length === 1 ? "Slot" : "Slots")})}
                                     </span>
                                     {isSelected && <CheckCircle2 size={16} className="text-white shrink-0" />}
                                   </div>
@@ -1384,15 +1360,12 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
               <motion.div key="online-docs" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
                 <StepBar steps={["Choose Slot", "Documents", "Confirm"]} current={1} />
                 <p className="text-base sm:text-lg font-bold text-gray-900 mb-0.5 flex items-center gap-2">
-                  <FileText size={18} className="text-[#D95B2F]" /> Medical Documents
-                </p>
+                  <FileText size={18} className="text-[#D95B2F]" />{" "}{pt("booking.medical_documents")}</p>
 
                 {onlineError && <ErrorBanner msg={onlineError} />}
 
                 <div>
-                  <p className="text-xs sm:text-sm text-gray-500 mb-3">
-                    Attach any medical reports or prescriptions. You can also skip this step.
-                  </p>
+                  <p className="text-xs sm:text-sm text-gray-500 mb-3">{pt("booking.attach_any_medical_reports_or_prescriptions_you_can_also_skip_this_step")}</p>
 
                   {/* Unified Medical Document Uploader */}
                   <MedicalDocumentUploader
@@ -1417,7 +1390,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                             type="button"
                             onClick={() => removeDoc(idx)}
                             className="text-gray-400 hover:text-red-500 p-1 transition-colors cursor-pointer"
-                            title="Remove document"
+                            title={pt("booking.remove_document")}
                           >
                             <Trash2 size={13} />
                           </button>
@@ -1428,11 +1401,10 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
 
                   {/* Reason */}
                   <div className="mb-2">
-                    <label className="text-xs sm:text-sm font-semibold text-gray-700 block mb-1">
-                      Reason for Consultation <span className="text-gray-400 font-normal">(optional)</span>
+                    <label className="text-xs sm:text-sm font-semibold text-gray-700 block mb-1">{pt("form.reason")}{" "}<span className="text-gray-400 font-normal">{pt("booking.optional")}</span>
                     </label>
                     <textarea rows={2} value={onlineReason} onChange={e => setOnlineReason(e.target.value)}
-                      placeholder="Brief summary of your health concerns…"
+                      placeholder={pt("booking.brief_summary_of_your_health_concerns")}
                       className="w-full border border-gray-200 rounded-xl px-3.5 py-2 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-[#D95B2F]/30 focus:border-[#D95B2F] transition-all" />
                   </div>
                 </div>
@@ -1444,40 +1416,39 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
               <motion.div key="online-confirm" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
                 <StepBar steps={[onlineSchedulingType === "TOKEN_BASED" ? "Choose Session" : "Choose Slot", "Documents", "Confirm"]} current={2} />
                 <p className="text-base sm:text-lg font-bold text-gray-900 mb-2.5 flex items-center gap-2">
-                  <CheckCircle2 size={18} className="text-[#D95B2F]" /> Confirm Booking
-                </p>
+                  <CheckCircle2 size={18} className="text-[#D95B2F]" />{" "}{pt("booking.confirm_booking")}</p>
 
                 <div className="bg-orange-50/60 border border-orange-200/80 rounded-2xl p-3 sm:p-3.5 mb-2.5 space-y-1">
                   <div className="flex items-center gap-1.5">
                     <Video size={14} className="text-[#D95B2F] shrink-0" />
-                    <p className="text-xs sm:text-sm font-semibold text-gray-800">Online Video Consultation</p>
+                    <p className="text-xs sm:text-sm font-semibold text-gray-800">{pt("booking.online_video_consultation")}</p>
                   </div>
                   <p className="text-sm sm:text-base font-bold text-gray-800 ml-5">
                     {fmtDate(onlineSchedulingType === "TOKEN_BASED" ? (selectedSessionDate || "") : (onlineSlot?.date || ""))}
                   </p>
                   <p className="text-xs sm:text-sm font-semibold text-gray-700 ml-5">
                     {onlineSchedulingType === "TOKEN_BASED"
-                      ? `Online Token Consultation (${selectedOnlineSessionRecord?.label || (selectedOnlineSession === "evening" ? "06:00 PM – 10:00 PM" : "10:00 AM – 01:30 PM")})`
-                      : `${fmtTime(onlineSlot!.startTime)} – ${fmtTime(onlineSlot!.endTime)} (15 mins duration)`}
+                      ? pt("booking.online_token_consultation_v0", {v0: patientText(selectedOnlineSessionRecord?.label || (selectedOnlineSession === "evening" ? "06:00 PM – 10:00 PM" : "10:00 AM – 01:30 PM"))})
+                      : pt("booking.v0_v1_15_mins_duration", {v0: fmtTime(onlineSlot!.startTime), v1: fmtTime(onlineSlot!.endTime)})}
                   </p>
                   <p className="text-[11px] sm:text-xs text-gray-500 ml-5">
                     {docs.length > 0
-                      ? `${docs.length} document(s) attached`
-                      : "No documents attached"}
+                      ? pt("booking.v0_document_s_attached", {v0: docs.length})
+                      : pt("booking.no_documents_attached")}
                   </p>
                 </div>
 
                 <div className="bg-emerald-50 border border-emerald-100 rounded-2xl px-3.5 py-2.5 text-xs text-emerald-800 flex items-start gap-2 mb-2.5">
                   <Leaf size={14} className="shrink-0 mt-0.5" />
-                  <p>After the consultation, Dr. Murali Krishna will issue your Ayurvedic prescription. You can view it in your dashboard.</p>
+                  <p>{pt("booking.after_the_consultation_dr_murali_krishna_will_issue_your_ayurvedic_prescription_you_c")}</p>
                 </div>
 
                 {patient?.email && !patient?.emailVerified && (
                   <div className="bg-amber-50 border border-amber-200 rounded-2xl px-3.5 py-2.5 text-xs text-amber-800 flex items-start gap-2 mb-2.5">
                     <AlertCircle size={14} className="shrink-0 mt-0.5 text-amber-600" />
                     <div>
-                      <p className="font-semibold text-amber-900">Email unverified</p>
-                      <p className="mt-0.5">Booking will proceed, but remember to verify your email (<span className="font-medium">{patient.email}</span>) from your dashboard to receive video call updates.</p>
+                      <p className="font-semibold text-amber-900">{pt("booking.email_unverified")}</p>
+                      <p className="mt-0.5">{pt("booking.booking_will_proceed_but_remember_to_verify_your_email")}<span className="font-medium">{patient.email}</span>{pt("booking.from_your_dashboard_to_receive_video_call_updates")}</p>
                     </div>
                   </div>
                 )}
@@ -1487,7 +1458,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                     <div className="flex items-start gap-2">
                       <AlertCircle size={15} className="text-red-600 shrink-0 mt-0.5" />
                       <div className="flex-1">
-                        <p className="font-semibold">{onlineError}</p>
+                        <p className="font-semibold">{patientText(onlineError)}</p>
                         {onlineError.toLowerCase().includes("verify") && (
                           <div className="mt-2 flex items-center gap-2">
                             <button
@@ -1497,7 +1468,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                               className="text-xs font-bold text-red-900 bg-red-100 hover:bg-red-200 px-2.5 py-1 rounded-xl border border-red-300 transition-colors inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
                             >
                               {wizardResending ? <Loader2 size={12} className="animate-spin" /> : null}
-                              {wizardResent ? "Verification email sent!" : "Resend verification email"}
+                              {wizardResent ? pt("booking.verification_email_sent") : pt("booking.resend_verification_email")}
                             </button>
                           </div>
                         )}
@@ -1521,24 +1492,17 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                 }
                 timeDetail={
                   onlineSchedulingType === "TOKEN_BASED" ? (
-                    <>
-                      at{" "}
+                    <>{pt("booking.at")}{" "}
                       <strong className="text-gray-800">
-                        {selectedOnlineSessionRecord?.label ||
+                        {patientText(selectedOnlineSessionRecord?.label ||
                           (selectedOnlineSession === "evening"
                             ? "06:00 PM – 10:00 PM"
-                            : "10:00 AM – 01:30 PM")}
-                      </strong>{" "}
-                      has been confirmed.
-                    </>
+                            : "10:00 AM – 01:30 PM"))}
+                      </strong>{" "}{pt("booking.has_been_confirmed")}</>
                   ) : onlineSlot ? (
-                    <>
-                      at{" "}
+                    <>{pt("booking.at")}{" "}
                       <strong className="text-gray-800">
-                        {fmtTime(onlineSlot.startTime)} – {fmtTime(onlineSlot.endTime)} (15 mins)
-                      </strong>{" "}
-                      has been confirmed.
-                    </>
+                        {fmtTime(onlineSlot.startTime)} – {fmtTime(onlineSlot.endTime)}{" "}{pt("booking.15_mins")}</strong>{" "}{pt("booking.has_been_confirmed")}</>
                   ) : null
                 }
                 onBackToDashboard={() => {
@@ -1565,15 +1529,13 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                       onClick={resetWizard}
                       className="flex items-center gap-1.5 px-3.5 py-2 sm:px-4 sm:py-2.5 border border-gray-200 rounded-xl text-xs sm:text-sm font-semibold text-gray-600 hover:bg-gray-50 transition-colors cursor-pointer"
                     >
-                      <ArrowLeft size={14} /> Back
-                    </button>
+                      <ArrowLeft size={14} />{" "}{pt("booking.back")}</button>
                     <button
                       type="button"
                       disabled={!selectedDate}
                       onClick={() => { setSelectedSlot(null); setOfflineStep("slots"); }}
                       className="flex items-center gap-1.5 sm:gap-2 px-5 py-2 sm:px-6 sm:py-2.5 bg-[#D95B2F] text-white rounded-xl font-bold hover:bg-[#D95B2F]/90 transition-colors disabled:opacity-40 text-xs sm:text-sm shadow-sm cursor-pointer disabled:cursor-not-allowed"
-                    >
-                      Next <ArrowRight size={14} />
+                    >{pt("booking.next")}{" "}<ArrowRight size={14} />
                     </button>
                   </>
                 )}
@@ -1584,8 +1546,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                       onClick={() => setOfflineStep("date")}
                       className="flex items-center gap-1.5 px-3.5 py-2 sm:px-4 sm:py-2.5 border border-gray-200 rounded-xl text-xs sm:text-sm font-semibold text-gray-600 hover:bg-gray-50 transition-colors cursor-pointer"
                     >
-                      <ArrowLeft size={14} /> Back
-                    </button>
+                      <ArrowLeft size={14} />{" "}{pt("booking.back")}</button>
                     <button
                       type="button"
                       disabled={
@@ -1596,8 +1557,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                       }
                       onClick={() => setOfflineStep("confirm")}
                       className="flex items-center gap-1.5 sm:gap-2 px-5 py-2 sm:px-6 sm:py-2.5 bg-[#D95B2F] text-white rounded-xl font-bold hover:bg-[#D95B2F]/90 transition-colors disabled:opacity-40 disabled:cursor-not-allowed text-xs sm:text-sm shadow-sm cursor-pointer"
-                    >
-                      Next <ArrowRight size={14} />
+                    >{pt("booking.next")}{" "}<ArrowRight size={14} />
                     </button>
                   </>
                 )}
@@ -1609,15 +1569,14 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                       disabled={submitting}
                       className="flex items-center gap-1.5 px-3.5 py-2 sm:px-4 sm:py-2.5 border border-gray-200 rounded-xl text-xs sm:text-sm font-semibold text-gray-600 hover:bg-gray-50 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      <ArrowLeft size={14} /> Back
-                    </button>
+                      <ArrowLeft size={14} />{" "}{pt("booking.back")}</button>
                     <button
                       type="button"
                       onClick={submitOffline}
                       disabled={submitting}
                       className="flex items-center gap-1.5 sm:gap-2 px-5 py-2 sm:px-6 sm:py-2.5 bg-[#D95B2F] text-white rounded-xl font-bold hover:bg-[#D95B2F]/90 transition-colors disabled:opacity-60 text-xs sm:text-sm shadow-md cursor-pointer disabled:cursor-not-allowed"
                     >
-                      {submitting ? <><Loader2 size={14} className="animate-spin" /> Booking…</> : "Confirm"}
+                      {submitting ? <><Loader2 size={14} className="animate-spin" />{" "}{pt("booking.booking")}</> : pt("booking.confirm")}
                     </button>
                   </>
                 )}
@@ -1634,8 +1593,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                       onClick={resetWizard}
                       className="flex items-center gap-1.5 px-3.5 py-2 sm:px-4 sm:py-2.5 border border-gray-200 rounded-xl text-xs sm:text-sm font-semibold text-gray-600 hover:bg-gray-50 transition-colors cursor-pointer"
                     >
-                      <ArrowLeft size={14} /> Back
-                    </button>
+                      <ArrowLeft size={14} />{" "}{pt("booking.back")}</button>
                     <button
                       type="button"
                       disabled={
@@ -1645,8 +1603,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                       }
                       onClick={() => setOnlineStep("docs")}
                       className="flex items-center gap-1.5 sm:gap-2 px-5 py-2 sm:px-6 sm:py-2.5 bg-[#D95B2F] text-white rounded-xl font-bold hover:bg-[#D95B2F]/90 transition-colors text-xs sm:text-sm disabled:opacity-40 disabled:cursor-not-allowed shadow-sm cursor-pointer"
-                    >
-                      Next <ArrowRight size={14} />
+                    >{pt("booking.next")}{" "}<ArrowRight size={14} />
                     </button>
                   </>
                 )}
@@ -1657,24 +1614,20 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                       onClick={() => setOnlineStep("slots")}
                       className="flex items-center gap-1.5 px-3.5 py-2 sm:px-4 sm:py-2.5 border border-gray-200 rounded-xl text-xs sm:text-sm font-semibold text-gray-600 hover:bg-gray-50 transition-colors cursor-pointer"
                     >
-                      <ArrowLeft size={14} /> Back
-                    </button>
+                      <ArrowLeft size={14} />{" "}{pt("booking.back")}</button>
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
                         disabled={uploading}
                         onClick={() => { setOnlineError(""); setOnlineStep("confirm"); }}
                         className="px-3.5 py-2 sm:px-4 sm:py-2.5 text-xs sm:text-sm text-gray-600 border border-gray-200 rounded-xl font-semibold hover:bg-gray-50 disabled:opacity-50 transition-colors cursor-pointer"
-                      >
-                        Skip
-                      </button>
+                      >{pt("booking.skip")}</button>
                       <button
                         type="button"
                         disabled={uploading}
                         onClick={() => { setOnlineError(""); setOnlineStep("confirm"); }}
                         className="flex items-center gap-1.5 sm:gap-2 px-5 py-2 sm:px-6 sm:py-2.5 bg-[#D95B2F] text-white rounded-xl font-bold hover:bg-[#D95B2F]/90 transition-colors disabled:opacity-60 text-xs sm:text-sm shadow-sm cursor-pointer disabled:cursor-not-allowed"
-                      >
-                        Next <ArrowRight size={14} />
+                      >{pt("booking.next")}{" "}<ArrowRight size={14} />
                       </button>
                     </div>
                   </>
@@ -1687,15 +1640,14 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                       disabled={booking}
                       className="flex items-center gap-1.5 px-3.5 py-2 sm:px-4 sm:py-2.5 border border-gray-200 rounded-xl text-xs sm:text-sm font-semibold text-gray-600 hover:bg-gray-50 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      <ArrowLeft size={14} /> Back
-                    </button>
+                      <ArrowLeft size={14} />{" "}{pt("booking.back")}</button>
                     <button
                       type="button"
                       onClick={submitOnline}
                       disabled={booking}
                       className="flex items-center gap-1.5 sm:gap-2 px-5 py-2 sm:px-6 sm:py-2.5 bg-[#D95B2F] text-white rounded-xl font-bold hover:bg-[#D95B2F]/90 transition-colors disabled:opacity-60 text-xs sm:text-sm shadow-md cursor-pointer disabled:cursor-not-allowed"
                     >
-                      {booking ? <><Loader2 size={14} className="animate-spin" /> Booking…</> : "Confirm"}
+                      {booking ? <><Loader2 size={14} className="animate-spin" />{" "}{pt("booking.booking")}</> : pt("booking.confirm")}
                     </button>
                   </>
                 )}

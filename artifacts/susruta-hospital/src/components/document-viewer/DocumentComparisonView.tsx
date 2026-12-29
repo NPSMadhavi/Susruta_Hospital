@@ -1,3 +1,4 @@
+import { pt, usePatientLanguage } from "@/lib/patient-i18n";
 import React, { useRef, useState } from "react";
 import { X } from "lucide-react";
 import { ViewerDocument } from "./types";
@@ -24,6 +25,7 @@ export function DocumentComparisonView({
   onDownload,
   primaryPaneRef,
 }: DocumentComparisonViewProps) {
+  usePatientLanguage();
   const [splitPct, setSplitPct] = useState(50);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef(false);
@@ -92,7 +94,7 @@ export function DocumentComparisonView({
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
-        title="Drag divider to resize"
+        title={pt("documents.drag_divider_to_resize")}
         className="hidden md:flex w-1.5 shrink-0 cursor-col-resize bg-[#181c22] hover:bg-[#D95B2F] active:bg-[#D95B2F] transition-colors items-center justify-center touch-none select-none"
       >
         <div className="w-0.5 h-10 rounded-full bg-gray-500/70" />
@@ -122,7 +124,7 @@ export function DocumentComparisonView({
           <button
             type="button"
             onClick={onCloseCompare}
-            title="Close comparison"
+            title={pt("documents.close_comparison")}
             className="p-1 rounded hover:bg-white/10 text-gray-400 hover:text-white transition-colors cursor-pointer shrink-0"
           >
             <X size={13} />

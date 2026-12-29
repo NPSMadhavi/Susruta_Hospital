@@ -1,13 +1,13 @@
 import React from "react";
 import { PublicLayout } from "@/components/layout/PublicLayout";
 import { useLanguage } from "@/store/use-language";
-import { translations } from "@/lib/i18n";
+import { t as translate } from "@/lib/i18n";
 import { MapPin, Phone, Mail, Clock } from "lucide-react";
 import { useGetSettings } from "@workspace/api-client-react";
 
 export default function Contact() {
   const { lang } = useLanguage();
-  const t = (key: keyof typeof translations) => translations[key]?.[lang] || key;
+  const t = (key: string) => translate(key, lang);
   const { data: settings, isLoading } = useGetSettings();
 
   return (

@@ -1,3 +1,4 @@
+import { pt, patientText, usePatientLanguage } from "@/lib/patient-i18n";
 import React from "react";
 import { Trash2, Loader2, X } from "lucide-react";
 import { useScrollLock } from "@/hooks/use-scroll-lock";
@@ -25,6 +26,7 @@ export function ConfirmDeleteDialog({
   onConfirm,
   onClose,
 }: ConfirmDeleteDialogProps) {
+  usePatientLanguage();
   useScrollLock(isOpen);
 
   if (!isOpen) return null;
@@ -48,7 +50,7 @@ export function ConfirmDeleteDialog({
         type="button"
         onClick={onClose}
         disabled={isLoading}
-        aria-label="Close dialog"
+        aria-label={pt("public.close_dialog")}
         className="absolute top-4 right-4 p-1.5 rounded-full text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
       >
         <X size={20} />
@@ -58,14 +60,14 @@ export function ConfirmDeleteDialog({
         <Trash2 size={24} />
       </div>
 
-      <h3 className="text-lg font-bold text-gray-900 mb-2">{title}</h3>
+      <h3 className="text-lg font-bold text-gray-900 mb-2">{patientText(title)}</h3>
 
       <div className="text-sm text-gray-600 mb-1 leading-relaxed">
-        {description}
+        {typeof description === 'string' ? patientText(description) : description}
       </div>
 
       {warningText && (
-        <p className="text-xs text-red-600 font-semibold mb-6">{warningText}</p>
+        <p className="text-xs text-red-600 font-semibold mb-6">{patientText(warningText)}</p>
       )}
 
       <div className="flex gap-3">
@@ -75,7 +77,7 @@ export function ConfirmDeleteDialog({
           onClick={onClose}
           className="flex-1 py-2.5 border border-gray-200 rounded-xl text-sm font-semibold text-gray-600 hover:bg-gray-50 transition-colors disabled:opacity-50 cursor-pointer"
         >
-          {cancelLabel}
+          {patientText(cancelLabel)}
         </button>
 
         <button
@@ -85,7 +87,7 @@ export function ConfirmDeleteDialog({
           className="flex-1 py-2.5 bg-red-600 hover:bg-red-700 text-white rounded-xl text-sm font-bold transition-colors disabled:opacity-60 flex items-center justify-center gap-2 cursor-pointer shadow-sm shadow-red-600/20"
         >
           {isLoading ? <Loader2 size={16} className="animate-spin" /> : null}
-          {isLoading ? "Deleting…" : confirmLabel}
+          {isLoading ? pt("public.deleting") : patientText(confirmLabel)}
         </button>
       </div>
     </div>

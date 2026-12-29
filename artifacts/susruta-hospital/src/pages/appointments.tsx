@@ -1,3 +1,5 @@
+import { patientDate, pt, patientText, usePatientLanguage } from "@/lib/patient-i18n";
+
 import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { motion, useInView, AnimatePresence } from "framer-motion";
 import { PublicLayout } from "@/components/layout/PublicLayout";
@@ -29,6 +31,7 @@ const CHECKER_BG: React.CSSProperties = {
 };
 
 function TexturedSection({ id, className = "", children }: { id?: string; className?: string; children: React.ReactNode }) {
+  usePatientLanguage();
   const sRef = useRef<HTMLElement>(null);
   const rafRef = useRef<number | undefined>(undefined);
 
@@ -61,6 +64,7 @@ function TexturedSection({ id, className = "", children }: { id?: string; classN
 }
 
 function SC({ children, narrow }: { children: React.ReactNode; narrow?: boolean }) {
+  usePatientLanguage();
   return (
     <div className={`w-full mx-auto px-6 sm:px-10 lg:px-16 xl:px-20 ${narrow ? "max-w-[900px]" : "max-w-[1440px]"}`}>
       {children}
@@ -71,6 +75,7 @@ function SC({ children, narrow }: { children: React.ReactNode; narrow?: boolean 
 function Reveal({ children, delay = 0, direction = "up", className = "" }: {
   children: React.ReactNode; delay?: number; direction?: "up" | "left" | "right" | "none"; className?: string;
 }) {
+  usePatientLanguage();
   const ref = useRef(null);
   const inView = useInView(ref, { once: true, margin: "-80px" });
   return (
@@ -89,14 +94,15 @@ function Reveal({ children, delay = 0, direction = "up", className = "" }: {
 }
 
 function SectionHeader({ label, title, subtitle }: { label: string; title: string; subtitle?: string }) {
+  usePatientLanguage();
   return (
     <div className="text-center max-w-2xl mx-auto">
       <Reveal>
         <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-primary/10 text-primary font-semibold text-sm uppercase tracking-wider mb-4">
-          <Leaf size={13} /> {label}
+          <Leaf size={13} /> {patientText(label)}
         </div>
-        <h2 className="text-3xl md:text-4xl xl:text-5xl font-serif font-bold text-foreground mb-4">{title}</h2>
-        {subtitle && <p className="text-muted-foreground text-lg leading-relaxed">{subtitle}</p>}
+        <h2 className="text-3xl md:text-4xl xl:text-5xl font-serif font-bold text-foreground mb-4">{patientText(title)}</h2>
+        {subtitle && <p className="text-muted-foreground text-lg leading-relaxed">{patientText(subtitle)}</p>}
       </Reveal>
     </div>
   );
@@ -105,9 +111,10 @@ function SectionHeader({ label, title, subtitle }: { label: string; title: strin
 function SlotGroup({ label, slots, selected, onSelect }: {
   label: string; slots: { time: string; available: boolean }[]; selected: string; onSelect: (t: string) => void;
 }) {
+  usePatientLanguage();
   return (
     <div>
-      <p className="text-sm font-bold uppercase tracking-wide text-muted-foreground mb-2.5">{label}</p>
+      <p className="text-sm font-bold uppercase tracking-wide text-muted-foreground mb-2.5">{patientText(label)}</p>
       <div className="flex flex-wrap gap-2">
         {slots.map(slot => (
           <button key={slot.time} type="button" disabled={!slot.available} onClick={() => onSelect(slot.time)}
@@ -130,6 +137,7 @@ function SlotGroup({ label, slots, selected, onSelect }: {
 // ── Main appointments page ─────────────────────────────────────
 
 export default function Appointments() {
+  usePatientLanguage();
   const { lang } = useLanguage();
   const { data: settings } = useGetSettings();
   const { data: openMonths = [], isLoading: loadingMonths } = useListOpenMonths();
@@ -237,10 +245,10 @@ export default function Appointments() {
                   <UserCheck size={18} className="text-primary" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-semibold text-foreground">Booking as {patient.name}</p>
+                  <p className="text-sm font-semibold text-foreground">{pt("public.booking_as")}{" "}{patient.name}</p>
                   <p className="text-xs text-muted-foreground truncate">{patient.email}</p>
                 </div>
-                <a href="/portal/dashboard" className="text-xs text-primary font-semibold hover:underline whitespace-nowrap">My Portal →</a>
+                <a href="/portal/dashboard" className="text-xs text-primary font-semibold hover:underline whitespace-nowrap">{pt("public.my_portal")}</a>
               </div>
             ) : (
               <div className="mb-6 flex items-center gap-3 bg-amber-50 border border-amber-200 rounded-2xl px-5 py-3.5">
@@ -248,9 +256,8 @@ export default function Appointments() {
                   <LogIn size={18} className="text-amber-600" />
                 </div>
                 <div className="flex-1 text-sm text-foreground/70">
-                  <a href="/portal?next=/appointments" className="text-primary font-semibold hover:underline">Log in</a>
-                  {" "}to auto-fill your details and track this appointment in your portal.
-                </div>
+                  <a href="/portal?next=/appointments" className="text-primary font-semibold hover:underline">{pt("public.log_in")}</a>
+                  {" "}{pt("public.to_auto_fill_your_details_and_track_this_appointment_in_your_portal")}</div>
               </div>
             )}
           </div>
@@ -270,9 +277,7 @@ export default function Appointments() {
                   <p className="text-muted-foreground mb-8">{tr("appt.success_msg", lang)}</p>
                   {patient ? (
                     <a href="/portal/dashboard"
-                      className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-primary text-white font-semibold text-sm hover:bg-primary/90 transition-all shadow-md">
-                      View in My Portal →
-                    </a>
+                      className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-primary text-white font-semibold text-sm hover:bg-primary/90 transition-all shadow-md">{pt("public.view_in_my_portal")}</a>
                   ) : (
                     <Button onClick={() => {
                       setIsSuccess(false); setSelectedDate(""); setSelectedSlot("");
@@ -315,7 +320,7 @@ export default function Appointments() {
                                   }`}
                                 >
                                   <Calendar size={13} className="shrink-0" />
-                                  {format(parseISO(`${m.month}-01`), "MMMM yyyy")}
+                                  {patientDate(parseISO(`${m.month}-01`), "MMMM yyyy")}
                                 </button>
                               ))}
                             </div>
@@ -334,14 +339,14 @@ export default function Appointments() {
                         {selectedMonth && calendarMonth ? (
                           <div className="flex-1">
                             <div className="flex items-center justify-between mb-4">
-                              <h4 className="font-serif font-bold text-lg text-primary">{format(calendarMonth, "MMMM yyyy")}</h4>
+                              <h4 className="font-serif font-bold text-lg text-primary">{patientDate(calendarMonth, "MMMM yyyy")}</h4>
                               <span className="text-xs text-muted-foreground flex items-center gap-1.5 bg-amber-50 px-2.5 py-1 rounded-full border border-amber-100">
                                 <Info size={11} />{tr("appt.sunday_note", lang)}
                               </span>
                             </div>
                             <div className="grid grid-cols-7 gap-1 mb-1">
                               {(lang === "en" ? ["Su","Mo","Tu","We","Th","Fr","Sa"] : ["ఆది","సోమ","మంగ","బుధ","గురు","శుక్ర","శని"]).map(d => (
-                                <div key={d} className="text-center text-[11px] font-bold text-muted-foreground py-1">{d}</div>
+                                <div key={d} className="text-center text-[11px] font-bold text-muted-foreground py-1">{patientText(d)}</div>
                               ))}
                             </div>
                             <div className="grid grid-cols-7 gap-1.5">
@@ -373,7 +378,7 @@ export default function Appointments() {
                             <div className="flex-1 flex items-center justify-center text-muted-foreground/40 border-2 border-dashed border-border rounded-2xl min-h-[200px]">
                               <div className="text-center">
                                 <Calendar size={36} className="mx-auto mb-2 opacity-40" />
-                                <p className="text-sm">{lang === "en" ? "Select a month to see the calendar" : "క్యాలెండర్ చూడటానికి నెల ఎంచుకోండి"}</p>
+                                <p className="text-sm">{lang === "en" ? pt("public.select_a_month_to_see_the_calendar") : "క్యాలెండర్ చూడటానికి నెల ఎంచుకోండి"}</p>
                               </div>
                             </div>
                           )
@@ -400,7 +405,7 @@ export default function Appointments() {
                               ) : visibleSlots.length === 0 && selectedDate === today ? (
                                 <div className="flex items-center gap-3 bg-amber-50 border border-amber-200 rounded-2xl px-5 py-4 text-sm text-amber-800">
                                   <Clock size={16} className="shrink-0 text-amber-500" />
-                                  <span>No more slots available for today. Please select a future date.</span>
+                                  <span>{pt("public.no_more_slots_available_for_today_please_select_a_future_date")}</span>
                                 </div>
                               ) : (
                                 <div className="space-y-5">
@@ -428,7 +433,7 @@ export default function Appointments() {
                         <span className="w-8 h-8 rounded-full bg-primary text-white text-sm font-bold flex items-center justify-center">2</span>
                         <h3 className="font-serif font-bold text-lg">{tr("appt.step2", lang)}</h3>
                         <span className="ml-auto text-sm text-primary font-semibold">
-                          {format(parseISO(selectedDate), "MMM d")} · {selectedSlot}
+                          {patientDate(parseISO(selectedDate), "MMM d")} · {selectedSlot}
                         </span>
                       </div>
                       <div className="p-5 md:p-7 grid grid-cols-1 sm:grid-cols-2 gap-5">
@@ -436,14 +441,14 @@ export default function Appointments() {
                           <label className="block text-sm font-semibold mb-2">{tr("form.name", lang)} <span className="text-destructive">*</span></label>
                           <input required type="text" value={formData.patientName}
                             onChange={e => setFormData({ ...formData, patientName: e.target.value })}
-                            placeholder={lang === "en" ? "Full name" : "పూర్తి పేరు"}
+                            placeholder={lang === "en" ? pt("public.full_name") : "పూర్తి పేరు"}
                             className="w-full p-3 rounded-xl border border-border bg-white focus:ring-2 focus:ring-primary focus:border-primary focus:outline-none" />
                         </div>
                         <div>
                           <label className="block text-sm font-semibold mb-2">{tr("form.phone", lang)} <span className="text-destructive">*</span></label>
                           <input required type="tel" value={formData.patientPhone}
                             onChange={e => setFormData({ ...formData, patientPhone: e.target.value })}
-                            placeholder={lang === "en" ? "Mobile number" : "మొబైల్ నంబర్"}
+                            placeholder={lang === "en" ? pt("public.mobile_number") : "మొబైల్ నంబర్"}
                             className="w-full p-3 rounded-xl border border-border bg-white focus:ring-2 focus:ring-primary focus:border-primary focus:outline-none" />
                         </div>
                         <div className="sm:col-span-2">
@@ -457,7 +462,7 @@ export default function Appointments() {
                           <label className="block text-sm font-semibold mb-2">{tr("form.reason", lang)}</label>
                           <textarea rows={3} value={formData.reason}
                             onChange={e => setFormData({ ...formData, reason: e.target.value })}
-                            placeholder={lang === "en" ? "Brief description of your health concern" : "మీ ఆరోగ్య సమస్య సంక్షిప్త వివరణ"}
+                            placeholder={lang === "en" ? pt("public.brief_description_of_your_health_concern") : "మీ ఆరోగ్య సమస్య సంక్షిప్త వివరణ"}
                             className="w-full p-3 rounded-xl border border-border bg-white focus:ring-2 focus:ring-primary focus:border-primary focus:outline-none resize-none" />
                         </div>
                         <div className="sm:col-span-2 pt-1">

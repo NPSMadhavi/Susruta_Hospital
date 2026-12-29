@@ -1,3 +1,4 @@
+import { pt, patientText, usePatientLanguage } from "@/lib/patient-i18n";
 import React, { useState, useEffect, useRef } from "react";
 import { useRoute, useLocation, useSearch } from "wouter";
 import {
@@ -36,6 +37,7 @@ interface UploadedDocItem {
 }
 
 export default function OfflineUploadPage() {
+  usePatientLanguage();
   const search = useSearch();
   const searchParams = new URLSearchParams(search);
   const tokenFromQuery =
@@ -233,7 +235,7 @@ export default function OfflineUploadPage() {
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
         <div className="bg-white p-8 rounded-2xl shadow-sm border border-slate-200 text-center max-w-sm w-full space-y-4">
           <Loader2 className="w-10 h-10 animate-spin text-[#D95B2F] mx-auto" />
-          <p className="text-sm font-semibold text-slate-700">Verifying upload access…</p>
+          <p className="text-sm font-semibold text-slate-700">{pt("portal.verifying_upload_access")}</p>
         </div>
       </div>
     );
@@ -245,15 +247,15 @@ export default function OfflineUploadPage() {
       <header className="bg-white border-b border-slate-200 sticky top-0 z-20 px-3.5 sm:px-6 py-3 shadow-2xs">
         <div className="max-w-2xl mx-auto flex items-center justify-between gap-2.5 sm:gap-4">
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
-            <img src={logoImg} alt="Susruta Hospital" className="h-7 sm:h-8 w-auto object-contain shrink-0" />
+            <img src={logoImg} alt={pt("hospital.name")} className="h-7 sm:h-8 w-auto object-contain shrink-0" />
             <div className="min-w-0 flex-1">
-              <h1 className="text-xs sm:text-sm font-bold text-slate-900 leading-tight truncate">Susruta Hospital</h1>
-              <p className="text-[10px] sm:text-[11px] font-medium text-slate-500 truncate">Medical Document Upload Portal</p>
+              <h1 className="text-xs sm:text-sm font-bold text-slate-900 leading-tight truncate">{pt("hospital.name")}</h1>
+              <p className="text-[10px] sm:text-[11px] font-medium text-slate-500 truncate">{pt("portal.medical_document_upload_portal")}</p>
             </div>
           </div>
           <div className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-0.5 sm:py-1 bg-emerald-50 text-emerald-700 rounded-full border border-emerald-200 text-[10px] sm:text-[11px] font-semibold shrink-0">
             <ShieldCheck size={13} className="shrink-0" />
-            <span>Secure Access</span>
+            <span>{pt("portal.secure_access")}</span>
           </div>
         </div>
       </header>
@@ -286,26 +288,24 @@ export default function OfflineUploadPage() {
             </div>
             <div>
               <h2 className="text-base sm:text-lg font-bold text-slate-900">
-                {isExpired ? "QR Code Expired" : !token ? "Invalid or Missing Upload Link" : "Invalid QR Code"}
+                {isExpired ? pt("portal.qr_code_expired") : !token ? pt("portal.invalid_or_missing_upload_link") : pt("portal.invalid_qr_code")}
               </h2>
               <p className="text-xs sm:text-sm text-slate-600 mt-1 max-w-md mx-auto leading-relaxed">
                 {errorMsg ||
                   (!token
-                    ? "Please scan the QR code provided by Susruta Hospital."
+                    ? pt("portal.please_scan_the_qr_code_provided_by_susruta_hospital")
                     : isExpired
-                    ? "This QR code has expired (valid for 24 hours). Please contact Susruta Hospital or request a new QR code."
-                    : "This QR code is invalid or not recognized. Please scan the QR code provided by Susruta Hospital.")}
+                    ? pt("portal.this_qr_code_has_expired_valid_for_24_hours_please_contact_susruta_hospital_or_reques")
+                    : pt("portal.this_qr_code_is_invalid_or_not_recognized_please_scan_the_qr_code_provided_by_susruta"))}
               </p>
             </div>
-            <div className="p-3 sm:p-4 bg-slate-50 rounded-xl text-xs text-slate-500 font-medium">
-              Please contact Susruta Hospital desk or staff for assistance with your consultation documents.
-            </div>
+            <div className="p-3 sm:p-4 bg-slate-50 rounded-xl text-xs text-slate-500 font-medium">{pt("portal.please_contact_susruta_hospital_desk_or_staff_for_assistance_with_your_consultation_d")}</div>
             <button
               type="button"
               onClick={() => navigate("/portal/login")}
               className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl bg-[#D95B2F] hover:bg-[#c04e26] text-white text-xs font-bold transition-all cursor-pointer mx-auto w-full sm:w-auto"
             >
-              <span>Continue to Patient Login</span>
+              <span>{pt("portal.continue_to_patient_login")}</span>
               <ArrowRight size={14} />
             </button>
           </div>
@@ -319,30 +319,27 @@ export default function OfflineUploadPage() {
               <div className="flex items-center justify-between border-b border-slate-100 pb-2.5 sm:pb-3 gap-2">
                 <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                   <Building2 size={16} className="text-[#D95B2F] shrink-0" />
-                  <span className="text-xs font-bold text-slate-700 uppercase tracking-wider truncate">
-                    Consultation Record
-                  </span>
+                  <span className="text-xs font-bold text-slate-700 uppercase tracking-wider truncate">{pt("portal.consultation_record")}</span>
                 </div>
-                <span className="text-[10px] sm:text-[11px] font-mono font-bold bg-slate-100 text-slate-700 px-2 sm:px-2.5 py-0.5 rounded-md border border-slate-200 shrink-0">
-                  Token: {formatToken(tokenInfo.token)}
+                <span className="text-[10px] sm:text-[11px] font-mono font-bold bg-slate-100 text-slate-700 px-2 sm:px-2.5 py-0.5 rounded-md border border-slate-200 shrink-0">{pt("portal.token")}{" "}{formatToken(tokenInfo.token)}
                 </span>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                 <div className="min-w-0">
-                  <span className="block text-[10px] sm:text-[11px] text-slate-400 font-medium">Patient Name</span>
+                  <span className="block text-[10px] sm:text-[11px] text-slate-400 font-medium">{pt("portal.patient_name")}</span>
                   <span className="font-bold text-slate-900 text-xs sm:text-sm mt-0.5 block truncate">{tokenInfo.patientName}</span>
                 </div>
                 <div className="min-w-0">
-                  <span className="block text-[10px] sm:text-[11px] text-slate-400 font-medium">Patient ID</span>
+                  <span className="block text-[10px] sm:text-[11px] text-slate-400 font-medium">{pt("portal.patient_id_2")}</span>
                   <span className="font-bold font-mono text-[#D95B2F] text-xs sm:text-sm mt-0.5 block truncate">{tokenInfo.patientCode}</span>
                 </div>
                 <div className="min-w-0">
-                  <span className="block text-[10px] sm:text-[11px] text-slate-400 font-medium">Date</span>
+                  <span className="block text-[10px] sm:text-[11px] text-slate-400 font-medium">{pt("portal.date")}</span>
                   <span className="font-bold text-slate-800 text-xs sm:text-sm mt-0.5 block truncate">{tokenInfo.appointmentDate}</span>
                 </div>
                 <div className="min-w-0">
-                  <span className="block text-[10px] sm:text-[11px] text-slate-400 font-medium">Slot</span>
+                  <span className="block text-[10px] sm:text-[11px] text-slate-400 font-medium">{pt("booking.slot")}</span>
                   <span className="font-bold text-slate-800 text-xs sm:text-sm mt-0.5 block truncate">{tokenInfo.timeSlot}</span>
                 </div>
               </div>
@@ -353,7 +350,7 @@ export default function OfflineUploadPage() {
               <div className="p-3.5 sm:p-4 rounded-xl bg-red-50 border border-red-200 text-xs font-medium text-red-600 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <AlertCircle size={16} className="shrink-0" />
-                  <span>{errorMsg}</span>
+                  <span>{patientText(errorMsg)}</span>
                 </div>
                 <button type="button" onClick={() => setErrorMsg("")} className="text-red-400 hover:text-red-600 p-1">
                   <X size={14} />
@@ -364,10 +361,8 @@ export default function OfflineUploadPage() {
             {/* Upload Medical Documents Main Card */}
             <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-4 sm:space-y-6">
               <div>
-                <h2 className="text-base sm:text-lg font-bold text-slate-900">Upload Medical Documents</h2>
-                <p className="text-xs text-slate-500 mt-0.5 sm:mt-1">
-                  Please upload your medical documents.
-                </p>
+                <h2 className="text-base sm:text-lg font-bold text-slate-900">{pt("portal.upload_medical_documents")}</h2>
+                <p className="text-xs text-slate-500 mt-0.5 sm:mt-1">{pt("portal.please_upload_your_medical_documents")}</p>
               </div>
 
               {/* Action Buttons: Take Picture OR Upload from Device */}
@@ -382,12 +377,8 @@ export default function OfflineUploadPage() {
                     {isUploading ? <Loader2 className="w-5 h-5 sm:w-7 sm:h-7 animate-spin" /> : <Upload className="w-5 h-5 sm:w-7 sm:h-7" />}
                   </div>
                   <div className="min-w-0 flex-1 sm:flex-initial">
-                    <span className="block text-xs sm:text-sm font-bold text-slate-900 transition-colors">
-                      📁 Upload Document
-                    </span>
-                    <span className="block text-[10px] sm:text-[11px] text-slate-500 mt-0.5">
-                      Select photos or PDF files from device
-                    </span>
+                    <span className="block text-xs sm:text-sm font-bold text-slate-900 transition-colors">{pt("portal.upload_document")}</span>
+                    <span className="block text-[10px] sm:text-[11px] text-slate-500 mt-0.5">{pt("portal.select_photos_or_pdf_files_from_device")}</span>
                   </div>
                 </button>
 
@@ -401,12 +392,8 @@ export default function OfflineUploadPage() {
                     {isUploading ? <Loader2 className="w-5 h-5 sm:w-7 sm:h-7 animate-spin" /> : <Camera className="w-5 h-5 sm:w-7 sm:h-7" />}
                   </div>
                   <div className="min-w-0 flex-1 sm:flex-initial">
-                    <span className="block text-xs sm:text-sm font-bold text-slate-900 group-hover:text-[#D95B2F] transition-colors">
-                      📷 Take Photo
-                    </span>
-                    <span className="block text-[10px] sm:text-[11px] text-slate-500 mt-0.5">
-                      Use camera to photograph document
-                    </span>
+                    <span className="block text-xs sm:text-sm font-bold text-slate-900 group-hover:text-[#D95B2F] transition-colors">{pt("portal.take_photo")}</span>
+                    <span className="block text-[10px] sm:text-[11px] text-slate-500 mt-0.5">{pt("portal.use_camera_to_photograph_document")}</span>
                   </div>
                 </button>
               </div>
@@ -415,15 +402,14 @@ export default function OfflineUploadPage() {
               {isUploading && (
                 <div className="p-3.5 sm:p-4 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-center gap-2.5 text-xs font-semibold text-slate-700">
                   <Loader2 className="w-4 h-4 animate-spin text-[#D95B2F]" />
-                  <span>Uploading medical documents...</span>
+                  <span>{pt("portal.uploading_medical_documents")}</span>
                 </div>
               )}
 
               {/* Uploaded Documents List */}
               {uploadedFiles.length > 0 && (
                 <div className="space-y-2 pt-2 border-t border-slate-100">
-                  <h3 className="text-[11px] sm:text-xs font-bold text-slate-700 uppercase tracking-wider">
-                    Selected / Uploaded Documents ({uploadedFiles.length})
+                  <h3 className="text-[11px] sm:text-xs font-bold text-slate-700 uppercase tracking-wider">{pt("portal.selected_uploaded_documents")}{uploadedFiles.length})
                   </h3>
                   <div className="space-y-2">
                     {uploadedFiles.map((doc, idx) => (
@@ -439,9 +425,7 @@ export default function OfflineUploadPage() {
                             ({formatFileSize(doc.size)})
                           </span>
                         </div>
-                        <span className="text-[10px] font-bold text-emerald-700 shrink-0 bg-emerald-100 px-2 py-0.5 rounded-md">
-                          Uploaded
-                        </span>
+                        <span className="text-[10px] font-bold text-emerald-700 shrink-0 bg-emerald-100 px-2 py-0.5 rounded-md">{pt("portal.uploaded_2")}</span>
                       </div>
                     ))}
                   </div>
@@ -453,19 +437,14 @@ export default function OfflineUploadPage() {
                 <div className="p-4 sm:p-5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 space-y-2 sm:space-y-2.5 shadow-2xs">
                   <div className="flex items-center gap-2.5 font-bold text-emerald-800 text-xs sm:text-base">
                     <CheckCircle2 size={20} className="text-emerald-600 shrink-0" />
-                    <span>Documents Uploaded Successfully</span>
+                    <span>{pt("portal.documents_uploaded_successfully")}</span>
                   </div>
-                  <p className="text-emerald-700 text-xs leading-relaxed">
-                    Your medical documents have been uploaded successfully.
-                  </p>
+                  <p className="text-emerald-700 text-xs leading-relaxed">{pt("portal.your_medical_documents_have_been_uploaded_successfully")}</p>
                   {tokenInfo?.patientCode && (
-                    <div className="bg-white/80 border border-emerald-200 rounded-xl px-3 py-1.5 inline-block font-mono text-xs font-bold text-emerald-950">
-                      Patient ID: <span className="text-[#D95B2F]">{tokenInfo.patientCode}</span>
+                    <div className="bg-white/80 border border-emerald-200 rounded-xl px-3 py-1.5 inline-block font-mono text-xs font-bold text-emerald-950">{pt("portal.patient_id")}{" "}<span className="text-[#D95B2F]">{tokenInfo.patientCode}</span>
                     </div>
                   )}
-                  <p className="text-emerald-700 text-xs font-medium">
-                    You can now sign in to the Patient Portal to view your records.
-                  </p>
+                  <p className="text-emerald-700 text-xs font-medium">{pt("portal.you_can_now_sign_in_to_the_patient_portal_to_view_your_records")}</p>
                 </div>
               )}
 
@@ -473,7 +452,7 @@ export default function OfflineUploadPage() {
               <div className="pt-3.5 sm:pt-4 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3">
                 <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-slate-500 font-medium">
                   <Clock size={14} className="text-slate-400 shrink-0" />
-                  <span>Temporary upload access link expires in 24 hours</span>
+                  <span>{pt("portal.temporary_upload_access_link_expires_in_24_hours")}</span>
                 </div>
 
                 <button
@@ -481,7 +460,7 @@ export default function OfflineUploadPage() {
                   onClick={() => navigate("/portal/login")}
                   className="w-full sm:w-auto min-h-[44px] px-6 py-2.5 bg-[#D95B2F] hover:bg-[#c04e26] text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
                 >
-                  <span>Continue to Patient Login</span>
+                  <span>{pt("portal.continue_to_patient_login")}</span>
                   <ArrowRight size={14} />
                 </button>
               </div>

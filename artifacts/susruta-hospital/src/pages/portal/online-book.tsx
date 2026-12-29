@@ -1,3 +1,6 @@
+import { patientError } from '@/lib/patient-feedback';
+import { patientLocale, patientTime, pt, patientText, usePatientLanguage } from "@/lib/patient-i18n";
+
 import React, { useState, useEffect, useRef } from "react";
 import { useLocation } from "wouter";
 import { motion } from "framer-motion";
@@ -19,12 +22,12 @@ type Slot = { id: number; date: string; startTime: string; endTime: string; inte
 type DateGroup = { date: string; slots: Slot[] };
 
 function fmtDate(d: string) {
-  return new Date(d + "T00:00:00").toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  return new Date(d + "T00:00:00").toLocaleDateString(patientLocale("en-IN"), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 }
 function fmtTime(t: string) {
   const [h, m] = t.split(":").map(Number);
   const ampm = h >= 12 ? "PM" : "AM";
-  return `${h % 12 || 12}:${m.toString().padStart(2, "0")} ${ampm}`;
+  return patientTime(`${h % 12 || 12}:${m.toString().padStart(2, "0")} ${ampm}`);
 }
 function fmtBytes(b: number) {
   if (b < 1024) return `${b} B`;
@@ -37,6 +40,7 @@ type UploadedDoc = { name: string; objectPath: string; contentType: string; size
 type Step = "select-slot" | "upload-docs" | "confirm" | "done";
 
 export default function OnlineBook() {
+  usePatientLanguage();
   const [, navigate] = useLocation();
   const { data: settings } = useGetSettings();
   const [step, setStep] = useState<Step>("select-slot");
@@ -49,23 +53,18 @@ export default function OnlineBook() {
       <div className="min-h-screen bg-gray-50 flex flex-col justify-center items-center p-4">
         <div className="bg-white rounded-2xl max-w-md w-full p-8 text-center shadow-md border border-border">
           <Calendar className="mx-auto text-muted-foreground mb-4 opacity-40" size={48} />
-          <h2 className="text-xl font-bold text-gray-900 mb-2">Online Booking Unavailable</h2>
-          <p className="text-sm text-gray-600 mb-6">
-            Online booking is currently disabled. Please contact the hospital directly to schedule your appointment.
-          </p>
+          <h2 className="text-xl font-bold text-gray-900 mb-2">{pt("booking.online_booking_unavailable")}</h2>
+          <p className="text-sm text-gray-600 mb-6">{pt("booking.online_booking_is_currently_disabled_please_contact_the_hospital_directly_to_schedule")}</p>
           <a
             href={`tel:${clinicPhone}`}
             className="inline-flex items-center justify-center gap-2 w-full py-3 px-4 bg-[#D95B2F] text-white font-semibold rounded-xl hover:bg-[#c44e25] transition-colors"
           >
-            <Phone size={16} />
-            Call {clinicPhone}
+            <Phone size={16} />{pt("booking.call")}{" "}{clinicPhone}
           </a>
           <button
             onClick={() => navigate("/portal/dashboard")}
             className="mt-4 text-sm text-muted-foreground hover:text-gray-900 block w-full py-1 cursor-pointer"
-          >
-            Back to Dashboard
-          </button>
+          >{pt("booking.back_to_dashboard")}</button>
         </div>
       </div>
     );
@@ -99,7 +98,7 @@ export default function OnlineBook() {
     fetch(`${BASE}/api/online-slots/available`, { credentials: "include" })
       .then(r => r.json())
       .then(setDateGroups)
-      .catch(() => setError("Failed to load available slots."))
+      .catch(() => setError(pt("booking.failed_to_load_available_slots")))
       .finally(() => setLoading(false));
   }, []);
 
@@ -132,7 +131,7 @@ export default function OnlineBook() {
 
         newDocs.push({ name: file.name, objectPath, contentType: file.type, size: file.size });
       } catch {
-        setError(`Failed to upload "${file.name}". Please try again.`);
+        setError(pt("booking.failed_to_upload_v0_please_try_again", {v0: file.name}));
       }
     }
     setDocs(prev => [...prev, ...newDocs]);
@@ -142,7 +141,7 @@ export default function OnlineBook() {
 
   async function confirmBooking() {
     if (!selectedSlot) return;
-    if (docs.length === 0) { setError("Please upload at least one document."); return; }
+    if (docs.length === 0) { setError(pt("booking.please_upload_at_least_one_document")); return; }
     setBooking(true);
     setError("");
     try {
@@ -167,13 +166,13 @@ export default function OnlineBook() {
       setStep("done");
     } catch (err: any) {
       if (err?.error === "slot_taken") {
-        setError("This slot was just booked by someone else. Please pick another.");
+        setError(pt("booking.this_slot_was_just_booked_by_someone_else_please_pick_another"));
         fetch(`${BASE}/api/online-slots/available`, { credentials: "include" })
           .then(r => r.json())
           .then(data => { if (Array.isArray(data)) setDateGroups(data); })
           .catch(() => {});
       } else {
-        setError(err?.message || "Booking failed. Please try again.");
+        setError(patientError(err?.message || "Booking failed. Please try again.", err));
       }
     } finally {
       setBooking(false);
@@ -195,10 +194,10 @@ export default function OnlineBook() {
             className="p-2 rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground transition-colors">
             <ChevronLeft size={18} />
           </button>
-          <img src={logoImg} alt="Susruta Hospital" className="h-8 w-auto object-contain" />
+          <img src={logoImg} alt={pt("hospital.name")} className="h-8 w-auto object-contain" />
           <div>
-            <p className="text-xs text-muted-foreground">Patient Portal</p>
-            <p className="text-sm font-bold text-foreground">Book Online Consultation</p>
+            <p className="text-xs text-muted-foreground">{pt("auth.patient_portal")}</p>
+            <p className="text-sm font-bold text-foreground">{pt("booking.book_online_consultation")}</p>
           </div>
         </div>
       </header>
@@ -210,20 +209,15 @@ export default function OnlineBook() {
             <div className="w-20 h-20 rounded-full bg-green-100 flex items-center justify-center mx-auto mb-6">
               <CheckCircle2 size={40} className="text-green-600" />
             </div>
-            <h2 className="text-2xl font-serif font-bold text-foreground mb-2">Booking Confirmed!</h2>
-            <p className="text-muted-foreground mb-2">Your online consultation has been booked for:</p>
+            <h2 className="text-2xl font-serif font-bold text-foreground mb-2">{pt("booking.booking_confirmed")}</h2>
+            <p className="text-muted-foreground mb-2">{pt("booking.your_online_consultation_has_been_booked_for")}</p>
             <p className="font-bold text-primary text-lg">{selectedSlot && fmtDate(selectedSlot.date)}</p>
             <p className="text-foreground font-medium">
-              {selectedSlot && `${fmtTime(selectedSlot.startTime)} – ${fmtTime(selectedSlot.endTime)} (15 mins duration)`}
+              {selectedSlot && pt("booking.v0_v1_15_mins_duration", {v0: fmtTime(selectedSlot.startTime), v1: fmtTime(selectedSlot.endTime)})}
             </p>
-            <p className="text-sm text-muted-foreground mt-4 max-w-md mx-auto">
-              Dr. P. Murali Krishna will review your documents and issue a prescription after the consultation.
-              You'll be able to view it in your dashboard.
-            </p>
+            <p className="text-sm text-muted-foreground mt-4 max-w-md mx-auto">{pt("booking.dr_p_murali_krishna_will_review_your_documents_and_issue_a_prescription_after_the_con")}</p>
             <button onClick={() => navigate("/portal/dashboard")}
-              className="mt-8 px-8 py-3 bg-primary text-white rounded-2xl font-bold hover:bg-primary/90 transition-colors shadow-lg shadow-primary/20">
-              Go to Dashboard
-            </button>
+              className="mt-8 px-8 py-3 bg-primary text-white rounded-2xl font-bold hover:bg-primary/90 transition-colors shadow-lg shadow-primary/20">{pt("booking.go_to_dashboard")}</button>
           </motion.div>
         ) : (
           <div className="space-y-6">
@@ -242,7 +236,7 @@ export default function OnlineBook() {
                         ${active ? "bg-primary text-white" : done ? "bg-green-600 text-white" : "bg-muted text-muted-foreground/40"}`}>
                         {done ? <CheckCircle2 size={12} /> : i + 1}
                       </div>
-                      <span className="hidden sm:block">{labels[i]}</span>
+                      <span className="hidden sm:block">{patientText(labels[i])}</span>
                     </div>
                     {i < 2 && <div className={`flex-1 h-0.5 rounded-full ${done ? "bg-green-500" : "bg-border"}`} />}
                   </React.Fragment>
@@ -252,7 +246,7 @@ export default function OnlineBook() {
 
             {error && (
               <div className="flex items-center gap-2 text-red-700 bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-sm">
-                <AlertCircle size={14} /> {error}
+                <AlertCircle size={14} /> {patientText(error)}
               </div>
             )}
 
@@ -260,21 +254,18 @@ export default function OnlineBook() {
             {step === "select-slot" && (
               <div className="space-y-4">
                 <h2 className="font-serif text-xl font-bold text-foreground flex items-center gap-2">
-                  <Calendar size={20} className="text-primary" /> Choose a Consultation Slot
-                </h2>
+                  <Calendar size={20} className="text-primary" />{" "}{pt("booking.choose_a_consultation_slot")}</h2>
                 {loading ? (
                   <div className="flex items-center gap-2 text-muted-foreground py-8 justify-center">
-                    <Loader2 size={16} className="animate-spin" /> Loading available slots…
-                  </div>
+                    <Loader2 size={16} className="animate-spin" />{" "}{pt("booking.loading_available_slots")}</div>
                 ) : dateGroups.length === 0 ? (
                   <div className="text-center py-16 bg-white rounded-2xl border border-border">
                     <Video size={40} className="mx-auto mb-3 text-red-400" />
-                    <p className="text-base font-bold text-red-600">Slots are not available</p>
-                    <p className="text-sm text-muted-foreground mt-1">All online consultation slots are currently booked or have passed. Please check back later.</p>
+                    <p className="text-base font-bold text-red-600">{pt("booking.slots_are_not_available")}</p>
+                    <p className="text-sm text-muted-foreground mt-1">{pt("booking.all_online_consultation_slots_are_currently_booked_or_have_passed_please_check_back_l")}</p>
                     <button onClick={() => navigate("/portal/dashboard")}
                       className="mt-5 text-sm text-primary font-semibold hover:underline flex items-center gap-1 mx-auto">
-                      <ChevronLeft size={13} /> Back to Dashboard
-                    </button>
+                      <ChevronLeft size={13} />{" "}{pt("booking.back_to_dashboard")}</button>
                   </div>
                 ) : (
                   dateGroups.map(group => {
@@ -285,30 +276,24 @@ export default function OnlineBook() {
                         <div className="px-5 py-3.5 bg-muted/30 border-b border-border flex items-center justify-between">
                           <div>
                             <p className="font-bold text-foreground">{fmtDate(group.date)}</p>
-                            <p className={`text-xs mt-0.5 font-medium ${allBooked ? "text-red-600 font-semibold" : "text-muted-foreground"}`}>
-                              10 AM – 1 PM   {allBooked ? "0 available slots" : `${availableSlots.length} available slots`}
+                            <p className={`text-xs mt-0.5 font-medium ${allBooked ? "text-red-600 font-semibold" : "text-muted-foreground"}`}>{pt("booking.10_am_1_pm")}{" "}{allBooked ? pt("booking.0_available_slots") : pt("booking.v0_available_slots", {v0: availableSlots.length})}
                             </p>
                           </div>
                           {allBooked && (
-                            <span className="text-[11px] font-bold text-red-600 bg-red-50 border border-red-200 px-2.5 py-1 rounded-full">
-                              Slots are not available
-                            </span>
+                            <span className="text-[11px] font-bold text-red-600 bg-red-50 border border-red-200 px-2.5 py-1 rounded-full">{pt("booking.slots_are_not_available")}</span>
                           )}
                         </div>
                         <div className="p-4">
                           {allBooked && (
                             <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-600 flex items-center gap-2 mb-3">
-                              <span>All consultation slots for this date have been booked or time has passed.</span>
+                              <span>{pt("booking.all_consultation_slots_for_this_date_have_been_booked_or_time_has_passed")}</span>
                             </div>
                           )}
                           <div className="flex items-center justify-between mb-3">
                             <p className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                              <Clock size={14} className="text-[#D95B2F]" />
-                              Select Consultation Timing (15 mins duration):
-                            </p>
+                              <Clock size={14} className="text-[#D95B2F]" />{pt("booking.select_consultation_timing_15_mins_duration")}</p>
                             {selectedSlot && selectedSlot.date === group.date && (
-                              <span className="text-[11px] font-semibold text-primary bg-primary/10 px-2.5 py-0.5 rounded-full border border-primary/20">
-                                Selected: {fmtTime(selectedSlot.startTime)} – {fmtTime(selectedSlot.endTime)}
+                              <span className="text-[11px] font-semibold text-primary bg-primary/10 px-2.5 py-0.5 rounded-full border border-primary/20">{pt("booking.selected")}{" "}{fmtTime(selectedSlot.startTime)} – {fmtTime(selectedSlot.endTime)}
                               </span>
                             )}
                           </div>
@@ -349,8 +334,8 @@ export default function OnlineBook() {
                                       : "text-muted-foreground"
                                   }`}>
                                     {!isSlotAvailable
-                                      ? (slot.isBooked ? "Booked" : "Time passed")
-                                      : "15 mins duration"}
+                                      ? (slot.isBooked ? pt("booking.booked") : pt("booking.time_passed"))
+                                      : pt("booking.15_mins_duration")}
                                   </span>
                                 </button>
                               );
@@ -366,8 +351,7 @@ export default function OnlineBook() {
                     disabled={!selectedSlot || selectedSlot.isBooked || isSlotExceeded(selectedSlot.date, selectedSlot.startTime) || selectedSlot.isExceeded}
                     onClick={() => setStep("upload-docs")}
                     className="flex items-center gap-2 px-6 py-3 bg-primary text-white rounded-2xl font-bold hover:bg-primary/90 transition-colors shadow-lg shadow-primary/20 disabled:opacity-40 disabled:cursor-not-allowed"
-                  >
-                    Continue <ArrowRight size={15} />
+                  >{pt("booking.continue")}{" "}<ArrowRight size={15} />
                   </button>
                 </div>
               </div>
@@ -377,11 +361,10 @@ export default function OnlineBook() {
             {step === "upload-docs" && (
               <div className="space-y-5">
                 <h2 className="font-serif text-xl font-bold text-foreground flex items-center gap-2">
-                  <Upload size={20} className="text-primary" /> Upload Medical Documents
-                </h2>
+                  <Upload size={20} className="text-primary" />{" "}{pt("portal.upload_medical_documents")}</h2>
                 <div className="bg-amber-50 border border-amber-200 rounded-2xl px-5 py-4 text-sm text-amber-800">
-                  <p className="font-semibold mb-1">Why documents are required</p>
-                  <p className="leading-relaxed">Dr. Murali Krishna reviews your medical history, reports, and current prescriptions before the consultation to provide the best Ayurvedic guidance.</p>
+                  <p className="font-semibold mb-1">{pt("booking.why_documents_are_required")}</p>
+                  <p className="leading-relaxed">{pt("booking.dr_murali_krishna_reviews_your_medical_history_reports_and_current_prescriptions_befo")}</p>
                 </div>
 
                 {/* Unified Medical Document Uploader */}
@@ -393,8 +376,7 @@ export default function OnlineBook() {
 
                 {uploading && (
                   <div className="flex items-center gap-2 text-primary text-sm">
-                    <Loader2 size={15} className="animate-spin" /> Uploading…
-                  </div>
+                    <Loader2 size={15} className="animate-spin" />{" "}{pt("booking.uploading")}</div>
                 )}
 
                 {docs.length > 0 && (
@@ -417,10 +399,10 @@ export default function OnlineBook() {
                 )}
 
                 <div>
-                  <label className="block text-sm font-medium text-foreground mb-1.5">Reason for Consultation <span className="text-muted-foreground font-normal">(optional)</span></label>
+                  <label className="block text-sm font-medium text-foreground mb-1.5">{pt("form.reason")}{" "}<span className="text-muted-foreground font-normal">{pt("booking.optional")}</span></label>
                   <textarea
                     rows={3} value={reason} onChange={e => setReason(e.target.value)}
-                    placeholder="Describe your main health concern…"
+                    placeholder={pt("booking.describe_your_main_health_concern")}
                     className={cn(inputCls, "resize-none")}
                   />
                 </div>
@@ -428,15 +410,13 @@ export default function OnlineBook() {
                 <div className="flex items-center gap-3">
                   <button onClick={() => setStep("select-slot")}
                     className="flex items-center gap-1.5 px-4 py-2.5 border border-border rounded-xl text-sm font-semibold text-foreground hover:bg-muted transition-colors">
-                    <ChevronLeft size={15} /> Back
-                  </button>
+                    <ChevronLeft size={15} />{" "}{pt("booking.back")}</button>
                   <button onClick={() => {
-                    if (docs.length === 0) { setError("Please upload at least one document before continuing."); return; }
+                    if (docs.length === 0) { setError(pt("booking.please_upload_at_least_one_document_before_continuing")); return; }
                     setError(""); setStep("confirm");
                   }}
                     disabled={uploading}
-                    className="flex items-center gap-2 px-6 py-2.5 bg-primary text-white rounded-xl font-bold hover:bg-primary/90 transition-colors disabled:opacity-60 shadow-lg shadow-primary/20 text-sm">
-                    Review Booking <ArrowRight size={15} />
+                    className="flex items-center gap-2 px-6 py-2.5 bg-primary text-white rounded-xl font-bold hover:bg-primary/90 transition-colors disabled:opacity-60 shadow-lg shadow-primary/20 text-sm">{pt("booking.review_booking")}{" "}<ArrowRight size={15} />
                   </button>
                 </div>
               </div>
@@ -446,8 +426,7 @@ export default function OnlineBook() {
             {step === "confirm" && selectedSlot && (
               <div className="space-y-5">
                 <h2 className="font-serif text-xl font-bold text-foreground flex items-center gap-2">
-                  <CheckCircle2 size={20} className="text-primary" /> Confirm Your Booking
-                </h2>
+                  <CheckCircle2 size={20} className="text-primary" />{" "}{pt("booking.confirm_your_booking_2")}</h2>
 
                 <div className="bg-white rounded-2xl border border-border shadow-sm p-6 space-y-4">
                   <div className="flex items-center gap-3 pb-4 border-b border-border">
@@ -455,28 +434,27 @@ export default function OnlineBook() {
                       <Video size={18} className="text-primary" />
                     </div>
                     <div>
-                      <p className="font-bold text-foreground">Online Consultation</p>
-                      <p className="text-sm text-muted-foreground">with Dr. P. Murali Krishna</p>
+                      <p className="font-bold text-foreground">{pt("booking.online_consultation")}</p>
+                      <p className="text-sm text-muted-foreground">{pt("booking.with_dr_p_murali_krishna")}</p>
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-4 text-sm">
                     <div>
-                      <p className="text-xs text-muted-foreground uppercase tracking-wide font-semibold mb-1">Date</p>
+                      <p className="text-xs text-muted-foreground uppercase tracking-wide font-semibold mb-1">{pt("portal.date")}</p>
                       <p className="font-bold text-foreground">{fmtDate(selectedSlot.date)}</p>
                     </div>
                     <div>
-                      <p className="text-xs text-muted-foreground uppercase tracking-wide font-semibold mb-1">Slot</p>
+                      <p className="text-xs text-muted-foreground uppercase tracking-wide font-semibold mb-1">{pt("booking.slot")}</p>
                       <p className="font-bold text-foreground">
-                        {fmtTime(selectedSlot.startTime)} – {fmtTime(selectedSlot.endTime)} (15 mins duration)
-                      </p>
+                        {fmtTime(selectedSlot.startTime)} – {fmtTime(selectedSlot.endTime)}{" "}{pt("booking.15_mins_duration_2")}</p>
                     </div>
                     <div>
-                      <p className="text-xs text-muted-foreground uppercase tracking-wide font-semibold mb-1">Documents</p>
-                      <p className="font-bold text-foreground">{docs.length} file(s) uploaded</p>
+                      <p className="text-xs text-muted-foreground uppercase tracking-wide font-semibold mb-1">{pt("booking.documents")}</p>
+                      <p className="font-bold text-foreground">{docs.length}{" "}{pt("booking.file_s_uploaded")}</p>
                     </div>
                     {reason && (
                       <div className="col-span-2">
-                        <p className="text-xs text-muted-foreground uppercase tracking-wide font-semibold mb-1">Reason</p>
+                        <p className="text-xs text-muted-foreground uppercase tracking-wide font-semibold mb-1">{pt("booking.reason")}</p>
                         <p className="text-foreground">{reason}</p>
                       </div>
                     )}
@@ -485,7 +463,7 @@ export default function OnlineBook() {
 
                 <div className="bg-green-50 border border-green-200 rounded-2xl px-5 py-4 text-sm text-green-800 flex items-start gap-2">
                   <Leaf size={15} className="shrink-0 mt-0.5" />
-                  <p>After the slot, Dr. Murali Krishna will issue your Ayurvedic prescription. You can view it in your Patient Dashboard.</p>
+                  <p>{pt("booking.after_the_slot_dr_murali_krishna_will_issue_your_ayurvedic_prescription_you_can_view_")}</p>
                 </div>
 
                 <MathCaptcha onVerified={setCaptchaOk} />
@@ -493,12 +471,11 @@ export default function OnlineBook() {
                 <div className="flex items-center gap-3">
                   <button onClick={() => setStep("upload-docs")}
                     className="flex items-center gap-1.5 px-4 py-2.5 border border-border rounded-xl text-sm font-semibold text-foreground hover:bg-muted transition-colors">
-                    <ChevronLeft size={15} /> Back
-                  </button>
+                    <ChevronLeft size={15} />{" "}{pt("booking.back")}</button>
                   <button onClick={confirmBooking} disabled={booking || !captchaOk}
                     className="flex items-center gap-2 px-7 py-2.5 bg-primary text-white rounded-xl font-bold hover:bg-primary/90 transition-colors disabled:opacity-60 shadow-lg shadow-primary/20 text-sm">
                     {booking ? <Loader2 size={15} className="animate-spin" /> : <CheckCircle2 size={15} />}
-                    {booking ? "Booking…" : "Confirm Booking"}
+                    {booking ? pt("booking.booking") : pt("booking.confirm_booking")}
                   </button>
                 </div>
               </div>

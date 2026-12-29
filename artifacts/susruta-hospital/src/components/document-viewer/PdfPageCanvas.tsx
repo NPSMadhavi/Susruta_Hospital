@@ -1,3 +1,4 @@
+import { pt, usePatientLanguage } from "@/lib/patient-i18n";
 import React, { useEffect, useRef, useState } from "react";
 import * as pdfjsLib from "pdfjs-dist";
 import { cn } from "@/lib/utils";
@@ -128,7 +129,7 @@ export function usePdfDocument(url: string | null, retryKey: number = 0) {
       } catch (err: any) {
         if (!active || err?.name === "AbortError") return;
         console.error("[DocumentViewer] PDF loading error:", err);
-        setError("Unable to load PDF document. Please check your connection or download the file.");
+        setError(pt("documents.unable_to_load_pdf_document_please_check_your_connection_or_download_the_file"));
         setLoading(false);
       }
     };
@@ -164,6 +165,7 @@ export function PdfCanvasPage({
   rotation: number;
   onRegisterRef?: (pageNum: number, el: HTMLDivElement | null) => void;
 }) {
+  usePatientLanguage();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const renderTaskRef = useRef<any>(null);
 
@@ -229,6 +231,7 @@ export function PdfPageSidebar({
   currentPage: number;
   onSelectPage: (pageNum: number) => void;
 }) {
+  usePatientLanguage();
   return (
     <div className="w-28 sm:w-32 shrink-0 bg-[#181c22] border-r border-[#2d333b] overflow-y-auto p-2.5 space-y-3 select-none">
       {pages.map((p) => (
@@ -252,6 +255,7 @@ function PdfSidebarThumb({
   active: boolean;
   onClick: () => void;
 }) {
+  usePatientLanguage();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
 

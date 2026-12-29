@@ -1,3 +1,6 @@
+import { patientError } from '@/lib/patient-feedback';
+import { patientDate, pt, patientText, usePatientLanguage } from "@/lib/patient-i18n";
+
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Calendar as CalendarIcon, Clock, Loader2, AlertCircle, CheckCircle2, ChevronLeft, ChevronRight } from "lucide-react";
@@ -39,6 +42,7 @@ function fmtTime(t: string) {
 }
 
 export function RescheduleModal({ item, onClose, onSuccess }: RescheduleModalProps) {
+  usePatientLanguage();
   const { toast } = useToast();
   const currentMonthStr = useMemo(() => format(new Date(), "yyyy-MM"), []);
   const { data: openMonthsRaw = [] } = useListOpenMonths({ query: { enabled: Boolean(item) } });
@@ -275,11 +279,11 @@ export function RescheduleModal({ item, onClose, onSuccess }: RescheduleModalPro
           sessionName: selectedSession ?? undefined,
         });
       }
-      toast({ title: "Appointment rescheduled successfully!" });
+      toast({ title: pt("portal.appointment_rescheduled_successfully") });
       onSuccess();
       onClose();
     } catch (err: any) {
-      setError(err?.message || "Failed to reschedule appointment. Please try again.");
+      setError(patientError(err?.message || "Failed to reschedule appointment. Please try again.", err));
     } finally {
       setSubmitting(false);
     }
@@ -294,20 +298,15 @@ export function RescheduleModal({ item, onClose, onSuccess }: RescheduleModalPro
               <CalendarIcon size={20} />
             </div>
             <div>
-              <DialogTitle className="text-lg font-bold text-gray-900" style={{ fontFamily: "'DM Sans', sans-serif" }}>
-                Reschedule {item.type === "online" ? "Online" : "Offline"} Appointment
-              </DialogTitle>
-              <DialogDescription className="text-xs text-gray-500">
-                Current: {item.date} • {item.timeLabel}
+              <DialogTitle className="text-lg font-bold text-gray-900" style={{ fontFamily: "'DM Sans', sans-serif" }}>{pt("portal.reschedule")}{" "}{item.type === "online" ? pt("portal.online") : pt("portal.offline")}{" "}{pt("portal.appointment")}</DialogTitle>
+              <DialogDescription className="text-xs text-gray-500">{pt("portal.current")}{" "}{patientDate(parseISO(item.date), 'dd MMM yyyy')} • {patientText(item.timeLabel)}
               </DialogDescription>
             </div>
           </div>
 
           {/* Calendar */}
           {openMonths.length === 0 ? (
-            <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-center text-xs text-amber-800">
-              No open months are currently available for rescheduling.
-            </div>
+            <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-center text-xs text-amber-800">{pt("portal.no_open_months_are_currently_available_for_rescheduling")}</div>
           ) : (
             <div className="bg-[#FAF8F4] rounded-2xl border border-[#E5E0D5] p-4 space-y-3">
               <div className="flex items-center justify-between">
@@ -323,7 +322,7 @@ export function RescheduleModal({ item, onClose, onSuccess }: RescheduleModalPro
                   <ChevronLeft size={16} />
                 </button>
                 <span className="text-sm font-bold text-gray-900">
-                  {currentMonth ? format(parseISO(currentMonth + "-01"), "MMMM yyyy") : ""}
+                  {currentMonth ? patientDate(parseISO(currentMonth + "-01"), "MMMM yyyy") : ""}
                 </span>
                 <button
                   type="button"
@@ -341,7 +340,7 @@ export function RescheduleModal({ item, onClose, onSuccess }: RescheduleModalPro
               <div className="grid grid-cols-7 gap-1 text-center">
                 {DAYS.map((d) => (
                   <div key={d} className="text-[11px] font-bold text-gray-400 py-1">
-                    {d}
+                    {patientText(d)}
                   </div>
                 ))}
                 {cells.map((day, idx) => {
@@ -380,25 +379,21 @@ export function RescheduleModal({ item, onClose, onSuccess }: RescheduleModalPro
               <div className="flex items-center justify-between gap-2 text-xs font-bold text-gray-700">
                 <div className="flex items-center gap-2">
                   <Clock size={14} className="text-[#D95B2F]" />
-                  <span>Available {item.type === "physical" ? "Sessions" : "Slots"} for {format(parseISO(selectedDate), "dd MMM yyyy")}</span>
+                  <span>{pt("appt.legend_avail")}{" "}{item.type === "physical" ? pt("portal.sessions") : pt("booking.slots_2")}{" "}{pt("booking.for")}{" "}{patientDate(parseISO(selectedDate), "dd MMM yyyy")}</span>
                 </div>
                 {(loadingOnline || loadingOnlineSessions || loadingOffline) && (
                   <span className="inline-flex items-center gap-1 text-[11px] font-medium text-gray-400">
-                    <Loader2 size={12} className="animate-spin text-[#D95B2F]" /> Updating…
-                  </span>
+                    <Loader2 size={12} className="animate-spin text-[#D95B2F]" />{" "}{pt("portal.updating")}</span>
                 )}
               </div>
 
               {item.type === "online" ? (
                 loadingOnline || (loadingOnlineSessions && onlineSessions.length === 0) ? (
                   <div className="py-4 flex items-center justify-center text-xs text-gray-500">
-                    <Loader2 size={16} className="animate-spin mr-2" /> Checking available online slots...
-                  </div>
+                    <Loader2 size={16} className="animate-spin mr-2" />{" "}{pt("portal.checking_available_online_slots")}</div>
                 ) : onlineSchedulingType === "TOKEN_BASED" ? (
                   onlineSessions.length === 0 ? (
-                    <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
-                      No online sessions available for this date. Please choose another date.
-                    </div>
+                    <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">{pt("portal.no_online_sessions_available_for_this_date_please_choose_another_date")}</div>
                   ) : (
                     <div className="space-y-2.5">
                       {onlineSessions.map((session: any) => {
@@ -411,7 +406,7 @@ export function RescheduleModal({ item, onClose, onSuccess }: RescheduleModalPro
                             type="button"
                             disabled={!isAvail || !session.slotId}
                             onClick={() => session.slotId && setSelectedOnlineSlotId(session.slotId)}
-                            className={`w-full p-4 rounded-2xl border text-left flex items-center justify-between gap-3 transition cursor-pointer ${
+                            className={`patient-session-option w-full p-4 rounded-2xl border text-left flex items-center justify-between gap-3 transition cursor-pointer ${
                               active
                                 ? "bg-[#D95B2F] text-white border-[#D95B2F] shadow-sm"
                                 : isAvail
@@ -423,9 +418,7 @@ export function RescheduleModal({ item, onClose, onSuccess }: RescheduleModalPro
                               <div className="text-sm font-bold">
                                 {fmtTime(session.startTime)} – {fmtTime(session.endTime)}
                               </div>
-                              <div className={`text-xs mt-0.5 ${active ? "text-white/90" : "text-gray-500"}`}>
-                                Online Token Session
-                              </div>
+                              <div className={`text-xs mt-0.5 ${active ? "text-white/90" : "text-gray-500"}`}>{pt("portal.online_token_session")}</div>
                             </div>
                             <span
                               className={`text-xs font-bold px-3 py-1 rounded-full shrink-0 ${
@@ -436,7 +429,7 @@ export function RescheduleModal({ item, onClose, onSuccess }: RescheduleModalPro
                                   : "bg-red-50 text-red-600 border border-red-200"
                               }`}
                             >
-                              {isAvail ? `${rem} ${rem === 1 ? "Token" : "Tokens"} Available` : "Full"}
+                              {isAvail ? pt("booking.v0_v1_available_2", {v0: rem, v1: patientText(rem === 1 ? "Token" : "Tokens")}) : pt("portal.full")}
                             </span>
                           </button>
                         );
@@ -444,9 +437,7 @@ export function RescheduleModal({ item, onClose, onSuccess }: RescheduleModalPro
                     </div>
                   )
                 ) : onlineSlotsForDate.length === 0 ? (
-                  <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
-                    No Slots Available for this date. Please choose another date.
-                  </div>
+                  <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">{pt("portal.no_slots_available_for_this_date_please_choose_another_date")}</div>
                 ) : (
                   (() => {
                     const sessionRange = `${fmtTime(onlineSlotsForDate[0].startTime)} – ${fmtTime(
@@ -467,10 +458,8 @@ export function RescheduleModal({ item, onClose, onSuccess }: RescheduleModalPro
                         }`}
                       >
                         <div>
-                          <div className="text-xs sm:text-sm font-bold">{sessionRange}</div>
-                          <div className={`text-[11px] mt-0.5 ${isSelected ? "text-white/90" : "text-gray-500"}`}>
-                            Online Consultation Session
-                          </div>
+                          <div className="text-xs sm:text-sm font-bold">{patientText(sessionRange)}</div>
+                          <div className={`text-[11px] mt-0.5 ${isSelected ? "text-white/90" : "text-gray-500"}`}>{pt("portal.online_consultation_session")}</div>
                         </div>
                         <span
                           className={`text-xs font-bold px-3 py-1 rounded-full shrink-0 ${
@@ -480,20 +469,16 @@ export function RescheduleModal({ item, onClose, onSuccess }: RescheduleModalPro
                           }`}
                         >
                           {onlineSlotsForDate.length}{" "}
-                          {onlineSlotsForDate.length === 1 ? "Slot" : "Slots"} Available
-                        </span>
+                          {onlineSlotsForDate.length === 1 ? pt("booking.slot") : pt("booking.slots_2")}{" "}{pt("appt.legend_avail")}</span>
                       </button>
                     );
                   })()
                 )
               ) : loadingOffline && !offlineSlotStatus ? (
                 <div className="py-4 flex items-center justify-center text-xs text-gray-500">
-                  <Loader2 size={16} className="animate-spin mr-2" /> Checking available sessions...
-                </div>
+                  <Loader2 size={16} className="animate-spin mr-2" />{" "}{pt("portal.checking_available_sessions")}</div>
               ) : !offlineSlotStatus ? (
-                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
-                  No sessions available for this date. Please select another date.
-                </div>
+                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">{pt("portal.no_sessions_available_for_this_date_please_select_another_date")}</div>
               ) : (
                 (() => {
                   const visibleSessions = (["morning", "evening"] as const)
@@ -523,9 +508,7 @@ export function RescheduleModal({ item, onClose, onSuccess }: RescheduleModalPro
                   const hasAnyAvailable = visibleSessions.some((s) => !s.isClosed);
                   if (visibleSessions.length === 0 || !hasAnyAvailable) {
                     return (
-                      <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
-                        No consultation sessions available for this date.
-                      </div>
+                      <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">{pt("portal.no_consultation_sessions_available_for_this_date")}</div>
                     );
                   }
 
@@ -547,7 +530,7 @@ export function RescheduleModal({ item, onClose, onSuccess }: RescheduleModalPro
                               setSelectedSession(sessName);
                               setSelectedTimeSlot(label);
                             }}
-                            className={`w-full p-4 rounded-2xl border text-left flex items-center justify-between gap-3 transition cursor-pointer ${
+                            className={`patient-session-option w-full p-4 rounded-2xl border text-left flex items-center justify-between gap-3 transition cursor-pointer ${
                               active
                                 ? "bg-[#D95B2F] text-white border-[#D95B2F] shadow-sm"
                                 : !isClosed
@@ -556,10 +539,9 @@ export function RescheduleModal({ item, onClose, onSuccess }: RescheduleModalPro
                             }`}
                           >
                             <div>
-                              <div className="text-sm font-bold">{label}</div>
+                              <div className="text-sm font-bold">{patientText(label)}</div>
                               <div className={`text-xs mt-0.5 capitalize ${active ? "text-white/90" : "text-gray-500"}`}>
-                                {sessKey} Consultation
-                              </div>
+                                {patientText(sessName)}{" "}{pt("portal.consultation")}</div>
                             </div>
                             <span
                               className={`text-xs font-bold px-3 py-1 rounded-full shrink-0 ${
@@ -570,7 +552,7 @@ export function RescheduleModal({ item, onClose, onSuccess }: RescheduleModalPro
                                   : "bg-red-50 text-red-600 border border-red-200"
                               }`}
                             >
-                              {!isClosed ? `${rem} ${unit} Available` : "Unavailable / Full"}
+                              {!isClosed ? pt("booking.v0_v1_available_2", {v0: rem, v1: patientText(unit)}) : pt("portal.unavailable_full")}
                             </span>
                           </button>
                         );
@@ -584,7 +566,7 @@ export function RescheduleModal({ item, onClose, onSuccess }: RescheduleModalPro
 
           {error && (
             <p className="text-xs font-medium text-red-600 flex items-center gap-1.5 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
-              <AlertCircle size={14} /> {error}
+              <AlertCircle size={14} /> {patientText(error)}
             </p>
           )}
 
@@ -594,9 +576,7 @@ export function RescheduleModal({ item, onClose, onSuccess }: RescheduleModalPro
               onClick={onClose}
               disabled={submitting}
               className="px-4 py-2.5 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-100 transition-colors cursor-pointer"
-            >
-              Cancel
-            </button>
+            >{pt("btn.cancel")}</button>
             <button
               type="button"
               onClick={handleConfirm}
@@ -604,7 +584,7 @@ export function RescheduleModal({ item, onClose, onSuccess }: RescheduleModalPro
               className="px-5 py-2.5 rounded-xl bg-[#D95B2F] hover:bg-[#C84F27] text-xs font-bold text-white transition-colors flex items-center gap-1.5 shadow-sm active:scale-95 disabled:opacity-50 cursor-pointer"
             >
               {submitting ? <Loader2 size={14} className="animate-spin" /> : ""}
-              {submitting ? "Rescheduling..." : "Confirm"}
+              {submitting ? pt("portal.rescheduling") : pt("booking.confirm")}
             </button>
           </div>
         </div>

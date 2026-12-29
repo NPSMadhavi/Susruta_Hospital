@@ -1,3 +1,6 @@
+import { patientError } from '@/lib/patient-feedback';
+import { pt, patientText, usePatientLanguage } from "@/lib/patient-i18n";
+
 import React, { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import { subscribeSse } from "@/lib/sse-manager";
 import {
@@ -151,6 +154,7 @@ function ParticipantTile({
   isActiveSpeaker?: boolean;
   showPipLabel?: boolean;
 }) {
+  usePatientLanguage();
   const hookIsSpeaking = useIsSpeaking(participant);
   const isSpeaking = isActiveSpeaker ?? hookIsSpeaking;
   const camPub = participant.getTrackPublication(Track.Source.Camera);
@@ -202,8 +206,8 @@ function ParticipantTile({
           </div>
           {!isPip && (
             <div className="text-center">
-              <p className="text-[#1E293B] font-bold text-base sm:text-lg">{participant.name || "Unknown"}</p>
-              <p className="text-[#64748B] text-xs mt-0.5">Camera is off</p>
+              <p className="text-[#1E293B] font-bold text-base sm:text-lg">{participant.name || pt("public.unknown")}</p>
+              <p className="text-[#64748B] text-xs mt-0.5">{pt("public.camera_is_off")}</p>
             </div>
           )}
         </div>
@@ -249,7 +253,7 @@ function ParticipantTile({
           )}
 
           <span className="text-white font-semibold truncate min-w-0">
-            {participant.name || "Unknown"}{isLocal ? " (You)" : ""}
+            {participant.name || pt("public.unknown")}{isLocal ? pt("public.you") : ""}
           </span>
 
           {isSpeaking && (
@@ -271,6 +275,7 @@ function ParticipantsSidebar({ participants, localParticipant, onAskToUnmute }: 
   localParticipant: Participant;
   onAskToUnmute?: (participant: Participant) => void;
 }) {
+  usePatientLanguage();
   return (
     <div className="flex flex-col h-full bg-white overflow-hidden">
       <div className="flex-1 overflow-y-auto px-3 py-2.5 space-y-2">
@@ -291,10 +296,10 @@ function ParticipantsSidebar({ participants, localParticipant, onAskToUnmute }: 
               </div>
               <div className="flex-1 min-w-0">
                 <p className="text-[#1E293B] text-xs font-bold truncate">
-                  {p.name || "Unknown"}{isLocal ? " (You)" : ""}
+                  {p.name || pt("public.unknown")}{isLocal ? pt("public.you") : ""}
                 </p>
                 <p className="text-[#64748B] text-[11px]">
-                  {isCamOn ? "Camera on" : "Camera off"}
+                  {isCamOn ? pt("public.camera_on") : pt("public.camera_off")}
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
@@ -308,11 +313,9 @@ function ParticipantsSidebar({ participants, localParticipant, onAskToUnmute }: 
               {onAskToUnmute && !isLocal && !isMicOn && (
                 <button
                   onClick={() => onAskToUnmute(p)}
-                  title={`Ask ${p.name || "patient"} to unmute`}
+                  title={pt("public.ask_v0_to_unmute", {v0: p.name || "patient"})}
                   className="text-[9px] font-bold text-[#D95B2F] hover:text-white bg-[#FDF2EE] hover:bg-[#D95B2F] border border-[#F5D0C3] rounded-md px-1.5 py-1 whitespace-nowrap transition-colors"
-                >
-                  Ask unmute
-                </button>
+                >{pt("public.ask_unmute")}</button>
               )}
             </div>
           );
@@ -329,12 +332,13 @@ function CtrlBtn({ icon, label, active, danger, accent, onClick, disabled, badge
   onClick?: () => void; disabled?: boolean;
   badge?: number;
 }) {
+  usePatientLanguage();
   return (
     <button
       onClick={onClick}
       disabled={disabled}
-      title={label}
-      aria-label={label}
+      title={patientText(label)}
+      aria-label={patientText(label)}
       className={cn(
         "relative inline-flex flex-1 sm:flex-initial min-w-0 items-center justify-center gap-1.5 px-1.5 sm:px-3 py-2 sm:py-1.5 rounded-xl transition-all select-none disabled:opacity-40 sm:shrink-0 cursor-pointer border text-xs font-semibold",
         danger
@@ -349,7 +353,7 @@ function CtrlBtn({ icon, label, active, danger, accent, onClick, disabled, badge
       <span className="flex items-center justify-center shrink-0">
         {icon}
       </span>
-      <span className="hidden sm:inline truncate max-w-[90px]">{label}</span>
+      <span className="hidden sm:inline truncate max-w-[90px]">{patientText(label)}</span>
       {badge !== undefined && badge > 0 && (
         <span className="ml-0.5 min-w-[18px] h-[18px] px-1 flex items-center justify-center text-[10px] font-bold rounded-full bg-emerald-600 text-white">
           {badge}
@@ -379,6 +383,7 @@ function SusrutaVideoRoom({
   onMinimize?: () => void;
   onMaximize?: () => void;
 }) {
+  usePatientLanguage();
   const participants = useParticipants();
   const { localParticipant } = useLocalParticipant();
   const room = useRoomContext();
@@ -981,8 +986,8 @@ function SusrutaVideoRoom({
               "p-1.5 rounded-lg bg-black/75 hover:bg-black/95 text-white/90 hover:text-white border border-white/15 transition-opacity duration-200 shadow-md cursor-pointer",
               miniControlsVisible ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
             )}
-            title="Expand to Full Video Call"
-            aria-label="Expand to Full Video Call"
+            title={pt("public.expand_to_full_video_call")}
+            aria-label={pt("public.expand_to_full_video_call")}
           >
             <Maximize2 size={13} />
           </button>
@@ -996,7 +1001,7 @@ function SusrutaVideoRoom({
           )}
         >
           <div className="bg-black/75 backdrop-blur-md px-2.5 py-1 rounded-lg border border-white/15 text-[11px] font-bold text-white truncate max-w-[100px] sm:max-w-[120px] shadow-md">
-            {activeRemote?.name || (role === "doctor" ? "Patient" : "Dr. Murali")}
+            {activeRemote?.name || (role === "doctor" ? pt("public.patient") : pt("public.dr_murali"))}
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
@@ -1013,8 +1018,8 @@ function SusrutaVideoRoom({
                     ? "bg-white/95 hover:bg-[#FAF9F6] text-[#334155] border-[#E5E2DC]"
                     : "bg-[#F1F5F9]/95 hover:bg-[#E2E8F0] text-[#64748B] border-[#CBD5E1]"
                 )}
-                title={micOn ? "Mute" : "Unmute"}
-                aria-label={micOn ? "Mute" : "Unmute"}
+                title={micOn ? pt("public.mute") : pt("public.unmute")}
+                aria-label={micOn ? pt("public.mute") : pt("public.unmute")}
               >
                 {micOn ? <Mic size={12} /> : <MicOff size={12} />}
               </button>
@@ -1033,8 +1038,8 @@ function SusrutaVideoRoom({
                     ? "bg-white/95 hover:bg-[#FAF9F6] text-[#334155] border-[#E5E2DC]"
                     : "bg-[#F1F5F9]/95 hover:bg-[#E2E8F0] text-[#64748B] border-[#CBD5E1]"
                 )}
-                title={camOn ? "Stop Video" : "Start Video"}
-                aria-label={camOn ? "Stop Video" : "Start Video"}
+                title={camOn ? pt("public.stop_video") : pt("public.start_video")}
+                aria-label={camOn ? pt("public.stop_video") : pt("public.start_video")}
               >
                 {camOn ? <Video size={12} /> : <VideoOff size={12} />}
               </button>
@@ -1047,11 +1052,11 @@ function SusrutaVideoRoom({
                 handleLeave();
               }}
               className="px-2.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold text-[11px] flex items-center gap-1 transition-colors shadow-md cursor-pointer"
-              title="Leave Consultation"
-              aria-label="Leave Consultation"
+              title={pt("public.leave_consultation")}
+              aria-label={pt("public.leave_consultation")}
             >
               <PhoneOff size={11} />
-              <span>Leave</span>
+              <span>{pt("public.leave")}</span>
             </button>
           </div>
         </div>
@@ -1063,11 +1068,11 @@ function SusrutaVideoRoom({
     <button
       onClick={handleLeave}
       className="px-2.5 sm:px-3.5 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-[11px] sm:text-xs inline-flex items-center justify-center gap-1.5 transition-colors shadow-sm cursor-pointer shrink-0"
-      title="Leave consultation"
-      aria-label="Leave Call"
+      title={pt("public.leave_consultation_2")}
+      aria-label={pt("public.leave_call")}
     >
       <PhoneOff size={13} className="shrink-0" />
-      <span>Leave Call</span>
+      <span>{pt("public.leave_call")}</span>
     </button>
   );
 
@@ -1097,7 +1102,7 @@ function SusrutaVideoRoom({
 
             <div className="flex items-center gap-2 min-w-0 overflow-hidden">
               <span className="hidden sm:inline text-[#1E293B] font-bold text-sm truncate">
-                {title || (role === "doctor" ? "Online Consultation Session" : "Consultation with Dr. P. Murali Krishna")}
+                {patientText(title) || (role === "doctor" ? pt("portal.online_consultation_session") : pt("portal.consultation_with_dr_p_murali_krishna"))}
               </span>
 
               <div className="flex items-center gap-1 text-emerald-600 text-xs font-mono font-semibold shrink-0 sm:w-[76px]">
@@ -1111,8 +1116,7 @@ function SusrutaVideoRoom({
 
           <div className="sm:hidden flex items-center gap-1.5 shrink-0">
             <span className="text-[11px] font-semibold text-[#64748B] bg-[#FAF9F6] border border-[#EFECE6] px-2 py-1 rounded-full whitespace-nowrap">
-              {allParticipants.length} in call
-            </span>
+              {allParticipants.length}{" "}{pt("public.in_call")}</span>
             {leaveButton}
           </div>
         </div>
@@ -1124,7 +1128,7 @@ function SusrutaVideoRoom({
             {canUseMicrophone && (
               <CtrlBtn
                 icon={micOn ? <Mic size={15} /> : <MicOff size={15} />}
-                label={micOn ? "Mute" : "Unmute"}
+                label={micOn ? pt("public.mute") : pt("public.unmute")}
                 active={micOn}
                 danger={false}
                 onClick={() => toggleMic()}
@@ -1134,7 +1138,7 @@ function SusrutaVideoRoom({
             {canUseCamera && (
               <CtrlBtn
                 icon={camOn ? <Video size={15} /> : <VideoOff size={15} />}
-                label={camOn ? "Stop Video" : "Start Video"}
+                label={camOn ? pt("public.stop_video") : pt("public.start_video")}
                 active={camOn}
                 danger={false}
                 onClick={() => toggleCam()}
@@ -1143,7 +1147,7 @@ function SusrutaVideoRoom({
 
             <CtrlBtn
               icon={<Users size={15} />}
-              label="People"
+              label={pt("public.people")}
               accent={true}
               active={showPeople}
               badge={allParticipants.length}
@@ -1154,20 +1158,18 @@ function SusrutaVideoRoom({
           {/* RIGHT SECTION on Desktop (Minimize appears in mobile bottom bar; Leave Call appears in desktop col-3) */}
           <div className="contents sm:flex sm:items-center sm:justify-end sm:gap-2 sm:min-w-0 sm:w-full">
             {role === "admin" && (
-              <span className="hidden lg:inline-block text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap">
-                Monitoring
-              </span>
+              <span className="hidden lg:inline-block text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap">{pt("public.monitoring")}</span>
             )}
 
             {onMinimize && (
               <button
                 onClick={onMinimize}
                 className="flex-1 sm:flex-initial min-w-0 px-1.5 sm:px-3 py-2 sm:py-1.5 rounded-xl bg-white hover:bg-[#FAF9F6] text-[#334155] border border-[#E5E2DC] transition-all text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs sm:shrink-0"
-                title="Minimize to floating window"
-                aria-label="Minimize"
+                title={pt("public.minimize_to_floating_window")}
+                aria-label={pt("public.minimize")}
               >
                 <Minimize2 size={14} className="shrink-0 sm:w-[13px] sm:h-[13px]" />
-                <span className="hidden sm:inline">Minimize</span>
+                <span className="hidden sm:inline">{pt("public.minimize")}</span>
               </button>
             )}
 
@@ -1184,7 +1186,7 @@ function SusrutaVideoRoom({
           <div className="h-full flex items-center justify-center">
             <div className="text-center">
               <Loader2 size={28} className="text-[#D95B2F] animate-spin mx-auto mb-3" />
-              <p className="text-[#64748B] text-sm font-medium">Waiting for others to join…</p>
+              <p className="text-[#64748B] text-sm font-medium">{pt("public.waiting_for_others_to_join")}</p>
             </div>
           </div>
         ) : allParticipants.length === 1 ? (
@@ -1202,13 +1204,13 @@ function SusrutaVideoRoom({
                 <div className="flex items-center justify-center gap-2 mb-1">
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
                   <p className="text-[#1E293B] font-bold text-xs sm:text-sm">
-                    {role === "patient" ? "Waiting for Dr. P. Murali Krishna to join..." : "Waiting for patient to join..."}
+                    {role === "patient" ? pt("public.waiting_for_dr_p_murali_krishna_to_join") : pt("public.waiting_for_patient_to_join")}
                   </p>
                 </div>
                 <p className="text-[#64748B] text-[11px] sm:text-xs">
                   {role === "patient"
-                    ? "Your camera and microphone are ready. The doctor will connect shortly."
-                    : "Your camera and microphone are active. You will be connected as soon as the patient arrives."}
+                    ? pt("public.your_camera_and_microphone_are_ready_the_doctor_will_connect_shortly")
+                    : pt("public.your_camera_and_microphone_are_active_you_will_be_connected_as_soon_as_the_patient_ar")}
                 </p>
               </div>
             )}
@@ -1251,7 +1253,7 @@ function SusrutaVideoRoom({
                   ref={pipRef}
                   tabIndex={0}
                   role="button"
-                  aria-label={`Small preview: ${secP.name || "Participant"}. Drag to move, click or tap to swap with main video.`}
+                  aria-label={pt("public.small_preview_v0_drag_to_move_click_or_tap_to_swap_with_main_video", {v0: secP.name || "Participant"})}
                   onPointerDown={handlePipPointerDown}
                   onPointerMove={handlePipPointerMove}
                   onPointerUp={handlePipPointerUpOrCancel}
@@ -1275,7 +1277,7 @@ function SusrutaVideoRoom({
                       ? "cursor-grabbing border-emerald-500"
                       : "cursor-pointer border-[#E5E2DC] hover:border-emerald-500"
                   )}
-                  title="Drag to move · Click to swap"
+                  title={pt("public.drag_to_move_click_to_swap")}
                 >
                   <ParticipantTile
                     participant={secP}
@@ -1290,8 +1292,8 @@ function SusrutaVideoRoom({
                     type="button"
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={handleToggleBrowserPip}
-                    title={isBrowserPipActive ? "Exit Picture-in-Picture" : "Open browser Picture-in-Picture"}
-                    aria-label={isBrowserPipActive ? "Exit Picture-in-Picture" : "Open browser Picture-in-Picture"}
+                    title={isBrowserPipActive ? pt("public.exit_picture_in_picture") : pt("public.open_browser_picture_in_picture")}
+                    aria-label={isBrowserPipActive ? pt("public.exit_picture_in_picture") : pt("public.open_browser_picture_in_picture")}
                     className={cn(
                       "absolute top-1.5 right-1.5 sm:top-2 sm:right-2 z-20 p-1 rounded-md border backdrop-blur-sm transition-colors shadow-xs cursor-pointer",
                       isBrowserPipActive
@@ -1340,15 +1342,14 @@ function SusrutaVideoRoom({
         {showPeople && (
           <div className="absolute top-3 bottom-3 right-3 w-72 sm:w-80 bg-white rounded-2xl border border-[#E5E2DC] z-40 shadow-xl flex flex-col overflow-hidden animate-in slide-in-from-right duration-200">
             <div className="flex items-center justify-between px-4 py-3.5 border-b border-[#EFECE6]">
-              <span className="text-[#1E293B] font-bold text-sm">People</span>
+              <span className="text-[#1E293B] font-bold text-sm">{pt("public.people")}</span>
               <div className="flex items-center gap-2">
                 <span className="text-xs text-[#64748B] font-medium">
-                  {allParticipants.length} in call
-                </span>
+                  {allParticipants.length}{" "}{pt("public.in_call")}</span>
                 <button
                   onClick={() => setShowPeople(false)}
                   className="text-[#64748B] hover:text-[#1E293B] p-1 rounded-lg hover:bg-[#FAF9F6] transition-colors cursor-pointer"
-                  aria-label="Close participants"
+                  aria-label={pt("public.close_participants")}
                 >
                   <X size={15} />
                 </button>
@@ -1371,13 +1372,13 @@ function SusrutaVideoRoom({
               <div className="w-14 h-14 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center mx-auto mb-4 text-emerald-600">
                 <CheckCircle2 size={28} />
               </div>
-              <h3 className="text-[#1E293B] font-bold text-lg mb-1">Consultation Ended</h3>
+              <h3 className="text-[#1E293B] font-bold text-lg mb-1">{pt("public.consultation_ended")}</h3>
               <p className="text-[#64748B] text-xs sm:text-sm mb-5">
-                {doctorLeftNotice || "Dr. P. Murali Krishna has left the consultation. Transitioning..."}
+                {doctorLeftNotice || pt("public.dr_p_murali_krishna_has_left_the_consultation_transitioning")}
               </p>
               <div className="flex items-center justify-center gap-2 text-emerald-600 text-xs font-semibold">
                 <Loader2 size={14} className="animate-spin" />
-                <span>Closing call...</span>
+                <span>{pt("public.closing_call")}</span>
               </div>
             </div>
           </div>
@@ -1390,9 +1391,9 @@ function SusrutaVideoRoom({
               <Mic size={17} />
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-gray-900 text-sm font-bold">Please turn on your microphone</p>
+              <p className="text-gray-900 text-sm font-bold">{pt("public.please_turn_on_your_microphone")}</p>
               <p className="text-gray-500 text-xs truncate">
-                {unmuteRequest.includes("blocked") ? unmuteRequest : `${unmuteRequest} is asking you to unmute.`}
+                {unmuteRequest.includes("blocked") ? unmuteRequest : pt("public.v0_is_asking_you_to_unmute", {v0: unmuteRequest})}
               </p>
             </div>
             {!unmuteRequest.includes("blocked") && (
@@ -1401,13 +1402,13 @@ function SusrutaVideoRoom({
                 disabled={unmuteBusy}
                 className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold whitespace-nowrap disabled:opacity-60 transition-colors"
               >
-                {unmuteBusy ? "Enabling…" : "Unmute"}
+                {unmuteBusy ? pt("public.enabling") : pt("public.unmute")}
               </button>
             )}
             <button
               onClick={() => setUnmuteRequest(null)}
               className="text-gray-400 hover:text-gray-700 p-1"
-              aria-label="Dismiss microphone request"
+              aria-label={pt("public.dismiss_microphone_request")}
             >
               ×
             </button>
@@ -1420,6 +1421,7 @@ function SusrutaVideoRoom({
 
 // ── Guest Link Display ─────────────────────────────────────────
 export function GuestLinkCard({ apptId, guestToken }: { apptId: number; guestToken?: string | null }) {
+  usePatientLanguage();
   const [copied, setCopied] = useState(false);
   const [inviteToken, setInviteToken] = useState<string>(guestToken || "");
 
@@ -1443,17 +1445,15 @@ export function GuestLinkCard({ apptId, guestToken }: { apptId: number; guestTok
     <div className="mt-3 bg-blue-50 border border-blue-200 rounded-xl px-4 py-3.5">
       <div className="flex items-center gap-2 mb-2">
         <Link size={14} className="text-blue-600 shrink-0" />
-        <p className="text-xs font-bold text-blue-700">Caregiver / Family Join Link</p>
+        <p className="text-xs font-bold text-blue-700">{pt("public.caregiver_family_join_link")}</p>
       </div>
-      <p className="text-[11px] text-blue-600 mb-2.5 leading-relaxed">
-        Share this link with a family member or caregiver so they can join the call as a guest (up to 3 people total).
-      </p>
+      <p className="text-[11px] text-blue-600 mb-2.5 leading-relaxed">{pt("public.share_this_link_with_a_family_member_or_caregiver_so_they_can_join_the_call_as_a_gues")}</p>
       <div className="flex items-center gap-2 bg-white border border-blue-200 rounded-lg px-3 py-2">
         <p className="text-[11px] text-blue-800 font-mono flex-1 min-w-0 truncate">{url}</p>
         <button onClick={copy}
           className="flex items-center gap-1 text-xs font-bold px-3 py-1.5 rounded-lg bg-blue-600 text-white hover:bg-blue-700 transition-colors shrink-0">
           {copied ? <CheckCircle2 size={12} /> : <Copy size={12} />}
-          {copied ? "Copied!" : "Copy Link"}
+          {copied ? pt("public.copied") : pt("public.copy_link")}
         </button>
       </div>
     </div>
@@ -1463,6 +1463,7 @@ export function GuestLinkCard({ apptId, guestToken }: { apptId: number; guestTok
 // ── In-Call Document Upload ────────────────────────────────────
 type UploadedDoc = { name: string; objectPath: string; contentType: string; size: number };
 export function CallDocumentUpload({ apptId }: { apptId: number }) {
+  usePatientLanguage();
   const fileRef = useRef<HTMLInputElement>(null);
   const [uploads, setUploads] = useState<UploadedDoc[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -1505,17 +1506,17 @@ export function CallDocumentUpload({ apptId }: { apptId: number }) {
       <div className="flex items-center justify-between mb-2">
         <div className="flex items-center gap-2">
           <Paperclip size={14} className="text-[#1a3d2b]" />
-          <p className="text-xs font-bold text-gray-700">Share Documents with Doctor</p>
+          <p className="text-xs font-bold text-gray-700">{pt("public.share_documents_with_doctor")}</p>
         </div>
         <button onClick={() => fileRef.current?.click()} disabled={uploading}
           className="flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg bg-[#1a3d2b] text-white hover:bg-[#15322a] disabled:opacity-60 transition-colors">
           {uploading ? <Loader2 size={12} className="animate-spin" /> : <Upload size={12} />}
-          {uploading ? "Uploading…" : "Upload File"}
+          {uploading ? pt("booking.uploading") : pt("public.upload_file")}
         </button>
         <input ref={fileRef} type="file" className="hidden" onChange={handleFile}
           accept="image/*,.pdf,.doc,.docx,.jpg,.jpeg,.png" />
       </div>
-      {err && <p className="text-xs text-red-600 mb-2">{err}</p>}
+      {err && <p className="text-xs text-red-600 mb-2">{patientText(err)}</p>}
       {uploads.length > 0 && (
         <div className="space-y-1.5">
           {uploads.map((doc, i) => (
@@ -1528,7 +1529,7 @@ export function CallDocumentUpload({ apptId }: { apptId: number }) {
         </div>
       )}
       {uploads.length === 0 && !uploading && (
-        <p className="text-[11px] text-gray-400">Upload reports, lab results or any relevant files for the doctor to review.</p>
+        <p className="text-[11px] text-gray-400">{pt("public.upload_reports_lab_results_or_any_relevant_files_for_the_doctor_to_review")}</p>
       )}
     </div>
   );
@@ -1564,6 +1565,7 @@ export function VideoCall({
   onMinimize,
   onMaximize,
 }: VideoCallProps) {
+  usePatientLanguage();
   const [creds, setCreds] = useState<CallCredentials | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -1586,7 +1588,7 @@ export function VideoCall({
         throw new Error("No call was selected");
       }
       setCreds(c); setInCall(true);
-    } catch (e: any) { setError(e.message || "Could not join call"); }
+    } catch (e: any) { setError(patientError(e.message || "Could not join call", e)); }
     finally { setLoading(false); }
   }, [apptId, directCallId, role]);
 
@@ -1598,7 +1600,7 @@ export function VideoCall({
     setInCall(false);
     setCreds(null);
     if (keepOpenOnDisconnect) {
-      setError("The call connection was interrupted. Please try joining again.");
+      setError(pt("public.the_call_connection_was_interrupted_please_try_joining_again"));
       return;
     }
     onCallEnded?.();
@@ -1639,7 +1641,7 @@ export function VideoCall({
     <div className={cn("rounded-2xl border-2 border-emerald-400 bg-emerald-50 p-5", className)}>
       {error && (
         <div className="flex items-center gap-2 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 mb-3 text-sm text-red-700">
-          <AlertCircle size={15} className="shrink-0" />{error}
+          <AlertCircle size={15} className="shrink-0" />{patientText(error)}
         </div>
       )}
       <div className="text-center">
@@ -1647,18 +1649,18 @@ export function VideoCall({
           <Video size={24} className="text-white" />
         </div>
         <p className="font-bold text-gray-900 text-base mb-1">
-          {role === "doctor" ? "Start Video Consultation" : "Join Video Consultation"}
+          {role === "doctor" ? pt("public.start_video_consultation") : pt("public.join_video_consultation")}
         </p>
         <p className="text-sm text-gray-500 mb-4">
           {role === "doctor"
-            ? "Camera and microphone will be enabled when you join."
-            : "Your doctor is ready. Join the video call now."}
+            ? pt("public.camera_and_microphone_will_be_enabled_when_you_join")
+            : pt("public.your_doctor_is_ready_join_the_video_call_now")}
         </p>
         <button onClick={join} disabled={loading}
           className="flex items-center gap-2 mx-auto px-6 py-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold rounded-xl transition-colors text-sm">
           {loading
-            ? <><Loader2 size={16} className="animate-spin" /> Joining…</>
-            : <><Video size={16} /> {role === "doctor" ? "Start Call" : "Join Call"}</>}
+            ? <><Loader2 size={16} className="animate-spin" />{" "}{pt("public.joining")}</>
+            : <><Video size={16} /> {role === "doctor" ? pt("public.start_call") : pt("portal.join_call")}</>}
         </button>
       </div>
     </div>
@@ -1669,6 +1671,7 @@ export function VideoCall({
 export function AdminVideoRoom({ token, serverUrl, onLeave }: {
   token: string; serverUrl: string; onLeave: () => void;
 }) {
+  usePatientLanguage();
   return (
     <LiveKitRoom
       token={token} serverUrl={serverUrl}
@@ -1684,6 +1687,7 @@ export function AdminVideoRoom({ token, serverUrl, onLeave }: {
 
 // ── Standalone Guest Call Page ─────────────────────────────────
 export function GuestCallPage({ apptId }: { apptId: number }) {
+  usePatientLanguage();
   const guestName = useRef("Guest");
   const inviteToken = useMemo(() => {
     try {
@@ -1705,11 +1709,11 @@ export function GuestCallPage({ apptId }: { apptId: number }) {
     fetch(`${BASE}/api/guest/status/${apptId}${tokenQs}`)
       .then(r => r.ok ? r.json() : null)
       .then(data => {
-        if (!data) { setError("This appointment link is invalid or expired."); setStep("waiting"); return; }
+        if (!data) { setError(pt("public.this_appointment_link_is_invalid_or_expired")); setStep("waiting"); return; }
         if (data.patientFirstName) guestName.current = `${data.patientFirstName}'s Guest`;
         if (data.joinEnabled) setStep("joining"); else setStep("waiting");
       })
-      .catch(() => { setError("Could not connect. Check your internet."); setStep("waiting"); });
+      .catch(() => { setError(pt("public.could_not_connect_check_your_internet")); setStep("waiting"); });
   }, [apptId, tokenQs]);
 
   // SSE subscription while waiting
@@ -1736,7 +1740,7 @@ export function GuestCallPage({ apptId }: { apptId: number }) {
         const c = await fetchGuestToken(apptId, guestName.current, inviteToken);
         if (!cancelled) { setCreds(c); setStep("call"); }
       } catch (e: any) {
-        if (!cancelled) { setError(e.message || "Could not join call"); setStep("waiting"); }
+        if (!cancelled) { setError(patientError(e.message || "Could not join call", e)); setStep("waiting"); }
       }
     })();
     return () => { cancelled = true; };
@@ -1811,8 +1815,8 @@ const MONITOR_ROOM_OPTIONS: RoomOptions = {
       <div className="min-h-screen bg-[#111] flex items-center justify-center p-4">
         <div className="text-center text-white">
           <CheckCircle2 size={48} className="text-emerald-400 mx-auto mb-4" />
-          <p className="text-xl font-bold">Consultation Ended</p>
-          <p className="text-white/40 mt-2">Thank you for joining. You may close this window.</p>
+          <p className="text-xl font-bold">{pt("public.consultation_ended")}</p>
+          <p className="text-white/40 mt-2">{pt("public.thank_you_for_joining_you_may_close_this_window")}</p>
         </div>
       </div>
     );
@@ -1828,7 +1832,7 @@ const MONITOR_ROOM_OPTIONS: RoomOptions = {
           onDisconnected={() => setStep("ended")}
           onError={(err) => console.warn("[LiveKit] Room notice:", err)}
           style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", height: "100%" }}>
-          <SusrutaVideoRoom role="guest" onLeave={() => setStep("ended")} apptId={apptId} title="Consultation with Dr. P. Murali Krishna" />
+          <SusrutaVideoRoom role="guest" onLeave={() => setStep("ended")} apptId={apptId} title={pt("portal.consultation_with_dr_p_murali_krishna")} />
         </LiveKitRoom>
       </div>
     );
@@ -1842,16 +1846,16 @@ const MONITOR_ROOM_OPTIONS: RoomOptions = {
         <div className="w-16 h-16 rounded-2xl bg-[#1a3d2b] flex items-center justify-center mx-auto mb-4">
           <Clock size={28} className="text-white" />
         </div>
-        <h1 className="text-xl font-bold text-gray-900 mb-1">Susruta Hospital</h1>
-        <p className="text-sm text-gray-500 mb-6">Video Consultation — Waiting Room</p>
+        <h1 className="text-xl font-bold text-gray-900 mb-1">{pt("hospital.name")}</h1>
+        <p className="text-sm text-gray-500 mb-6">{pt("public.video_consultation_waiting_room")}</p>
 
         {/* Status indicator */}
         <div className="flex items-center justify-center gap-2.5 py-3.5 bg-blue-50 rounded-xl border border-blue-100 mb-5">
           <Loader2 size={16} className={cn("text-blue-500 shrink-0", step !== "loading" && "animate-spin")} />
           <span className="text-sm text-blue-700 font-medium">
-            {step === "loading" ? "Connecting…"
-              : step === "joining" ? "Joining call…"
-              : "Waiting for doctor…"}
+            {step === "loading" ? pt("public.connecting")
+              : step === "joining" ? pt("public.joining_call")
+              : pt("public.waiting_for_doctor")}
           </span>
         </div>
 
@@ -1860,33 +1864,30 @@ const MONITOR_ROOM_OPTIONS: RoomOptions = {
           <button onClick={handleAllowAccess} disabled={permAsking}
             className="w-full flex items-center justify-center gap-2 py-3 bg-[#1a3d2b] hover:bg-[#15322a] disabled:opacity-60 text-white font-semibold rounded-xl transition-colors text-sm mb-3">
             {permAsking
-              ? <><Loader2 size={15} className="animate-spin" /> Opening…</>
-              : <><Video size={15} /> Allow Camera &amp; Microphone</>}
+              ? <><Loader2 size={15} className="animate-spin" />{" "}{pt("public.opening")}</>
+              : <><Video size={15} />{" "}{pt("public.allow_camera_microphone")}</>}
           </button>
         )}
         {permStatus === "granted" && (
           <div className="flex items-center justify-center gap-2 py-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-sm text-emerald-700 font-medium mb-3">
-            <CheckCircle2 size={15} /> Camera &amp; Microphone ready
-          </div>
+            <CheckCircle2 size={15} />{" "}{pt("public.camera_microphone_ready")}</div>
         )}
         {permStatus === "denied" && (
           <div className="flex items-start gap-2 py-2.5 px-3 bg-amber-50 border border-amber-200 rounded-xl text-sm text-amber-800 text-left mb-3">
-            <VideoOff size={15} className="shrink-0 mt-0.5" /> Access was denied. Others may not see or hear you.
-          </div>
+            <VideoOff size={15} className="shrink-0 mt-0.5" />{" "}{pt("public.access_was_denied_others_may_not_see_or_hear_you")}</div>
         )}
         {permStatus === "unavailable" && (
           <div className="flex items-start gap-2 py-2.5 px-3 bg-gray-50 border border-gray-200 rounded-xl text-sm text-gray-600 text-left mb-3">
-            <VideoOff size={15} className="shrink-0 mt-0.5" /> No camera or microphone found. You can still listen.
-          </div>
+            <VideoOff size={15} className="shrink-0 mt-0.5" />{" "}{pt("public.no_camera_or_microphone_found_you_can_still_listen")}</div>
         )}
 
         {error && (
           <div className="flex items-center gap-2 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 text-sm text-red-700 text-left">
-            <AlertCircle size={14} className="shrink-0" /> {error}
+            <AlertCircle size={14} className="shrink-0" /> {patientText(error)}
           </div>
         )}
 
-        <p className="text-[11px] text-gray-400 mt-5">Susruta Hospital · Do not close this tab</p>
+        <p className="text-[11px] text-gray-400 mt-5">{pt("public.susruta_hospital_do_not_close_this_tab")}</p>
       </div>
     </div>
   );

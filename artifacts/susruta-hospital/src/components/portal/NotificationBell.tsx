@@ -1,3 +1,6 @@
+import { notificationText } from '@/lib/patient-notifications';
+import { patientLocale, pt, patientText, usePatientLanguage } from "@/lib/patient-i18n";
+
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { subscribeSse } from "@/lib/sse-manager";
 import {
@@ -61,10 +64,10 @@ function formatRelativeOrIst(iso: string): string {
   const dt = new Date(iso);
   if (isNaN(dt.getTime())) return "";
   const diffSec = Math.floor((Date.now() - dt.getTime()) / 1000);
-  if (diffSec < 60) return "Just now";
-  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
-  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
-  return dt.toLocaleString("en-IN", {
+  if (diffSec < 60) return patientText('Just now');
+  if (diffSec < 3600) return patientText('{{v0}} minutes ago', { v0: Math.floor(diffSec / 60) });
+  if (diffSec < 86400) return patientText('{{v0}} hours ago', { v0: Math.floor(diffSec / 3600) });
+  return dt.toLocaleString(patientLocale("en-IN"), {
     timeZone: "Asia/Kolkata",
     day: "2-digit",
     month: "short",
@@ -75,6 +78,7 @@ function formatRelativeOrIst(iso: string): string {
 }
 
 export function NotificationBell({ onNavigate }: NotificationBellProps) {
+  usePatientLanguage();
   const [open, setOpen] = useState(false);
   const [showAllModal, setShowAllModal] = useState(false);
   const [allFilter, setAllFilter] = useState<"all" | "unread">("all");
@@ -193,7 +197,7 @@ export function NotificationBell({ onNavigate }: NotificationBellProps) {
           setOpen(next);
           if (next) fetchNotifications();
         }}
-        aria-label="Notifications"
+        aria-label={pt("notifications.notifications")}
         aria-expanded={open}
         className="relative w-11 h-11 rounded-xl border border-gray-200 bg-white hover:bg-orange-50/60 text-gray-700 hover:text-[#D95B2F] shadow-sm transition-all flex items-center justify-center cursor-pointer active:scale-95"
       >
@@ -209,7 +213,7 @@ export function NotificationBell({ onNavigate }: NotificationBellProps) {
         <div className="absolute right-0 mt-2.5 w-[calc(100vw-2rem)] sm:w-96 bg-white rounded-2xl border border-gray-200 shadow-xl z-50 overflow-hidden">
           {/* Header */}
           <div className="px-4 py-3.5 border-b border-gray-100 flex items-center justify-between gap-2 bg-[#FAF8F4]">
-            <h3 className="text-sm font-bold text-[#242424]">Notifications</h3>
+            <h3 className="text-sm font-bold text-[#242424]">{pt("notifications.notifications")}</h3>
             {unreadCount > 0 && (
               <button
                 type="button"
@@ -217,9 +221,7 @@ export function NotificationBell({ onNavigate }: NotificationBellProps) {
                 disabled={markingAll}
                 className="inline-flex items-center gap-1 text-xs font-semibold text-[#D95B2F] hover:text-[#B84720] transition cursor-pointer disabled:opacity-50"
               >
-                <CheckCheck size={14} />
-                Mark all as read
-              </button>
+                <CheckCheck size={14} />{pt("notifications.mark_all_as_read")}</button>
             )}
           </div>
 
@@ -227,16 +229,12 @@ export function NotificationBell({ onNavigate }: NotificationBellProps) {
           <div className="max-h-[380px] overflow-y-auto divide-y divide-gray-100">
             {loading ? (
               <div className="py-10 flex items-center justify-center text-xs text-gray-500">
-                <Loader2 size={18} className="animate-spin mr-2" />
-                Loading notifications...
-              </div>
+                <Loader2 size={18} className="animate-spin mr-2" />{pt("notifications.loading_notifications")}</div>
             ) : notifications.length === 0 ? (
               <div className="py-12 px-4 text-center">
                 <Bell size={28} className="mx-auto mb-2 text-gray-300" />
-                <p className="text-sm font-semibold text-gray-600">No notifications yet</p>
-                <p className="text-xs text-gray-400 mt-1">
-                  Appointment updates and reminders will appear here.
-                </p>
+                <p className="text-sm font-semibold text-gray-600">{pt("notifications.no_notifications_yet")}</p>
+                <p className="text-xs text-gray-400 mt-1">{pt("notifications.appointment_updates_and_reminders_will_appear_here")}</p>
               </div>
             ) : (
               notifications.map((item) => (
@@ -254,14 +252,14 @@ export function NotificationBell({ onNavigate }: NotificationBellProps) {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-start justify-between gap-2">
                       <p className={`text-xs font-bold leading-snug ${item.isRead ? "text-gray-800" : "text-[#242424]"}`}>
-                        {item.title}
+                        {notificationText(item, 'title')}
                       </p>
                       {!item.isRead && (
                         <span className="w-2 h-2 rounded-full bg-[#D95B2F] shrink-0 mt-1" />
                       )}
                     </div>
                     <p className="text-xs text-gray-600 mt-0.5 leading-relaxed line-clamp-3">
-                      {item.message}
+                      {notificationText(item, 'message')}
                     </p>
                     <span className="text-[11px] text-gray-400 mt-1.5 block">
                       {formatRelativeOrIst(item.createdAt)}
@@ -283,9 +281,7 @@ export function NotificationBell({ onNavigate }: NotificationBellProps) {
                   fetchNotifications();
                 }}
                 className="text-xs font-bold text-[#D95B2F] hover:text-[#B84720] transition cursor-pointer"
-              >
-                View All Notifications
-              </button>
+              >{pt("notifications.view_all_notifications")}</button>
             </div>
           )}
         </div>
@@ -307,9 +303,9 @@ export function NotificationBell({ onNavigate }: NotificationBellProps) {
                   <Bell size={18} />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-[#242424]">All Notifications</h3>
+                  <h3 className="text-base font-bold text-[#242424]">{pt("notifications.all_notifications")}</h3>
                   <p className="text-xs text-gray-500">
-                    {unreadCount} unread notification{unreadCount === 1 ? "" : "s"}
+                    {unreadCount}{" "}{pt("notifications.unread_notification")}{unreadCount === 1 ? "" : "s"}
                   </p>
                 </div>
               </div>
@@ -321,14 +317,12 @@ export function NotificationBell({ onNavigate }: NotificationBellProps) {
                     disabled={markingAll}
                     className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-orange-50 text-xs font-semibold text-[#D95B2F] hover:bg-orange-100 transition cursor-pointer disabled:opacity-50"
                   >
-                    <CheckCheck size={14} />
-                    Mark all read
-                  </button>
+                    <CheckCheck size={14} />{pt("notifications.mark_all_read")}</button>
                 )}
                 <button
                   type="button"
                   onClick={() => setShowAllModal(false)}
-                  aria-label="Close notifications modal"
+                  aria-label={pt("notifications.close_notifications_modal")}
                   className="p-1.5 rounded-full text-gray-500 hover:bg-gray-100 hover:text-gray-800 cursor-pointer"
                 >
                   <X size={18} />
@@ -348,16 +342,14 @@ export function NotificationBell({ onNavigate }: NotificationBellProps) {
                       : "bg-gray-100 text-gray-600 hover:bg-gray-200"
                   }`}
                 >
-                  {tab}
+                  {patientText(tab)}
                 </button>
               ))}
             </div>
 
             <div className="flex-1 overflow-y-auto [scrollbar-gutter:stable] divide-y divide-gray-100">
               {filteredModalNotifications.length === 0 ? (
-                <div className="py-12 text-center text-xs text-gray-500">
-                  No {allFilter === "unread" ? "unread " : ""}notifications found.
-                </div>
+                <div className="py-12 text-center text-xs text-gray-500">{pt("notifications.no")}{" "}{allFilter === "unread" ? pt("notifications.unread") : ""}{pt("notifications.notifications_found")}</div>
               ) : (
                 filteredModalNotifications.map((item) => (
                   <button
@@ -373,12 +365,12 @@ export function NotificationBell({ onNavigate }: NotificationBellProps) {
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-start justify-between gap-2">
-                        <p className="text-sm font-bold text-[#242424] leading-snug">{item.title}</p>
+                        <p className="text-sm font-bold text-[#242424] leading-snug">{notificationText(item, 'title')}</p>
                         {!item.isRead && (
                           <span className="w-2.5 h-2.5 rounded-full bg-[#D95B2F] shrink-0 mt-1" />
                         )}
                       </div>
-                      <p className="text-xs text-gray-600 mt-1 leading-relaxed">{item.message}</p>
+                      <p className="text-xs text-gray-600 mt-1 leading-relaxed">{notificationText(item, 'message')}</p>
                       <span className="text-[11px] text-gray-400 mt-1.5 block">
                         {formatRelativeOrIst(item.createdAt)}
                       </span>

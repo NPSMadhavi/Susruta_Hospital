@@ -1,3 +1,4 @@
+import { pt, usePatientLanguage } from "@/lib/patient-i18n";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   X, ChevronLeft, ChevronRight, Columns2,
@@ -27,6 +28,7 @@ export function DocumentViewer({
   isExpanded = false,
   onToggleExpand,
 }: DocumentViewerProps) {
+  usePatientLanguage();
   const safeDocs = documents.length > 0 ? documents : [];
   const initialIndex = Math.max(
     0,
@@ -232,7 +234,7 @@ export function DocumentViewer({
           <button
             type="button"
             onClick={onClose}
-            title="Close viewer (Esc)"
+            title={pt("documents.close_viewer_esc")}
             className="p-1.5 rounded-lg text-gray-500 hover:text-gray-900 hover:bg-gray-100 transition-colors cursor-pointer shrink-0"
           >
             <X size={18} />
@@ -242,9 +244,8 @@ export function DocumentViewer({
             <h2 className="text-sm font-bold text-[#1E293B] truncate">
               {compareMode && compareDocB ? compareDocB.name : activeDoc.name}
             </h2>
-            <p className="text-[11px] text-[#64748B] font-medium truncate">
-              Document {(compareMode ? compareBIndex : activeIndex) + 1} of {safeDocs.length}
-              {compareMode ? " • Slot B" : ""}
+            <p className="text-[11px] text-[#64748B] font-medium truncate">{pt("documents.document")}{" "}{(compareMode ? compareBIndex : activeIndex) + 1}{" "}{pt("documents.of")}{" "}{safeDocs.length}
+              {compareMode ? pt("documents.slot_b") : ""}
             </p>
           </div>
         </div>
@@ -254,7 +255,7 @@ export function DocumentViewer({
             type="button"
             onClick={goPrev}
             disabled={activeIndex <= 0}
-            title="Previous document (←)"
+            title={pt("documents.previous_document")}
             className="p-1.5 rounded-lg border border-transparent hover:bg-gray-100 text-gray-600 disabled:opacity-35 transition-colors cursor-pointer"
           >
             <ChevronLeft size={16} />
@@ -264,7 +265,7 @@ export function DocumentViewer({
             type="button"
             onClick={goNext}
             disabled={activeIndex >= safeDocs.length - 1}
-            title="Next document (→)"
+            title={pt("documents.next_document")}
             className="p-1.5 rounded-lg border border-transparent hover:bg-gray-100 text-gray-600 disabled:opacity-35 transition-colors cursor-pointer"
           >
             <ChevronRight size={16} />
@@ -274,8 +275,8 @@ export function DocumentViewer({
             type="button"
             onClick={() => handlePrint(activeDoc)}
             disabled={isPrinting}
-            title="Print document"
-            aria-label="Print document"
+            title={pt("documents.print_document")}
+            aria-label={pt("documents.print_document")}
             className="p-1.5 rounded-lg border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 transition-colors cursor-pointer"
           >
             {isPrinting ? (
@@ -289,7 +290,7 @@ export function DocumentViewer({
             <button
               type="button"
               onClick={toggleCompare}
-              title="Toggle side-by-side comparison (C)"
+              title={pt("documents.toggle_side_by_side_comparison_c")}
               className={cn(
                 "inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer",
                 compareMode
@@ -298,7 +299,7 @@ export function DocumentViewer({
               )}
             >
               <Columns2 size={14} />
-              <span className="hidden sm:inline">Compare</span>
+              <span className="hidden sm:inline">{pt("documents.compare")}</span>
             </button>
           )}
 
@@ -306,7 +307,7 @@ export function DocumentViewer({
             type="button"
             onClick={() => handleDownload(activeDoc)}
             disabled={isDownloading}
-            title="Download document"
+            title={pt("documents.download_document_2")}
             className="p-1.5 rounded-lg border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 transition-colors cursor-pointer"
           >
             {isDownloading ? (
@@ -364,15 +365,15 @@ export function DocumentViewer({
 
       {/* Bottom Keyboard Shortcuts Hint Bar */}
       <footer className="hidden sm:flex shrink-0 bg-white border-t border-gray-200 px-4 py-1.5 items-center gap-4 text-[11px] text-gray-500 overflow-x-auto whitespace-nowrap">
-        <span className="shrink-0 whitespace-nowrap"><kbd className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 font-mono text-[10px]">←</kbd> <kbd className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 font-mono text-[10px]">→</kbd> switch document</span>
-        <span className="shrink-0 whitespace-nowrap"><kbd className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 font-mono text-[10px]">+</kbd> <kbd className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 font-mono text-[10px]">-</kbd> zoom</span>
-        <span className="shrink-0 whitespace-nowrap"><kbd className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 font-mono text-[10px]">0</kbd> fit</span>
-        <span className="shrink-0 whitespace-nowrap"><kbd className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 font-mono text-[10px]">R</kbd> rotate</span>
+        <span className="shrink-0 whitespace-nowrap"><kbd className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 font-mono text-[10px]">←</kbd> <kbd className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 font-mono text-[10px]">→</kbd>{" "}{pt("documents.switch_document")}</span>
+        <span className="shrink-0 whitespace-nowrap"><kbd className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 font-mono text-[10px]">+</kbd> <kbd className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 font-mono text-[10px]">-</kbd>{" "}{pt("documents.zoom")}</span>
+        <span className="shrink-0 whitespace-nowrap"><kbd className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 font-mono text-[10px]">0</kbd>{" "}{pt("documents.fit_2")}</span>
+        <span className="shrink-0 whitespace-nowrap"><kbd className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 font-mono text-[10px]">R</kbd>{" "}{pt("documents.rotate")}</span>
         {safeDocs.length >= 2 && (
-          <span className="shrink-0 whitespace-nowrap"><kbd className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 font-mono text-[10px]">C</kbd> compare</span>
+          <span className="shrink-0 whitespace-nowrap"><kbd className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 font-mono text-[10px]">C</kbd>{" "}{pt("documents.compare_2")}</span>
         )}
-        <span className="shrink-0 whitespace-nowrap"><kbd className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 font-mono text-[10px]">Esc</kbd> close</span>
-        {compareMode && <span className="text-gray-400 shrink-0 whitespace-nowrap">Drag the divider to resize</span>}
+        <span className="shrink-0 whitespace-nowrap"><kbd className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 font-mono text-[10px]">Esc</kbd>{" "}{pt("documents.close")}</span>
+        {compareMode && <span className="text-gray-400 shrink-0 whitespace-nowrap">{pt("documents.drag_the_divider_to_resize")}</span>}
       </footer>
     </div>
   );

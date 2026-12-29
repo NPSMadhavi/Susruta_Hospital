@@ -1,3 +1,4 @@
+import { pt, usePatientLanguage } from "@/lib/patient-i18n";
 import React, { useState, useEffect } from "react";
 import { ShieldCheck } from "lucide-react";
 
@@ -12,6 +13,7 @@ function generateQuestion() {
 }
 
 export function MathCaptcha({ onVerified }: Props) {
+  usePatientLanguage();
   const [q, setQ] = useState(generateQuestion);
   const [value, setValue] = useState("");
   const [status, setStatus] = useState<"idle" | "wrong">("idle");
@@ -47,12 +49,11 @@ export function MathCaptcha({ onVerified }: Props) {
     <div className="bg-muted/50 border border-border rounded-2xl px-4 py-4">
       <div className="flex items-center gap-2 mb-3">
         <ShieldCheck size={15} className="text-primary shrink-0" />
-        <span className="text-xs font-semibold text-foreground/70 uppercase tracking-wide">Security Check</span>
+        <span className="text-xs font-semibold text-foreground/70 uppercase tracking-wide">{pt("public.security_check")}</span>
       </div>
       <div className="flex items-center gap-3">
         <div className="flex items-center gap-2">
-          <span className="text-base font-bold text-foreground select-none">
-            What is {q.a} + {q.b}?
+          <span className="text-base font-bold text-foreground select-none">{pt("public.what_is")}{" "}{q.a} + {q.b}?
           </span>
         </div>
         <input
@@ -73,13 +74,11 @@ export function MathCaptcha({ onVerified }: Props) {
         />
         {isCorrect && <span className="text-green-600 text-sm font-bold">✓</span>}
         {status === "wrong" && (
-          <button type="button" onClick={refresh} className="text-xs text-primary underline">
-            New question
-          </button>
+          <button type="button" onClick={refresh} className="text-xs text-primary underline">{pt("public.new_question")}</button>
         )}
       </div>
       {status === "wrong" && value !== "" && (
-        <p className="text-xs text-red-500 mt-2">Incorrect. Please try again.</p>
+        <p className="text-xs text-red-500 mt-2">{pt("public.incorrect_please_try_again")}</p>
       )}
     </div>
   );

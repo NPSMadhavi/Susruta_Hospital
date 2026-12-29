@@ -1,3 +1,5 @@
+import { patientDate, pt, patientText, usePatientLanguage } from "@/lib/patient-i18n";
+
 import React, { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { getDaysInMonth, startOfMonth, getDay, format } from "date-fns";
@@ -20,6 +22,7 @@ export function RescheduleCalendar({
   minDate,
   blockedDates = [],
 }: RescheduleCalendarProps) {
+  usePatientLanguage();
   const today = minDate || todayIST();
   const currentMonthStr = useMemo(() => today.slice(0, 7), [today]);
   const { data: openMonthsRaw = [] } = useListOpenMonths();
@@ -62,7 +65,7 @@ export function RescheduleCalendar({
   }, [currentMonth]);
 
   const monthLabel = useMemo(
-    () => format(new Date(year, month - 1, 1), "MMMM yyyy"),
+    () => patientDate(new Date(year, month - 1, 1), "MMMM yyyy"),
     [year, month]
   );
 
@@ -96,17 +99,17 @@ export function RescheduleCalendar({
           type="button"
           onClick={() => canGoPrev && setMonthIdx((i) => Math.max(0, i - 1))}
           disabled={!canGoPrev}
-          aria-label="Previous open month"
+          aria-label={pt("public.previous_open_month")}
           className="p-1.5 rounded-lg text-[#475569] hover:bg-gray-100 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer transition-colors"
         >
           <ChevronLeft size={16} />
         </button>
-        <span className="text-sm font-bold text-[#1E293B]">{monthLabel}</span>
+        <span className="text-sm font-bold text-[#1E293B]">{patientText(monthLabel)}</span>
         <button
           type="button"
           onClick={() => canGoNext && setMonthIdx((i) => Math.min(openMonths.length - 1, i + 1))}
           disabled={!canGoNext}
-          aria-label="Next open month"
+          aria-label={pt("public.next_open_month")}
           className="p-1.5 rounded-lg text-[#475569] hover:bg-gray-100 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer transition-colors"
         >
           <ChevronRight size={16} />
@@ -116,7 +119,7 @@ export function RescheduleCalendar({
       <div className="grid grid-cols-7 gap-1 text-center mb-1.5">
         {DAYS.map((d) => (
           <div key={d} className="text-[11px] font-semibold text-[#64748B] py-1">
-            {d}
+            {patientText(d)}
           </div>
         ))}
       </div>

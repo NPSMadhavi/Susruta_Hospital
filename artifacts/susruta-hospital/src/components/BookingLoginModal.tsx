@@ -1,3 +1,5 @@
+import { patientError } from '@/lib/patient-feedback';
+import { pt, patientText, usePatientLanguage } from "@/lib/patient-i18n";
 import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, Leaf, Mail, Lock, Eye, EyeOff, User, Phone, ArrowRight, Globe, KeyRound, CheckCircle2, ChevronDown, MapPin } from "lucide-react";
@@ -44,39 +46,39 @@ async function detectCountryCode(): Promise<string> {
 }
 
 function PasswordRequirementsGuide({ password }: { password?: string }) {
+  usePatientLanguage();
   const status = checkPasswordRequirements(password || "");
   return (
     <div className="mt-2 p-2.5 bg-muted/40 rounded-xl border border-border/60 text-xs">
-      <div className="text-[10px] font-semibold text-foreground/75 uppercase tracking-wider mb-1.5">
-        Password requirements:
-      </div>
+      <div className="text-[10px] font-semibold text-foreground/75 uppercase tracking-wider mb-1.5">{pt("public.password_requirements")}</div>
       <div className="grid grid-cols-2 gap-1 text-[11px]">
         <div className={`flex items-center gap-1.5 transition-colors ${status.firstCapital ? "text-emerald-600 font-medium" : "text-muted-foreground"}`}>
           {status.firstCapital ? <CheckCircle2 size={12} className="text-emerald-600 shrink-0" /> : <div className="w-3 h-3 rounded-full border border-muted-foreground/40 shrink-0" />}
-          <span>First letter Capital</span>
+          <span>{pt("public.first_letter_capital")}</span>
         </div>
         <div className={`flex items-center gap-1.5 transition-colors ${status.lowercase ? "text-emerald-600 font-medium" : "text-muted-foreground"}`}>
           {status.lowercase ? <CheckCircle2 size={12} className="text-emerald-600 shrink-0" /> : <div className="w-3 h-3 rounded-full border border-muted-foreground/40 shrink-0" />}
-          <span>Small letters</span>
+          <span>{pt("public.small_letters")}</span>
         </div>
         <div className={`flex items-center gap-1.5 transition-colors ${status.number ? "text-emerald-600 font-medium" : "text-muted-foreground"}`}>
           {status.number ? <CheckCircle2 size={12} className="text-emerald-600 shrink-0" /> : <div className="w-3 h-3 rounded-full border border-muted-foreground/40 shrink-0" />}
-          <span>Numbers</span>
+          <span>{pt("public.numbers")}</span>
         </div>
         <div className={`flex items-center gap-1.5 transition-colors ${status.symbol ? "text-emerald-600 font-medium" : "text-muted-foreground"}`}>
           {status.symbol ? <CheckCircle2 size={12} className="text-emerald-600 shrink-0" /> : <div className="w-3 h-3 rounded-full border border-muted-foreground/40 shrink-0" />}
-          <span>Symbols</span>
+          <span>{pt("public.symbols")}</span>
         </div>
       </div>
       <div className={`flex items-center gap-1.5 mt-1.5 pt-1.5 border-t border-border/40 text-[11px] transition-colors ${status.minLength ? "text-emerald-600 font-medium" : "text-muted-foreground"}`}>
         {status.minLength ? <CheckCircle2 size={12} className="text-emerald-600 shrink-0" /> : <div className="w-3 h-3 rounded-full border border-muted-foreground/40 shrink-0" />}
-        <span>Minimum 6 characters</span>
+        <span>{pt("public.minimum_6_characters")}</span>
       </div>
     </div>
   );
 }
 
 export function BookingLoginModal({ open, onClose }: Props) {
+  usePatientLanguage();
   const [mode, setMode] = useState<Mode>("login");
   const [showPw, setShowPw] = useState(false);
   const [showConfirmPw, setShowConfirmPw] = useState(false);
@@ -137,7 +139,7 @@ export function BookingLoginModal({ open, onClose }: Props) {
 
   async function submitForgot(e: React.FormEvent) {
     e.preventDefault();
-    if (!forgotEmail.trim()) { setError("Please enter your email address."); return; }
+    if (!forgotEmail.trim()) { setError(pt("auth.please_enter_your_email_address")); return; }
     setLoading(true); setError("");
     try {
       const recaptchaToken = await executeRecaptcha("patient_forgot_password");
@@ -145,7 +147,7 @@ export function BookingLoginModal({ open, onClose }: Props) {
     } catch {
       // Always show success to avoid email enumeration
     } finally {
-      setSuccess("If an account exists for that email, a reset link has been sent. Please check your inbox.");
+      setSuccess(pt("auth.if_an_account_exists_for_that_email_a_reset_link_has_been_sent_please_check_your_inbo"));
       setLoading(false);
     }
   }
@@ -155,25 +157,25 @@ export function BookingLoginModal({ open, onClose }: Props) {
     setError("");
     if (mode === "register") {
       if (!form.age || isNaN(Number(form.age)) || Number(form.age) < 1 || Number(form.age) > 120) {
-        setError("Please enter a valid age between 1 and 120.");
+        setError(pt("public.please_enter_a_valid_age_between_1_and_120"));
         return;
       }
       if (!form.gender) {
-        setError("Please select your gender.");
+        setError(pt("auth.please_select_your_gender"));
         return;
       }
       if (!form.address || !form.address.trim()) {
-        setError("Please enter your address.");
+        setError(pt("auth.please_enter_your_address"));
         return;
       }
       const passwordValidation = validatePatientPassword(form.password);
       if (!passwordValidation.valid) { setError(passwordValidation.message); return; }
-      if (form.password !== form.confirmPassword) { setError("Passwords do not match."); return; }
-      if (!agreeDisclaimer) { setError("Please read and accept the Privacy & Medical Data Disclaimer."); return; }
-      if (!agreeTerms) { setError("Please accept the Terms & Conditions and Privacy Policy."); return; }
+      if (form.password !== form.confirmPassword) { setError(pt("auth.passwords_do_not_match")); return; }
+      if (!agreeDisclaimer) { setError(pt("public.please_read_and_accept_the_privacy_medical_data_disclaimer")); return; }
+      if (!agreeTerms) { setError(pt("public.please_accept_the_terms_conditions_and_privacy_policy")); return; }
 
       const normalizedEmail = normalizePatientEmail(form.email);
-      if (!normalizedEmail) { setError("Please enter a valid email address."); return; }
+      if (!normalizedEmail) { setError(pt("auth.please_enter_a_valid_email_address")); return; }
       const phoneValidation = validatePatientPhone(form.phone, selectedCountry.code);
       if (!phoneValidation.valid) { setError(phoneValidation.message); return; }
 
@@ -193,7 +195,7 @@ export function BookingLoginModal({ open, onClose }: Props) {
         onClose();
         navigate("/portal/dashboard");
       } catch (err: any) {
-        setError(err?.message || "Something went wrong. Please try again.");
+        setError(patientError(err?.message || "Something went wrong. Please try again.", err));
       } finally {
         setLoading(false);
       }
@@ -208,7 +210,7 @@ export function BookingLoginModal({ open, onClose }: Props) {
       onClose();
       navigate("/portal/dashboard");
     } catch (err: any) {
-      setError(err?.message || "Something went wrong. Please try again.");
+      setError(patientError(err?.message || "Something went wrong. Please try again.", err));
     } finally {
       setLoading(false);
     }
@@ -246,12 +248,12 @@ export function BookingLoginModal({ open, onClose }: Props) {
                 }
               </div>
               <h2 className="text-lg font-serif font-bold mb-0.5">
-                {mode === "forgot" ? "Reset Your Password" : "Book Your Appointment"}
+                {mode === "forgot" ? pt("public.reset_your_password") : pt("public.book_your_appointment")}
               </h2>
               <p className="text-white/60 text-xs">
                 {mode === "forgot"
-                  ? "We'll email you a link to reset your password"
-                  : "Sign in to track your bookings and get reminders"}
+                  ? pt("public.we_ll_email_you_a_link_to_reset_your_password")
+                  : pt("public.sign_in_to_track_your_bookings_and_get_reminders")}
               </p>
             </div>
 
@@ -268,7 +270,7 @@ export function BookingLoginModal({ open, onClose }: Props) {
                     {error && (
                       <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}
                         className="mb-4 bg-red-50 border border-red-200 text-red-700 text-sm rounded-xl px-4 py-3">
-                        {error}
+                        {patientText(error)}
                       </motion.div>
                     )}
 
@@ -276,14 +278,12 @@ export function BookingLoginModal({ open, onClose }: Props) {
                       <div className="space-y-4">
                         <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm rounded-xl px-4 py-4 flex items-start gap-3">
                           <CheckCircle2 size={16} className="shrink-0 mt-0.5" />
-                          <span>{success}</span>
+                          <span>{patientText(success)}</span>
                         </div>
                         <button
                           onClick={() => { setMode("login"); setSuccess(""); setForgotEmail(""); setError(""); }}
                           className="w-full py-3 rounded-xl border border-border text-sm font-semibold text-foreground hover:bg-muted/40 transition-all"
-                        >
-                          ← Back to Sign In
-                        </button>
+                        >{pt("auth.back_to_sign_in")}</button>
                       </div>
                     ) : (
                       <form onSubmit={submitForgot} className="space-y-4">
@@ -292,7 +292,7 @@ export function BookingLoginModal({ open, onClose }: Props) {
                           <input
                             type="email" required value={forgotEmail}
                             onChange={e => setForgotEmail(e.target.value)}
-                            placeholder="Your registered email address"
+                            placeholder={pt("public.your_registered_email_address")}
                             autoComplete="email" className={inputCls}
                           />
                         </div>
@@ -301,15 +301,13 @@ export function BookingLoginModal({ open, onClose }: Props) {
                         >
                           {loading
                             ? <span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
-                            : <><span>Send Reset Link</span><ArrowRight size={14} /></>
+                            : <><span>{pt("auth.send_reset_link")}</span><ArrowRight size={14} /></>
                           }
                         </button>
                         <button type="button"
                           onClick={() => { setMode("login"); setError(""); setForgotEmail(""); }}
                           className="w-full text-sm text-muted-foreground hover:text-foreground transition-colors py-1"
-                        >
-                          ← Back to Sign In
-                        </button>
+                        >{pt("auth.back_to_sign_in")}</button>
                       </form>
                     )}
                   </motion.div>
@@ -326,8 +324,8 @@ export function BookingLoginModal({ open, onClose }: Props) {
                       {(["login", "register"] as Mode[]).map((m) => (
                         <button key={m} onClick={() => { setMode(m); setError(""); setShowPw(false); setShowConfirmPw(false); }}
                           className={`flex-1 py-2 text-sm font-semibold rounded-xl transition-all ${mode === m ? "bg-white text-primary shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
-                        >
-                          {m === "login" ? "Sign In" : "Create Account"}
+                         >
+                          {m === "login" ? pt("auth.sign_in") : pt("auth.create_account")}
                         </button>
                       ))}
                     </div>
@@ -335,7 +333,7 @@ export function BookingLoginModal({ open, onClose }: Props) {
                     {error && (
                       <motion.div initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }}
                         className="mb-4 bg-red-50 border border-red-200 text-red-700 text-sm rounded-xl px-4 py-3">
-                        {error}
+                        {patientText(error)}
                       </motion.div>
                     )}
 
@@ -350,7 +348,7 @@ export function BookingLoginModal({ open, onClose }: Props) {
                             <div className="relative">
                               <User size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
                               <input type="text" required value={form.name ?? ""} onChange={set("name")}
-                                placeholder="Full Name *" autoComplete="name" className={inputCls} />
+                                placeholder={pt("auth.full_name")} autoComplete="name" className={inputCls} />
                             </div>
 
                             {/* Age & Gender */}
@@ -367,7 +365,7 @@ export function BookingLoginModal({ open, onClose }: Props) {
                                     const val = e.target.value.replace(/\D/g, "").slice(0, 3);
                                     setForm(f => ({ ...f, age: val }));
                                   }}
-                                  placeholder="Age *"
+                                  placeholder={pt("public.age")}
                                   className={inputCls}
                                 />
                               </div>
@@ -378,10 +376,10 @@ export function BookingLoginModal({ open, onClose }: Props) {
                                   required
                                   className="w-full pl-3.5 pr-9 py-3 border border-border rounded-xl bg-white text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all appearance-none cursor-pointer"
                                 >
-                                  <option value="" disabled>Select the Gender</option>
-                                  <option value="Male">Male</option>
-                                  <option value="Female">Female</option>
-                                  <option value="Other">Other</option>
+                                  <option value="" disabled>{pt("auth.select_the_gender")}</option>
+                                  <option value="Male">{pt("auth.male")}</option>
+                                  <option value="Female">{pt("auth.female")}</option>
+                                  <option value="Other">{pt("auth.other")}</option>
                                 </select>
                                 <ChevronDown size={14} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none z-10" />
                               </div>
@@ -395,7 +393,7 @@ export function BookingLoginModal({ open, onClose }: Props) {
                                 required
                                 value={form.address ?? ""}
                                 onChange={(e) => setForm(f => ({ ...f, address: e.target.value }))}
-                                placeholder="Address *"
+                                placeholder={pt("auth.address")}
                                 className="w-full pl-9 pr-4 py-2.5 border border-border rounded-xl bg-white text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all resize-none"
                               />
                             </div>
@@ -406,7 +404,7 @@ export function BookingLoginModal({ open, onClose }: Props) {
                               <select value={form.countryCode ?? "IN"} onChange={handleCountryChange} className={selectCls} required>
                                 {COUNTRIES.map(c => (
                                   <option key={c.code} value={c.code}>
-                                    {c.flag} {c.name} ({c.dial})
+                                    {c.flag} {patientText(c.name)} ({c.dial})
                                   </option>
                                 ))}
                               </select>
@@ -434,9 +432,7 @@ export function BookingLoginModal({ open, onClose }: Props) {
                                 className="flex-1 px-3 py-3 bg-white text-sm focus:outline-none tracking-wider"
                               />
                             </div>
-                            <p className="mt-1.5 text-xs text-muted-foreground">
-                              Enter {selectedCountry.localFormat} after {selectedCountry.dial} ({form.phone.length}/{selectedCountry.maxLength} numbers).
-                            </p>
+                            <p className="mt-1.5 text-xs text-muted-foreground">{pt("auth.enter")}{" "}{patientText(selectedCountry.localFormat)}{" "}{pt("auth.after")}{" "}{selectedCountry.dial} ({form.phone.length}/{selectedCountry.maxLength}{" "}{pt("auth.numbers")}</p>
                           </motion.div>
                         )}
                       </AnimatePresence>
@@ -445,20 +441,20 @@ export function BookingLoginModal({ open, onClose }: Props) {
                       <div className="relative">
                         <Mail size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
                         <input type="email" required value={form.email} onChange={set("email")}
-                          placeholder="Email Address *" autoComplete="email" className={inputCls} />
+                          placeholder={pt("auth.email_address")} autoComplete="email" className={inputCls} />
                       </div>
 
                       {/* Password */}
                       <div className="relative">
                         <Lock size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
                         <input type={showPw ? "text" : "password"} required value={form.password} onChange={set("password")}
-                          placeholder={mode === "register" ? "Password (min 6 chars) *" : "Your password"}
+                          placeholder={mode === "register" ? pt("public.password_min_6_chars") : pt("auth.your_password")}
                           autoComplete={mode === "login" ? "current-password" : "new-password"}
                           className={`${inputCls} pr-10`}
                         />
                         <button type="button" onClick={() => setShowPw(v => !v)}
                           className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
-                        >
+                         aria-label={patientText(showPw ? 'Hide password' : 'Show password')}>
                           {showPw ? <EyeOff size={14} /> : <Eye size={14} />}
                         </button>
                       </div>
@@ -470,9 +466,7 @@ export function BookingLoginModal({ open, onClose }: Props) {
                           <button type="button"
                             onClick={() => { setMode("forgot"); setError(""); setForgotEmail(form.email); }}
                             className="text-xs text-primary hover:text-primary/80 font-medium transition-colors"
-                          >
-                            Forgot password?
-                          </button>
+                          >{pt("auth.forgot_password")}</button>
                         </div>
                       )}
 
@@ -486,12 +480,12 @@ export function BookingLoginModal({ open, onClose }: Props) {
                             <div className="relative">
                               <Lock size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
                               <input type={showConfirmPw ? "text" : "password"} required value={form.confirmPassword} onChange={set("confirmPassword")}
-                                placeholder="Confirm Password *" autoComplete="new-password"
+                                placeholder={pt("auth.confirm_password")} autoComplete="new-password"
                                 className={`${inputCls} pr-10`}
                               />
                               <button type="button" onClick={() => setShowConfirmPw(v => !v)}
                                 className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
-                              >
+                               aria-label={patientText(showConfirmPw ? 'Hide password' : 'Show password')}>
                                 {showConfirmPw ? <EyeOff size={14} /> : <Eye size={14} />}
                               </button>
                             </div>
@@ -515,13 +509,10 @@ export function BookingLoginModal({ open, onClose }: Props) {
                                   className="w-4 h-4 rounded border-gray-300 accent-[#1a3d2b] cursor-pointer"
                                 />
                               </div>
-                              <span className="text-xs text-gray-600 leading-relaxed">
-                                I have read and agree to the{" "}
+                              <span className="text-xs text-gray-600 leading-relaxed">{pt("auth.i_have_read_and_agree_to_the")}{" "}
                                 <a href="/medical-disclaimer" target="_blank" rel="noopener noreferrer"
                                   className="text-[#1a3d2b] font-semibold underline underline-offset-2 hover:text-[#1a3d2b]/80"
-                                  onClick={e => e.stopPropagation()}>
-                                  Privacy & Medical Data Disclaimer
-                                </a>
+                                  onClick={e => e.stopPropagation()}>{pt("auth.privacy_medical_data_disclaimer")}</a>
                               </span>
                             </label>
 
@@ -534,19 +525,14 @@ export function BookingLoginModal({ open, onClose }: Props) {
                                   className="w-4 h-4 rounded border-gray-300 accent-[#1a3d2b] cursor-pointer"
                                 />
                               </div>
-                              <span className="text-xs text-gray-600 leading-relaxed">
-                                I agree to the{" "}
+                              <span className="text-xs text-gray-600 leading-relaxed">{pt("auth.i_agree_to_the")}{" "}
                                 <a href="/terms" target="_blank" rel="noopener noreferrer"
                                   className="text-[#1a3d2b] font-semibold underline underline-offset-2 hover:text-[#1a3d2b]/80"
-                                  onClick={e => e.stopPropagation()}>
-                                  Terms & Conditions
-                                </a>
-                                {" "}and{" "}
+                                  onClick={e => e.stopPropagation()}>{pt("auth.terms_conditions")}</a>
+                                {" "}{pt("auth.and")}{" "}
                                 <a href="/privacy-policy" target="_blank" rel="noopener noreferrer"
                                   className="text-[#1a3d2b] font-semibold underline underline-offset-2 hover:text-[#1a3d2b]/80"
-                                  onClick={e => e.stopPropagation()}>
-                                  Privacy Policy
-                                </a>
+                                  onClick={e => e.stopPropagation()}>{pt("auth.privacy_policy")}</a>
                               </span>
                             </label>
                           </motion.div>
@@ -558,7 +544,7 @@ export function BookingLoginModal({ open, onClose }: Props) {
                       >
                         {loading
                           ? <span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
-                          : <><span>{mode === "login" ? "Sign In to Portal" : "Create Account"}</span><ArrowRight size={14} /></>
+                          : <><span>{mode === "login" ? pt("auth.sign_in_to_portal") : pt("auth.create_account")}</span><ArrowRight size={14} /></>
                         }
                       </button>
                     </form>

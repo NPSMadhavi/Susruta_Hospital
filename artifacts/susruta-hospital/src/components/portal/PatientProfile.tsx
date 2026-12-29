@@ -1,3 +1,6 @@
+import { patientError } from '@/lib/patient-feedback';
+import { patientLocale, pt, patientText, usePatientLanguage } from "@/lib/patient-i18n";
+
 import React, { useState, useEffect, useRef } from "react";
 import {
   User, Mail, Phone, Hash, Pencil, CheckCircle2, AlertCircle,
@@ -77,6 +80,7 @@ function hasAppointmentPrescription(rx: { photoObjectPath?: string | null; notes
 }
 
 export default function PatientProfile({ patient, onPatientUpdate }: PatientProfileProps) {
+  usePatientLanguage();
   const { toast } = useToast();
   // Modal states for editing individual personal info fields
   const [editNameModal, setEditNameModal] = useState(false);
@@ -137,11 +141,11 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
       const res = await patientApi.updateAvatar(avatarUrl);
       if (res.patient) {
         onPatientUpdate(res.patient);
-        toast({ title: "Profile picture updated!" });
+        toast({ title: pt("profile.profile_picture_updated") });
         setEditAvatarModal(false);
       }
     } catch (err: any) {
-      setAvatarError(err?.message || "Failed to upload profile picture.");
+      setAvatarError(patientError(err?.message || "Failed to upload profile picture.", err));
     } finally {
       setUploadingAvatar(false);
       if (avatarInputRef.current) avatarInputRef.current.value = "";
@@ -155,11 +159,11 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
       const res = await patientApi.updateAvatar(null);
       if (res.patient) {
         onPatientUpdate(res.patient);
-        toast({ title: "Profile picture removed." });
+        toast({ title: pt("profile.profile_picture_removed") });
         setEditAvatarModal(false);
       }
     } catch (err: any) {
-      setAvatarError(err?.message || "Failed to remove profile picture.");
+      setAvatarError(patientError(err?.message || "Failed to remove profile picture.", err));
     } finally {
       setUploadingAvatar(false);
     }
@@ -312,11 +316,11 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
       const res = await patientApi.updateName(trimmed);
       if (res.patient) {
         onPatientUpdate(res.patient);
-        toast({ title: "Full name updated successfully!" });
+        toast({ title: pt("profile.full_name_updated_successfully") });
         setEditNameModal(false);
       }
     } catch (err: any) {
-      setNameError(err?.message || "Failed to update name. Please try again.");
+      setNameError(patientError(err?.message || "Failed to update name. Please try again.", err));
     } finally {
       setSavingName(false);
     }
@@ -341,7 +345,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
     const [y, m, d] = dob.split("-").map(Number);
     const dt = new Date(y, m - 1, d);
     if (isNaN(dt.getTime())) return dob;
-    return dt.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+    return dt.toLocaleDateString(patientLocale("en-IN"), { day: "2-digit", month: "short", year: "numeric" });
   }
 
   const computedAge = patient.dateOfBirth ? calculateAgeFromDob(patient.dateOfBirth) : (patient.age ?? null);
@@ -362,11 +366,11 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
       const res = await patientApi.updateDetails({ dateOfBirth: dobInput });
       if (res.patient) {
         onPatientUpdate(res.patient);
-        toast({ title: "Date of Birth updated successfully!" });
+        toast({ title: pt("profile.date_of_birth_updated_successfully") });
         setEditDobModal(false);
       }
     } catch (err: any) {
-      setDobError(err?.message || "Failed to update date of birth. Please try again.");
+      setDobError(patientError(err?.message || "Failed to update date of birth. Please try again.", err));
     } finally {
       setSavingDob(false);
     }
@@ -384,11 +388,11 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
       const res = await patientApi.updateDetails({ gender: genderInput });
       if (res.patient) {
         onPatientUpdate(res.patient);
-        toast({ title: "Gender updated successfully!" });
+        toast({ title: pt("profile.gender_updated_successfully") });
         setEditGenderModal(false);
       }
     } catch (err: any) {
-      setGenderError(err?.message || "Failed to update gender. Please try again.");
+      setGenderError(patientError(err?.message || "Failed to update gender. Please try again.", err));
     } finally {
       setSavingGender(false);
     }
@@ -408,11 +412,11 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
       const res = await patientApi.updateAddress(trimmed);
       if (res.patient) {
         onPatientUpdate(res.patient);
-        toast({ title: "Address updated successfully!" });
+        toast({ title: pt("profile.address_updated_successfully") });
         setEditAddressModal(false);
       }
     } catch (err: any) {
-      setAddressError(err?.message || "Failed to update address. Please try again.");
+      setAddressError(patientError(err?.message || "Failed to update address. Please try again.", err));
     } finally {
       setSavingAddress(false);
     }
@@ -438,7 +442,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
       setEmailCooldown(60);
       setEmailOtp("");
     } catch (err: any) {
-      setEmailError(err?.message || "Failed to send verification code. Please try again.");
+      setEmailError(patientError(err?.message || "Failed to send verification code. Please try again.", err));
     } finally {
       setEmailLoading(false);
     }
@@ -457,14 +461,14 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
       const res = await patientApi.verifyEmailOtp(newEmail.trim().toLowerCase(), emailOtp);
       if (res.patient) {
         onPatientUpdate(res.patient);
-        toast({ title: "Email updated and verified successfully!" });
+        toast({ title: pt("profile.email_updated_and_verified_successfully") });
         setShowEmailModal(false);
         setEmailStep("input");
         setNewEmail("");
         setEmailOtp("");
       }
     } catch (err: any) {
-      setEmailError(err?.message || "Invalid verification code. Please try again.");
+      setEmailError(patientError(err?.message || "Invalid verification code. Please try again.", err));
     } finally {
       setEmailLoading(false);
     }
@@ -491,7 +495,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
       setPhoneCooldown(60);
       setPhoneOtp("");
     } catch (err: any) {
-      setPhoneError(err?.message || "Failed to send verification code. Please try again.");
+      setPhoneError(patientError(err?.message || "Failed to send verification code. Please try again.", err));
     } finally {
       setPhoneLoading(false);
     }
@@ -516,14 +520,14 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
       const res = await patientApi.verifyPhoneOtp(formatted, phoneOtp, phoneCountryCode);
       if (res.patient) {
         onPatientUpdate(res.patient);
-        toast({ title: "Phone number updated successfully!" });
+        toast({ title: pt("profile.phone_number_updated_successfully") });
         setShowPhoneModal(false);
         setPhoneStep("input");
         setNewPhone("");
         setPhoneOtp("");
       }
     } catch (err: any) {
-      setPhoneError(err?.message || "Invalid verification code. Please try again.");
+      setPhoneError(patientError(err?.message || "Invalid verification code. Please try again.", err));
     } finally {
       setPhoneLoading(false);
     }
@@ -537,7 +541,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
       await patientApi.deactivateAccount();
       window.location.href = `${BASE}/portal/login?deactivated=1`;
     } catch (err: any) {
-      setDeactivateError(err?.message || "Failed to deactivate account. Please try again.");
+      setDeactivateError(patientError(err?.message || "Failed to deactivate account. Please try again.", err));
       setDeactivating(false);
     }
   }
@@ -630,10 +634,10 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                 : new Date(rawDate);
 
               const dateStr = !isNaN(dateObj.getTime())
-                ? dateObj.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" })
+                ? dateObj.toLocaleDateString(patientLocale("en-IN"), { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" })
                 : "Prescription";
               const dateStrShort = !isNaN(dateObj.getTime())
-                ? dateObj.toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" })
+                ? dateObj.toLocaleDateString(patientLocale("en-GB"), { timeZone: "Asia/Kolkata", day: "numeric", month: "short" })
                 : "Prescription";
 
               const timeStr = item.timeLabel
@@ -714,7 +718,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
 
       setExportSuccess("Your prescription and medical document files are ready to download.");
     } catch (err: any) {
-      setExportError(err?.message || "Unable to download your files. Please try again.");
+      setExportError(patientError(err?.message || "Unable to download your files. Please try again.", err));
     } finally {
       setExportLoading(false);
     }
@@ -743,7 +747,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
           setPendingDeletionRequest(err.request);
         }
       } else {
-        setDeleteError(err?.message || "Failed to submit deletion request. Please try again.");
+        setDeleteError(patientError(err?.message || "Failed to submit deletion request. Please try again.", err));
       }
     } finally {
       setSubmittingDelete(false);
@@ -778,7 +782,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
       } else if (err?.error === "already_processed") {
         setCancelError("This deletion request can no longer be cancelled.");
       } else {
-        setCancelError(err?.message || "Failed to cancel deletion request. Please try again.");
+        setCancelError(patientError(err?.message || "Failed to cancel deletion request. Please try again.", err));
       }
     } finally {
       setCancellingDeletion(false);
@@ -788,7 +792,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
   function fmtFullDate(d: string | null | undefined): string {
     if (!d) return "—";
     try {
-      return new Date(d).toLocaleDateString("en-US", {
+      return new Date(d).toLocaleDateString(patientLocale("en-US"), {
         month: "long",
         day: "numeric",
         year: "numeric",
@@ -810,10 +814,8 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
     <div className="w-full space-y-6 pb-12 animate-in fade-in duration-200 font-sans">
       {/* ── Page Header ── */}
       <div className="space-y-1">
-        <h1 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight font-sans">Profile</h1>
-        <p className="text-xs sm:text-sm text-gray-500 font-medium font-sans">
-          Manage your personal details and securely update your registered email or phone number.
-        </p>
+        <h1 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight font-sans">{pt("portal.profile")}</h1>
+        <p className="text-xs sm:text-sm text-gray-500 font-medium font-sans">{pt("profile.manage_your_personal_details_and_securely_update_your_registered_email_or_phone_numbe")}</p>
       </div>
 
       {/* Global Success Banners */}
@@ -831,7 +833,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                   setEditAvatarModal(true);
                 }
               }}
-              title={patient.avatarUrl ? "View profile picture" : "Upload profile picture"}
+              title={patient.avatarUrl ? pt("profile.view_profile_picture") : pt("profile.upload_profile_picture")}
               className={`w-16 h-16 sm:w-18 sm:h-18 rounded-full bg-white/20 flex items-center justify-center overflow-hidden border-2 border-white/40 hover:border-white transition group relative ${
                 patient.avatarUrl ? "cursor-zoom-in" : "cursor-pointer"
               }`}
@@ -852,7 +854,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                 setAvatarError("");
                 setEditAvatarModal(true);
               }}
-              aria-label="Edit profile picture"
+              aria-label={pt("profile.edit_profile_picture")}
               className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-white text-[#D95B2F] shadow flex items-center justify-center hover:bg-orange-50 transition cursor-pointer"
             >
               <Camera size={12} />
@@ -869,13 +871,11 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
               </span>
               {(patient.age || patient.gender) && (
                 <span className="inline-flex items-center px-3 py-0.5 rounded-full border border-white/40 bg-white/10 text-xs font-semibold text-white">
-                  {[patient.age ? `${patient.age} Yrs` : null, patient.gender].filter(Boolean).join(" • ")}
+                  {[patient.age ? patientText('{{v0}} Yrs', { v0: patient.age }) : null, patientText(patient.gender)].filter(Boolean).join(" • ")}
                 </span>
               )}
               <span className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full border border-white/40 bg-white/10 text-xs font-semibold text-white">
-                <CheckCircle2 size={13} className="text-emerald-300" />
-                Verified
-              </span>
+                <CheckCircle2 size={13} className="text-emerald-300" />{pt("profile.verified")}</span>
             </div>
           </div>
         </div>
@@ -888,12 +888,8 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
           <div className="flex items-center gap-3">
             <User size={20} className="text-gray-700" />
             <div>
-              <h3 className="text-base font-bold text-gray-900 font-sans">
-                Personal Information
-              </h3>
-              <p className="text-xs text-gray-400 font-medium font-sans">
-                Your basic personal details.
-              </p>
+              <h3 className="text-base font-bold text-gray-900 font-sans">{pt("profile.personal_information")}</h3>
+              <p className="text-xs text-gray-400 font-medium font-sans">{pt("profile.your_basic_personal_details")}</p>
             </div>
           </div>
 
@@ -907,9 +903,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
 
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-gray-500">
-                      Full Name
-                    </span>
+                    <span className="text-xs font-semibold text-gray-500">{pt("profile.full_name")}</span>
 
                     <button
                       type="button"
@@ -920,9 +914,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                       }}
                       className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-bold text-[#D95B2F] bg-[#FFF2EC] border border-[#FCD9C8] hover:bg-[#FEE5D8] transition-colors shrink-0 active:scale-95 cursor-pointer font-sans"
                     >
-                      <Pencil size={12} />
-                      Edit
-                    </button>
+                      <Pencil size={12} />{pt("profile.edit")}</button>
                   </div>
 
                   <p className="mt-1">
@@ -943,9 +935,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
 
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-gray-500">
-                      Date of Birth
-                    </span>
+                    <span className="text-xs font-semibold text-gray-500">{pt("profile.date_of_birth")}</span>
 
                     <button
                       type="button"
@@ -956,9 +946,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                       }}
                       className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-bold text-[#D95B2F] bg-[#FFF2EC] border border-[#FCD9C8] hover:bg-[#FEE5D8] transition-colors shrink-0 active:scale-95 cursor-pointer font-sans"
                     >
-                      <Pencil size={12} />
-                      Edit
-                    </button>
+                      <Pencil size={12} />{pt("profile.edit")}</button>
                   </div>
 
                   <p className="mt-1">
@@ -966,9 +954,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                       {patient.dateOfBirth ? (
                         formatDobDisplay(patient.dateOfBirth)
                       ) : (
-                        <span className="text-gray-400 font-normal italic">
-                          Not provided
-                        </span>
+                        <span className="text-gray-400 font-normal italic">{pt("profile.not_provided")}</span>
                       )}
                     </span>
                   </p>
@@ -985,19 +971,15 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
 
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-gray-500">
-                      Age
-                    </span>
+                    <span className="text-xs font-semibold text-gray-500">{pt("profile.age")}</span>
                   </div>
 
                   <p className="mt-1">
                     <span className="font-bold text-sm text-gray-900">
                       {computedAge !== null ? (
-                        `${computedAge} Years`
+                        pt("profile.v0_years", {v0: computedAge})
                       ) : (
-                        <span className="text-gray-400 font-normal italic">
-                          Not provided
-                        </span>
+                        <span className="text-gray-400 font-normal italic">{pt("profile.not_provided")}</span>
                       )}
                     </span>
                   </p>
@@ -1014,9 +996,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
 
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-gray-500">
-                      Gender
-                    </span>
+                    <span className="text-xs font-semibold text-gray-500">{pt("profile.gender")}</span>
 
                     <button
                       type="button"
@@ -1027,17 +1007,13 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                       }}
                       className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-bold text-[#D95B2F] bg-[#FFF2EC] border border-[#FCD9C8] hover:bg-[#FEE5D8] transition-colors shrink-0 active:scale-95 cursor-pointer font-sans"
                     >
-                      <Pencil size={12} />
-                      Edit
-                    </button>
+                      <Pencil size={12} />{pt("profile.edit")}</button>
                   </div>
 
                   <p className="mt-1">
                     <span className="font-bold text-sm text-gray-900">
-                      {patient.gender || (
-                        <span className="text-gray-400 font-normal italic">
-                          Not provided
-                        </span>
+                      {patientText(patient.gender) || (
+                        <span className="text-gray-400 font-normal italic">{pt("profile.not_provided")}</span>
                       )}
                     </span>
                   </p>
@@ -1054,9 +1030,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
 
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-gray-500">
-                      Address
-                    </span>
+                    <span className="text-xs font-semibold text-gray-500">{pt("contact.address")}</span>
 
                     <button
                       type="button"
@@ -1067,9 +1041,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                       }}
                       className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-bold text-[#D95B2F] bg-[#FFF2EC] border border-[#FCD9C8] hover:bg-[#FEE5D8] transition-colors shrink-0 active:scale-95 cursor-pointer font-sans"
                     >
-                      <Pencil size={12} />
-                      Edit
-                    </button>
+                      <Pencil size={12} />{pt("profile.edit")}</button>
                   </div>
 
                   <p className="mt-1">
@@ -1077,9 +1049,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                       {patient.address && patient.address.trim() ? (
                         patient.address.trim()
                       ) : (
-                        <span className="text-gray-400 font-normal italic">
-                          Not provided
-                        </span>
+                        <span className="text-gray-400 font-normal italic">{pt("profile.not_provided")}</span>
                       )}
                     </span>
                   </p>
@@ -1095,13 +1065,9 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
             <Settings size={20} className="text-gray-700" />
 
             <div>
-              <h3 className="text-base font-bold text-gray-900 font-sans">
-                Account Information
-              </h3>
+              <h3 className="text-base font-bold text-gray-900 font-sans">{pt("profile.account_information")}</h3>
 
-              <p className="text-xs text-gray-400 font-medium font-sans">
-                Details used for login, communication and identification.
-              </p>
+              <p className="text-xs text-gray-400 font-medium font-sans">{pt("profile.details_used_for_login_communication_and_identification")}</p>
             </div>
           </div>
 
@@ -1115,9 +1081,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
 
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-4">
-                    <span className="text-xs font-semibold text-gray-500">
-                      Patient Code
-                    </span>
+                    <span className="text-xs font-semibold text-gray-500">{pt("profile.patient_code")}</span>
                   </div>
 
                   <p className="text-xs text-gray-400 mt-1 leading-normal font-sans">
@@ -1138,9 +1102,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
 
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-gray-500">
-                      Registered Email
-                    </span>
+                    <span className="text-xs font-semibold text-gray-500">{pt("profile.registered_email")}</span>
 
                     <button
                       type="button"
@@ -1153,9 +1115,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                       }}
                       className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-bold text-[#D95B2F] bg-[#FFF2EC] border border-[#FCD9C8] hover:bg-[#FEE5D8] transition-colors shrink-0 active:scale-95 cursor-pointer font-sans"
                     >
-                      <Pencil size={12} />
-                      Edit
-                    </button>
+                      <Pencil size={12} />{pt("profile.edit")}</button>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 mt-1">
@@ -1176,8 +1136,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
 
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-gray-500">
-                      Phone Number{phoneCountry ? ` (${phoneCountry.name})` : ""}
+                    <span className="text-xs font-semibold text-gray-500">{pt("form.phone")}{phoneCountry ? ` (${patientText(phoneCountry.name)})` : ""}
                     </span>
 
                     <button
@@ -1192,9 +1151,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                       }}
                       className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-bold text-[#D95B2F] bg-[#FFF2EC] border border-[#FCD9C8] hover:bg-[#FEE5D8] transition-colors shrink-0 active:scale-95 cursor-pointer font-sans"
                     >
-                      <Pencil size={12} />
-                      Edit
-                    </button>
+                      <Pencil size={12} />{pt("profile.edit")}</button>
                   </div>
 
                   <div className="mt-1">
@@ -1205,9 +1162,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                           <span>{patient.phone}</span>
                         </>
                       ) : (
-                        <span className="text-gray-400 font-normal italic font-sans">
-                          Not provided
-                        </span>
+                        <span className="text-gray-400 font-normal italic font-sans">{pt("profile.not_provided")}</span>
                       )}
                     </span>
                   </div>
@@ -1237,11 +1192,9 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
               </div>
               <div>
                 <DialogTitle className="text-lg font-bold text-gray-900" style={{ fontFamily: "'DM Sans'" }}>
-                  {patient.avatarUrl ? "Edit Profile Picture" : "Upload Profile Picture"}
+                  {patient.avatarUrl ? pt("profile.edit_profile_picture_2") : pt("profile.upload_profile_picture_2")}
                 </DialogTitle>
-                <DialogDescription className="text-xs text-gray-500">
-                  Choose an image (JPG, PNG, WebP up to 5 MB).
-                </DialogDescription>
+                <DialogDescription className="text-xs text-gray-500">{pt("profile.choose_an_image_jpg_png_webp_up_to_5_mb")}</DialogDescription>
               </div>
             </div>
 
@@ -1265,7 +1218,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
 
             {avatarError && (
               <p className="text-xs font-medium text-red-600 flex items-center gap-1.5">
-                <AlertCircle size={13} /> {avatarError}
+                <AlertCircle size={13} /> {patientText(avatarError)}
               </p>
             )}
 
@@ -1277,9 +1230,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                   onClick={handleRemoveAvatar}
                   disabled={uploadingAvatar}
                   className="px-4 py-2.5 rounded-xl border border-red-200 text-xs font-bold text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
-                >
-                  Remove
-                </button>
+                >{pt("profile.remove")}</button>
               )}
               <button
                 type="button"
@@ -1288,7 +1239,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                 className="px-5 py-2.5 rounded-xl bg-[#D95B2F] hover:bg-[#C84F27] text-xs font-bold text-white transition-colors flex items-center gap-1.5 shadow-sm active:scale-95 disabled:opacity-50 cursor-pointer"
               >
                 {uploadingAvatar ? <Loader2 size={13} className="animate-spin" /> : ""}
-                {uploadingAvatar ? "Uploading..." : patient.avatarUrl ? "Change" : "Upload"}
+                {uploadingAvatar ? pt("profile.uploading") : patient.avatarUrl ? pt("profile.change") : pt("profile.upload")}
               </button>
             </div>
           </div>
@@ -1304,24 +1255,24 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                 <User size={20} />
               </div>
               <div>
-                <DialogTitle className="text-lg font-bold text-gray-900"style={{ fontFamily: "'DM Sans'"}}>Edit Full Name</DialogTitle>
-                <DialogDescription className="text-xs text-gray-500">Update your official full name.</DialogDescription>
+                <DialogTitle className="text-lg font-bold text-gray-900"style={{ fontFamily: "'DM Sans'"}}>{pt("profile.edit_full_name")}</DialogTitle>
+                <DialogDescription className="text-xs text-gray-500">{pt("profile.update_your_official_full_name")}</DialogDescription>
               </div>
             </div>
 
             <div className="space-y-2 pt-2">
-              <label className="text-xs font-bold text-gray-600 block">Full Name</label>
+              <label className="text-xs font-bold text-gray-600 block">{pt("profile.full_name")}</label>
               <input
                 type="text"
                 value={nameInput}
                 onChange={(e) => setNameInput(e.target.value)}
-                placeholder="Enter full name"
+                placeholder={pt("profile.enter_full_name")}
                 maxLength={100}
                 className="w-full px-4 py-2.5 bg-white border border-gray-300 rounded-xl text-sm font-semibold text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#D95B2F]/20 focus:border-[#D95B2F] transition-all"
               />
               {nameError && (
                 <p className="text-xs font-medium text-red-600 flex items-center gap-1.5">
-                  <AlertCircle size={13} /> {nameError}
+                  <AlertCircle size={13} /> {patientText(nameError)}
                 </p>
               )}
             </div>
@@ -1331,18 +1282,14 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                 type="button"
                 onClick={() => setEditNameModal(false)}
                 className="px-4 py-2.5 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-100 transition-colors"
-              >
-                Cancel
-              </button>
+              >{pt("btn.cancel")}</button>
               <button
                 type="button"
                 onClick={handleSaveName}
                 disabled={savingName || nameInput.trim().length < 2}
                 className="px-5 py-2.5 rounded-xl bg-[#D95B2F] hover:bg-[#C84F27] text-xs font-bold text-white transition-colors flex items-center gap-1.5 shadow-sm active:scale-95 disabled:opacity-50"
               >
-                {savingName ? <Loader2 size={13} className="animate-spin" /> : null}
-                Save
-              </button>
+                {savingName ? <Loader2 size={13} className="animate-spin" /> : null}{pt("profile.save")}</button>
             </div>
           </div>
         </DialogContent>
@@ -1357,13 +1304,13 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                 <Calendar size={20} />
               </div>
               <div>
-                <DialogTitle className="text-lg font-bold text-gray-900" style={{ fontFamily: "'DM Sans'"}}>Edit Date of Birth</DialogTitle>
-                <DialogDescription className="text-xs text-gray-500">Your age will be automatically calculated from your date of birth.</DialogDescription>
+                <DialogTitle className="text-lg font-bold text-gray-900" style={{ fontFamily: "'DM Sans'"}}>{pt("profile.edit_date_of_birth")}</DialogTitle>
+                <DialogDescription className="text-xs text-gray-500">{pt("profile.your_age_will_be_automatically_calculated_from_your_date_of_birth")}</DialogDescription>
               </div>
             </div>
 
             <div className="space-y-2 pt-2">
-              <label className="text-xs font-bold text-gray-600 block">Date of Birth</label>
+              <label className="text-xs font-bold text-gray-600 block">{pt("profile.date_of_birth")}</label>
               <input
                 type="date"
                 max={new Date().toISOString().split("T")[0]}
@@ -1373,7 +1320,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
               />
               {dobError && (
                 <p className="text-xs font-medium text-red-600 flex items-center gap-1.5">
-                  <AlertCircle size={13} /> {dobError}
+                  <AlertCircle size={13} /> {patientText(dobError)}
                 </p>
               )}
             </div>
@@ -1383,18 +1330,14 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                 type="button"
                 onClick={() => setEditDobModal(false)}
                 className="px-4 py-2.5 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-100 transition-colors"
-              >
-                Cancel
-              </button>
+              >{pt("btn.cancel")}</button>
               <button
                 type="button"
                 onClick={handleSaveDob}
                 disabled={savingDob || !dobInput}
                 className="px-5 py-2.5 rounded-xl bg-[#D95B2F] hover:bg-[#C84F27] text-xs font-bold text-white transition-colors flex items-center gap-1.5 shadow-sm active:scale-95 disabled:opacity-50"
               >
-                {savingDob ? <Loader2 size={13} className="animate-spin" /> : null}
-                Save
-              </button>
+                {savingDob ? <Loader2 size={13} className="animate-spin" /> : null}{pt("profile.save")}</button>
             </div>
           </div>
         </DialogContent>
@@ -1409,26 +1352,26 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                 <User size={20} />
               </div>
               <div>
-                <DialogTitle className="text-lg font-bold text-gray-900"style={{ fontFamily: "'DM Sans'"}}>Edit Gender</DialogTitle>
-                <DialogDescription className="text-xs text-gray-500">Select your gender.</DialogDescription>
+                <DialogTitle className="text-lg font-bold text-gray-900"style={{ fontFamily: "'DM Sans'"}}>{pt("profile.edit_gender")}</DialogTitle>
+                <DialogDescription className="text-xs text-gray-500">{pt("profile.select_your_gender")}</DialogDescription>
               </div>
             </div>
 
             <div className="space-y-2 pt-2">
-              <label className="text-xs font-bold text-gray-600 block">Gender</label>
+              <label className="text-xs font-bold text-gray-600 block">{pt("profile.gender")}</label>
               <select
                 value={genderInput}
                 onChange={(e) => setGenderInput(e.target.value)}
                 className="w-full px-4 py-2.5 bg-white border border-gray-300 rounded-xl text-sm font-semibold text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#D95B2F]/20 focus:border-[#D95B2F] transition-all"
               >
-                <option value="" disabled>Select Gender</option>
-                <option value="Male">Male</option>
-                <option value="Female">Female</option>
-                <option value="Other">Other</option>
+                <option value="" disabled>{pt("profile.select_gender")}</option>
+                <option value="Male">{pt("auth.male")}</option>
+                <option value="Female">{pt("auth.female")}</option>
+                <option value="Other">{pt("auth.other")}</option>
               </select>
               {genderError && (
                 <p className="text-xs font-medium text-red-600 flex items-center gap-1.5">
-                  <AlertCircle size={13} /> {genderError}
+                  <AlertCircle size={13} /> {patientText(genderError)}
                 </p>
               )}
             </div>
@@ -1438,18 +1381,14 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                 type="button"
                 onClick={() => setEditGenderModal(false)}
                 className="px-4 py-2.5 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-100 transition-colors"
-              >
-                Cancel
-              </button>
+              >{pt("btn.cancel")}</button>
               <button
                 type="button"
                 onClick={handleSaveGender}
                 disabled={savingGender || !genderInput}
                 className="px-5 py-2.5 rounded-xl bg-[#D95B2F] hover:bg-[#C84F27] text-xs font-bold text-white transition-colors flex items-center gap-1.5 shadow-sm active:scale-95 disabled:opacity-50"
               >
-                {savingGender ? <Loader2 size={13} className="animate-spin" /> : null}
-                Save
-              </button>
+                {savingGender ? <Loader2 size={13} className="animate-spin" /> : null}{pt("profile.save")}</button>
             </div>
           </div>
         </DialogContent>
@@ -1464,23 +1403,23 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                 <MapPin size={20} />
               </div>
               <div>
-                <DialogTitle className="text-lg font-bold text-gray-900" style={{ fontFamily: "'DM Sans'"}}>Edit Address</DialogTitle>
-                <DialogDescription className="text-xs text-gray-500">Update your residential address.</DialogDescription>
+                <DialogTitle className="text-lg font-bold text-gray-900" style={{ fontFamily: "'DM Sans'"}}>{pt("profile.edit_address")}</DialogTitle>
+                <DialogDescription className="text-xs text-gray-500">{pt("profile.update_your_residential_address")}</DialogDescription>
               </div>
             </div>
 
             <div className="space-y-2 pt-2">
-              <label className="text-xs font-bold text-gray-600 block">Residential Address</label>
+              <label className="text-xs font-bold text-gray-600 block">{pt("profile.residential_address")}</label>
               <textarea
                 rows={3}
                 value={addressInput}
                 onChange={(e) => setAddressInput(e.target.value)}
-                placeholder="Enter full address"
+                placeholder={pt("profile.enter_full_address")}
                 className="w-full px-4 py-2.5 bg-white border border-gray-300 rounded-xl text-sm font-semibold text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#D95B2F]/20 focus:border-[#D95B2F] transition-all resize-none"
               />
               {addressError && (
                 <p className="text-xs font-medium text-red-600 flex items-center gap-1.5">
-                  <AlertCircle size={13} /> {addressError}
+                  <AlertCircle size={13} /> {patientText(addressError)}
                 </p>
               )}
             </div>
@@ -1490,18 +1429,14 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                 type="button"
                 onClick={() => setEditAddressModal(false)}
                 className="px-4 py-2.5 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-100 transition-colors"
-              >
-                Cancel
-              </button>
+              >{pt("btn.cancel")}</button>
               <button
                 type="button"
                 onClick={handleSaveAddress}
                 disabled={savingAddress || !addressInput.trim()}
                 className="px-5 py-2.5 rounded-xl bg-[#D95B2F] hover:bg-[#C84F27] text-xs font-bold text-white transition-colors flex items-center gap-1.5 shadow-sm active:scale-95 disabled:opacity-50"
               >
-                {savingAddress ? <Loader2 size={13} className="animate-spin" /> : null}
-                Save
-              </button>
+                {savingAddress ? <Loader2 size={13} className="animate-spin" /> : null}{pt("profile.save")}</button>
             </div>
           </div>
         </DialogContent>
@@ -1516,9 +1451,9 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                 <KeyRound size={20} />
               </div>
               <div>
-                <DialogTitle className="text-lg font-bold text-gray-900 font-sans">Change Registered Email</DialogTitle>
+                <DialogTitle className="text-lg font-bold text-gray-900 font-sans">{pt("profile.change_registered_email")}</DialogTitle>
                 <DialogDescription className="text-xs text-gray-500 font-sans">
-                  {emailStep === "input" ? "Enter your new email to receive a verification OTP." : `Verification code sent to ${newEmail}`}
+                  {emailStep === "input" ? pt("profile.enter_your_new_email_to_receive_a_verification_otp") : pt("profile.verification_code_sent_to_v0", {v0: newEmail})}
                 </DialogDescription>
               </div>
             </div>
@@ -1526,7 +1461,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
             {emailStep === "input" ? (
               <div className="space-y-4 pt-2">
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-gray-600 block">New Email Address</label>
+                  <label className="text-xs font-bold text-gray-600 block">{pt("profile.new_email_address")}</label>
                   <input
                     type="email"
                     value={newEmail}
@@ -1537,7 +1472,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                   />
                   {emailError && (
                     <p className="text-xs font-medium text-red-600 flex items-center gap-1.5 font-sans">
-                      <AlertCircle size={13} /> {emailError}
+                      <AlertCircle size={13} /> {patientText(emailError)}
                     </p>
                   )}
                 </div>
@@ -1547,31 +1482,24 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                     type="button"
                     onClick={() => setShowEmailModal(false)}
                     className="px-4 py-2.5 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-100 transition-colors font-sans"
-                  >
-                    Cancel
-                  </button>
+                  >{pt("btn.cancel")}</button>
                   <button
                     type="button"
                     onClick={handleRequestEmailOtp}
                     disabled={emailLoading || !newEmail.trim()}
                     className="px-5 py-2.5 bg-[#D95B2F] hover:bg-[#C84F27] text-white text-xs font-bold rounded-xl transition-colors shadow-sm disabled:opacity-50 flex items-center gap-1.5 font-sans active:scale-95"
                   >
-                    {emailLoading ? <Loader2 size={13} className="animate-spin" /> : null}
-                    Send Verification Code
-                  </button>
+                    {emailLoading ? <Loader2 size={13} className="animate-spin" /> : null}{pt("profile.send_verification_code")}</button>
                 </div>
               </div>
             ) : (
               <div className="space-y-4 pt-2">
                 <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-xs text-emerald-800 font-sans">
-                  <span className="font-bold">Code Sent:</span> We have sent a 6-digit verification code to{" "}
-                  <strong className="font-semibold underline">{newEmail}</strong>. It expires in 10 minutes.
-                </div>
+                  <span className="font-bold">{pt("profile.code_sent")}</span>{" "}{pt("profile.we_have_sent_a_6_digit_verification_code_to")}{" "}
+                  <strong className="font-semibold underline">{newEmail}</strong>{pt("profile.it_expires_in_10_minutes")}</div>
 
                 <div className="space-y-2 text-center sm:text-left">
-                  <label className="text-xs font-bold text-gray-600 tracking-wider block font-sans">
-                    Enter 6-Digit Verification Code
-                  </label>
+                  <label className="text-xs font-bold text-gray-600 tracking-wider block font-sans">{pt("profile.enter_6_digit_verification_code")}</label>
                   <div className="flex justify-center sm:justify-start">
                     <InputOTP maxLength={6} value={emailOtp} onChange={setEmailOtp}>
                       <InputOTPGroup>
@@ -1591,7 +1519,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
 
                 {emailError && (
                   <p className="text-xs font-medium text-red-600 flex items-center gap-1.5 font-sans">
-                    <AlertCircle size={13} /> {emailError}
+                    <AlertCircle size={13} /> {patientText(emailError)}
                   </p>
                 )}
 
@@ -1603,25 +1531,21 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                     className="px-3.5 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold rounded-xl transition-colors disabled:opacity-60 flex items-center gap-1.5 font-sans"
                   >
                     <RotateCcw size={13} />
-                    {emailCooldown > 0 ? `Resend (${emailCooldown}s)` : "Resend Code"}
+                    {emailCooldown > 0 ? pt("profile.resend_v0_s", {v0: emailCooldown}) : pt("profile.resend_code")}
                   </button>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => setEmailStep("input")}
                       className="px-3 py-2 text-xs font-semibold text-gray-600 hover:text-gray-900"
-                    >
-                      Back
-                    </button>
+                    >{pt("booking.back")}</button>
                     <button
                       type="button"
                       onClick={handleVerifyEmailOtp}
                       disabled={emailLoading || emailOtp.length !== 6}
                       className="px-5 py-2.5 bg-[#D95B2F] hover:bg-[#C84F27] text-white text-xs font-bold rounded-xl transition-colors shadow-sm disabled:opacity-50 flex items-center gap-1.5 font-sans active:scale-95"
                     >
-                      {emailLoading ? <Loader2 size={13} className="animate-spin" /> : <ShieldCheck size={14} />}
-                      Verify &amp; Update
-                    </button>
+                      {emailLoading ? <Loader2 size={13} className="animate-spin" /> : <ShieldCheck size={14} />}{pt("profile.verify_update")}</button>
                   </div>
                 </div>
               </div>
@@ -1639,13 +1563,13 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                 <Phone size={20} />
               </div>
               <div>
-                <DialogTitle className="text-lg font-bold text-gray-900 font-sans">Change Phone Number</DialogTitle>
+                <DialogTitle className="text-lg font-bold text-gray-900 font-sans">{pt("profile.change_phone_number")}</DialogTitle>
                 <DialogDescription className="text-xs text-gray-500 font-sans">
                   {phoneStep === "input"
                     ? selectedPhoneCountry.code === "IN"
-                      ? "Enter your 10-digit Indian mobile number."
-                      : `Enter your ${selectedPhoneCountry.name} mobile number.`
-                    : `Verification code sent to your registered email (${patient.email})`}
+                      ? pt("profile.enter_your_10_digit_indian_mobile_number")
+                      : pt("profile.enter_your_v0_mobile_number", {v0: patientText(selectedPhoneCountry.name)})
+                    : pt("profile.verification_code_sent_to_your_registered_email_v0", {v0: patient.email})}
                 </DialogDescription>
               </div>
             </div>
@@ -1654,8 +1578,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
               <div className="space-y-4 pt-2">
                 {/* Mobile Number with country code auto-inherited from account creation */}
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-gray-600 block">
-                    Mobile Number ({selectedPhoneCountry.name})
+                  <label className="text-xs font-bold text-gray-600 block">{pt("profile.mobile_number")}{patientText(selectedPhoneCountry.name)})
                   </label>
                   <div className="flex items-center gap-2">
                     <div className="flex items-center gap-1.5 px-3 py-2.5 bg-gray-100 border border-gray-300 rounded-xl text-sm font-bold text-gray-700 select-none shrink-0 font-sans">
@@ -1678,12 +1601,12 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                   </div>
                   <p className="text-[11px] text-gray-400 font-sans">
                     {selectedPhoneCountry.code === "IN"
-                      ? `Must start with 6, 7, 8, or 9 (${newPhone.length}/10 digits).`
-                      : `${selectedPhoneCountry.localFormat} after ${selectedPhoneCountry.dial} (${newPhone.length}/${selectedPhoneCountry.maxLength} digits).`}
+                      ? pt("profile.must_start_with_6_7_8_or_9_v0_10_digits", {v0: newPhone.length})
+                      : pt("profile.v0_after_v1_v2_v3_digits", {v0: selectedPhoneCountry.localFormat, v1: selectedPhoneCountry.dial, v2: newPhone.length, v3: selectedPhoneCountry.maxLength})}
                   </p>
                   {phoneError && (
                     <p className="text-xs font-medium text-red-600 flex items-center gap-1.5 font-sans">
-                      <AlertCircle size={13} /> {phoneError}
+                      <AlertCircle size={13} /> {patientText(phoneError)}
                     </p>
                   )}
                 </div>
@@ -1693,39 +1616,33 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                     type="button"
                     onClick={() => setShowPhoneModal(false)}
                     className="px-4 py-2.5 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-100 transition-colors font-sans cursor-pointer"
-                  >
-                    Cancel
-                  </button>
+                  >{pt("btn.cancel")}</button>
                   <button
                     type="button"
                     onClick={handleRequestPhoneOtp}
                     disabled={phoneLoading || !validatePatientPhone(newPhone, phoneCountryCode).valid}
                     className="px-5 py-2.5 bg-[#D95B2F] hover:bg-[#C84F27] text-white text-xs font-bold rounded-xl transition-colors shadow-sm disabled:opacity-50 flex items-center gap-1.5 font-sans active:scale-95 cursor-pointer"
                   >
-                    {phoneLoading ? <Loader2 size={13} className="animate-spin" /> : null}
-                    Send Verification Code
-                  </button>
+                    {phoneLoading ? <Loader2 size={13} className="animate-spin" /> : null}{pt("profile.send_verification_code")}</button>
                 </div>
               </div>
             ) : (
               <div className="space-y-4 pt-2">
                 <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5 text-xs text-emerald-900 space-y-1 font-sans">
                   <p>
-                    <span className="font-bold">Email Verification Code Sent:</span> A 6-digit verification code has been sent to your registered email{" "}
-                    <strong className="font-semibold underline">{patient.email}</strong> to verify updating your phone number to{" "}
+                    <span className="font-bold">{pt("profile.email_verification_code_sent")}</span>{" "}{pt("profile.a_6_digit_verification_code_has_been_sent_to_your_registered_email")}{" "}
+                    <strong className="font-semibold underline">{patient.email}</strong>{" "}{pt("profile.to_verify_updating_your_phone_number_to")}{" "}
                     <strong className="font-mono font-bold">
                       {validatePatientPhone(newPhone, phoneCountryCode).valid
                         ? (validatePatientPhone(newPhone, phoneCountryCode) as any).e164
                         : `${selectedPhoneCountry.dial} ${newPhone}`}
                     </strong>.
                   </p>
-                  <p className="text-[11px] text-emerald-700">The verification code expires in 10 minutes.</p>
+                  <p className="text-[11px] text-emerald-700">{pt("profile.the_verification_code_expires_in_10_minutes")}</p>
                 </div>
 
                 <div className="space-y-2 text-center sm:text-left">
-                  <label className="text-xs font-bold text-gray-600 uppercase tracking-wider block font-sans">
-                    Enter 6-Digit Verification Code
-                  </label>
+                  <label className="text-xs font-bold text-gray-600 uppercase tracking-wider block font-sans">{pt("profile.enter_6_digit_verification_code")}</label>
                   <div className="flex justify-center sm:justify-start">
                     <InputOTP maxLength={6} value={phoneOtp} onChange={setPhoneOtp}>
                       <InputOTPGroup>
@@ -1745,7 +1662,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
 
                 {phoneError && (
                   <p className="text-xs font-medium text-red-600 flex items-center gap-1.5 font-sans">
-                    <AlertCircle size={13} /> {phoneError}
+                    <AlertCircle size={13} /> {patientText(phoneError)}
                   </p>
                 )}
 
@@ -1757,25 +1674,21 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                     className="px-3.5 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold rounded-xl transition-colors disabled:opacity-60 flex items-center gap-1.5 font-sans"
                   >
                     <RotateCcw size={13} />
-                    {phoneCooldown > 0 ? `Resend (${phoneCooldown}s)` : "Resend Code"}
+                    {phoneCooldown > 0 ? pt("profile.resend_v0_s", {v0: phoneCooldown}) : pt("profile.resend_code")}
                   </button>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => setPhoneStep("input")}
                       className="px-3 py-2 text-xs font-semibold text-gray-600 hover:text-gray-900"
-                    >
-                      Back
-                    </button>
+                    >{pt("booking.back")}</button>
                     <button
                       type="button"
                       onClick={handleVerifyPhoneOtp}
                       disabled={phoneLoading || phoneOtp.length !== 6}
                       className="px-5 py-2.5 bg-[#D95B2F] hover:bg-[#C84F27] text-white text-xs font-bold rounded-xl transition-colors shadow-sm disabled:opacity-50 flex items-center gap-1.5 font-sans active:scale-95"
                     >
-                      {phoneLoading ? <Loader2 size={13} className="animate-spin" /> : <ShieldCheck size={14} />}
-                      Verify &amp; Update
-                    </button>
+                      {phoneLoading ? <Loader2 size={13} className="animate-spin" /> : <ShieldCheck size={14} />}{pt("profile.verify_update")}</button>
                   </div>
                 </div>
               </div>
@@ -1793,17 +1706,15 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                 <AlertCircle size={20} />
               </div>
               <div>
-                <DialogTitle className="text-lg font-bold text-gray-900" style={{ fontFamily: "'DM Sans', sans-serif" }}>Deactivate Account?</DialogTitle>
+                <DialogTitle className="text-lg font-bold text-gray-900" style={{ fontFamily: "'DM Sans', sans-serif" }}>{pt("profile.deactivate_account")}</DialogTitle>
               </div>
             </div>
 
-            <DialogDescription className="text-sm text-gray-600 leading-relaxed">
-              Your account will be temporarily deactivated. You will not be able to access the Patient Portal until you reactivate your account.
-            </DialogDescription>
+            <DialogDescription className="text-sm text-gray-600 leading-relaxed">{pt("profile.your_account_will_be_temporarily_deactivated_you_will_not_be_able_to_access_the_patie")}</DialogDescription>
 
             {deactivateError && (
               <p className="text-xs font-medium text-red-600 flex items-center gap-1.5">
-                <AlertCircle size={13} /> {deactivateError}
+                <AlertCircle size={13} /> {patientText(deactivateError)}
               </p>
             )}
 
@@ -1813,18 +1724,14 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                 onClick={() => setShowDeactivateModal(false)}
                 disabled={deactivating}
                 className="px-4 py-2.5 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-100 transition-colors"
-              >
-                Cancel
-              </button>
+              >{pt("btn.cancel")}</button>
               <button
                 type="button"
                 onClick={handleDeactivateAccount}
                 disabled={deactivating}
                 className="px-5 py-2.5 rounded-xl bg-[#D95B2F] hover:bg-amber-700 text-xs font-bold text-white transition-colors flex items-center gap-1.5 shadow-sm active:scale-95 disabled:opacity-50"
               >
-                {deactivating ? <Loader2 size={13} className="animate-spin" /> : null}
-                Deactivate Account
-              </button>
+                {deactivating ? <Loader2 size={13} className="animate-spin" /> : null}{pt("profile.deactivate_account_2")}</button>
             </div>
           </div>
         </DialogContent>
@@ -1839,26 +1746,22 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                 <AlertTriangle size={20} />
               </div>
               <div>
-                <DialogTitle className="text-lg font-bold text-gray-900"style={{ fontFamily: "'DM Sans', sans-serif" }}>Request Account Deletion</DialogTitle>
-                <p className="text-xs text-gray-500">Permanent data removal request</p>
+                <DialogTitle className="text-lg font-bold text-gray-900"style={{ fontFamily: "'DM Sans', sans-serif" }}>{pt("profile.request_account_deletion")}</DialogTitle>
+                <p className="text-xs text-gray-500">{pt("profile.permanent_data_removal_request")}</p>
               </div>
             </div>
 
             <DialogDescription className="text-xs sm:text-sm text-gray-600 leading-relaxed space-y-2">
-              <span className="block">
-                Before requesting account deletion, please download and save any prescriptions and medical documents you want to keep.
-              </span>
-              <span className="block pt-1 text-red-700 font-medium">
-                Once submitted, a 15-day grace period will start. During this 15-day period, you can cancel the request anytime. If not cancelled, the administrator will review and process permanent deletion.
-              </span>
+              <span className="block">{pt("profile.before_requesting_account_deletion_please_download_and_save_any_prescriptions_and_med")}</span>
+              <span className="block pt-1 text-red-700 font-medium">{pt("profile.once_submitted_a_15_day_grace_period_will_start_during_this_15_day_period_you_can_can")}</span>
             </DialogDescription>
 
             {/* Backup Download Button */}
             <div className="bg-[#fafbf9] border border-gray-200/80 rounded-2xl p-4 space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-0.5">
-                  <p className="text-xs font-bold text-gray-900">Backup Medical Attachments</p>
-                  <p className="text-[11px] text-gray-500">Original prescription attachments &amp; uploaded documents.</p>
+                  <p className="text-xs font-bold text-gray-900">{pt("profile.backup_medical_attachments")}</p>
+                  <p className="text-[11px] text-gray-500">{pt("profile.original_prescription_attachments_uploaded_documents")}</p>
                 </div>
                 <button
                   type="button"
@@ -1867,18 +1770,18 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                   className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold text-white bg-[#2d6a4f] hover:bg-[#245640] transition-colors shadow-sm disabled:opacity-50 shrink-0 active:scale-95"
                 >
                   {exportLoading ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
-                  {exportLoading ? "Preparing Download..." : "Download All Data (.zip)"}
+                  {exportLoading ? pt("profile.preparing_download") : pt("profile.download_all_data_zip")}
                 </button>
               </div>
 
               {exportSuccess && (
                 <p className="text-xs font-medium text-emerald-700 flex items-center gap-1.5">
-                  <CheckCircle2 size={13} /> {exportSuccess}
+                  <CheckCircle2 size={13} /> {patientText(exportSuccess)}
                 </p>
               )}
               {exportError && (
                 <p className="text-xs font-medium text-red-600 flex items-center gap-1.5">
-                  <AlertCircle size={13} /> {exportError}
+                  <AlertCircle size={13} /> {patientText(exportError)}
                 </p>
               )}
             </div>
@@ -1886,18 +1789,14 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
             {deleteSuccess ? (
               <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 space-y-1">
                 <p className="font-bold flex items-center gap-1.5">
-                  <CheckCircle2 size={14} className="text-emerald-700" />
-                  Your account deletion request has been submitted. You have 15 days to cancel this request.
-                </p>
-                <p className="text-[11px] text-emerald-700">
-                  You can cancel this request at any time during the 15-day grace period from your Patient Profile.
-                </p>
+                  <CheckCircle2 size={14} className="text-emerald-700" />{pt("profile.your_account_deletion_request_has_been_submitted_you_have_15_days_to_cancel_this_requ")}</p>
+                <p className="text-[11px] text-emerald-700">{pt("profile.you_can_cancel_this_request_at_any_time_during_the_15_day_grace_period_from_your_pati")}</p>
               </div>
             ) : (
               <>
                 {deleteError && (
                   <p className="text-xs font-medium text-red-600 flex items-center gap-1.5">
-                    <AlertCircle size={13} /> {deleteError}
+                    <AlertCircle size={13} /> {patientText(deleteError)}
                   </p>
                 )}
 
@@ -1907,18 +1806,14 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                     onClick={() => setShowDeleteModal(false)}
                     disabled={submittingDelete}
                     className="px-4 py-2.5 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-100 transition-colors cursor-pointer"
-                  >
-                    Cancel
-                  </button>
+                  >{pt("btn.cancel")}</button>
                   <button
                     type="button"
                     onClick={handleSendDeletionRequest}
                     disabled={submittingDelete}
                     className="px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-xs font-bold text-white transition-colors flex items-center gap-1.5 shadow-sm active:scale-95 disabled:opacity-50 cursor-pointer"
                   >
-                    {submittingDelete ? <Loader2 size={13} className="animate-spin" /> : null}
-                    Send Deletion Request
-                  </button>
+                    {submittingDelete ? <Loader2 size={13} className="animate-spin" /> : null}{pt("profile.send_deletion_request")}</button>
                 </div>
               </>
             )}
@@ -1935,21 +1830,17 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                 <CheckCircle2 size={20} />
               </div>
               <div>
-                <DialogTitle className="text-lg font-bold text-gray-900 font-sans">
-                  Cancel Deletion Request?
-                </DialogTitle>
-                <p className="text-xs text-gray-500 font-sans">Keep your patient account active</p>
+                <DialogTitle className="text-lg font-bold text-gray-900 font-sans">{pt("profile.cancel_deletion_request")}</DialogTitle>
+                <p className="text-xs text-gray-500 font-sans">{pt("profile.keep_your_patient_account_active")}</p>
               </div>
             </div>
 
-            <DialogDescription className="text-xs sm:text-sm text-gray-600 leading-relaxed font-sans">
-              Your account deletion request will be cancelled and your account will remain active.
-            </DialogDescription>
+            <DialogDescription className="text-xs sm:text-sm text-gray-600 leading-relaxed font-sans">{pt("profile.your_account_deletion_request_will_be_cancelled_and_your_account_will_remain_active")}</DialogDescription>
 
             {cancelError && (
               <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs font-medium text-red-700 flex items-center gap-2 font-sans">
                 <AlertCircle size={14} className="shrink-0" />
-                <span>{cancelError}</span>
+                <span>{patientText(cancelError)}</span>
               </div>
             )}
 
@@ -1959,18 +1850,14 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
                 onClick={() => setShowCancelModal(false)}
                 disabled={cancellingDeletion}
                 className="px-4 py-2.5 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-100 transition-colors font-sans cursor-pointer"
-              >
-                Keep Deletion Request
-              </button>
+              >{pt("profile.keep_deletion_request")}</button>
               <button
                 type="button"
                 onClick={handleCancelDeletionRequest}
                 disabled={cancellingDeletion}
                 className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-xs font-bold text-white transition-colors flex items-center gap-1.5 shadow-sm active:scale-95 disabled:opacity-50 font-sans cursor-pointer"
               >
-                {cancellingDeletion ? <Loader2 size={13} className="animate-spin" /> : null}
-                Cancel Deletion Request
-              </button>
+                {cancellingDeletion ? <Loader2 size={13} className="animate-spin" /> : null}{pt("profile.cancel_deletion_request_2")}</button>
             </div>
           </div>
         </DialogContent>

@@ -1,3 +1,4 @@
+import { pt, patientText, usePatientLanguage } from "@/lib/patient-i18n";
 import React, { useState, useRef, useEffect } from "react";
 import { Camera, Upload, Loader2, AlertCircle, X } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -18,6 +19,7 @@ export function MedicalDocumentUploader({
   className = "",
   maxSizeMB = 10,
 }: MedicalDocumentUploaderProps) {
+  usePatientLanguage();
   const [isOpen, setIsOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -130,7 +132,7 @@ export function MedicalDocumentUploader({
         <div className="mb-3 p-3 bg-red-50 border border-red-200 text-xs font-medium text-red-600 rounded-xl flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <AlertCircle size={15} className="shrink-0 text-red-500" />
-            <span>{errorMsg}</span>
+            <span>{patientText(errorMsg)}</span>
           </div>
           <button
             type="button"
@@ -156,7 +158,7 @@ export function MedicalDocumentUploader({
             ) : (
               <Upload size={16} />
             )}
-            <span>{isUploading ? "Uploading…" : "Upload Document"}</span>
+            <span>{isUploading ? pt("booking.uploading") : pt("documents.upload_document")}</span>
           </button>
 
           {/* Book Appointment-Style Application Modal */}
@@ -185,14 +187,12 @@ export function MedicalDocumentUploader({
                       {/* <p className="text-white/90 sm:text-white/80 text-[11px] sm:text-xs font-normal sm:font-medium tracking-wide sm:tracking-wider">
                         Upload or capture your medical documents
                       </p> */}
-                      <h2 className="text-white font-bold text-lg sm:text-xl md:text-2xl leading-tight mt-0.5 sm:mt-0">
-                        Medical Documents
-                      </h2>
+                      <h2 className="text-white font-bold text-lg sm:text-xl md:text-2xl leading-tight mt-0.5 sm:mt-0">{pt("booking.medical_documents")}</h2>
                     </div>
                     <button
                       type="button"
                       onClick={() => setIsOpen(false)}
-                      aria-label="Close modal"
+                      aria-label={pt("documents.close_modal")}
                       className="w-9 h-9 rounded-full sm:rounded-xl bg-white/20 sm:bg-white/10 hover:bg-white/30 sm:hover:bg-white/20 flex items-center justify-center text-white transition-colors cursor-pointer shrink-0"
                     >
                       <X size={18} strokeWidth={2} />
@@ -214,18 +214,10 @@ export function MedicalDocumentUploader({
                           <Camera size={26} className="sm:hidden" strokeWidth={1.8} />
                           <Camera size={32} className="hidden sm:block sm:w-8 sm:h-8 md:w-9 md:h-9" />
                         </div>
-                        <p className="sm:hidden text-[13px] font-bold text-gray-900 group-hover:text-[#D95B2F] transition-colors leading-snug">
-                          Take Photo
-                        </p>
-                        <p className="hidden sm:block text-lg sm:text-xl font-bold text-gray-900 group-hover:text-[#D95B2F] transition-colors mb-1">
-                          Take Photo
-                        </p>
-                        <p className="sm:hidden text-[10px] text-gray-500 mt-1 leading-tight max-w-[120px]">
-                          Capture a medical document
-                        </p>
-                        <p className="hidden sm:block text-xs sm:text-sm text-gray-500 leading-relaxed max-w-[200px]">
-                          Capture a medical document
-                        </p>
+                        <p className="sm:hidden text-[13px] font-bold text-gray-900 group-hover:text-[#D95B2F] transition-colors leading-snug">{pt("documents.take_photo")}</p>
+                        <p className="hidden sm:block text-lg sm:text-xl font-bold text-gray-900 group-hover:text-[#D95B2F] transition-colors mb-1">{pt("documents.take_photo")}</p>
+                        <p className="sm:hidden text-[10px] text-gray-500 mt-1 leading-tight max-w-[120px]">{pt("documents.capture_a_medical_document")}</p>
+                        <p className="hidden sm:block text-xs sm:text-sm text-gray-500 leading-relaxed max-w-[200px]">{pt("documents.capture_a_medical_document")}</p>
                       </button>
 
                       {/* RIGHT: Upload Document */}
@@ -239,24 +231,16 @@ export function MedicalDocumentUploader({
                           <Upload size={26} className="sm:hidden" strokeWidth={1.8} />
                           <Upload size={32} className="hidden sm:block sm:w-8 sm:h-8 md:w-9 md:h-9" />
                         </div>
-                        <p className="sm:hidden text-[13px] font-bold text-gray-900 leading-snug">
-                          Upload Document
-                        </p>
-                        <p className="hidden sm:block text-lg sm:text-xl font-bold text-gray-900 transition-colors mb-1">
-                          Upload
-                        </p>
-                        <p className="sm:hidden text-[10px] text-gray-500 mt-1 leading-tight max-w-[120px]">
-                          Choose a document from your device
-                        </p>
-                        <p className="hidden sm:block text-xs sm:text-sm text-gray-500 leading-relaxed max-w-[200px]">
-                          Choose a document from your device
-                        </p>
+                        <p className="sm:hidden text-[13px] font-bold text-gray-900 leading-snug">{pt("documents.upload_document")}</p>
+                        <p className="hidden sm:block text-lg sm:text-xl font-bold text-gray-900 transition-colors mb-1">{pt("profile.upload")}</p>
+                        <p className="sm:hidden text-[10px] text-gray-500 mt-1 leading-tight max-w-[120px]">{pt("documents.choose_a_document_from_your_device")}</p>
+                        <p className="hidden sm:block text-xs sm:text-sm text-gray-500 leading-relaxed max-w-[200px]">{pt("documents.choose_a_document_from_your_device")}</p>
                       </button>
                     </div>
 
                     {errorMsg && (
                       <p className="text-xs text-red-600 mt-3 text-center font-medium">
-                        {errorMsg}
+                        {patientText(errorMsg)}
                       </p>
                     )}
                   </div>
@@ -288,12 +272,12 @@ export function MedicalDocumentUploader({
               )}
             </div>
             <p className="text-xs sm:text-sm font-bold text-gray-900 group-hover:text-[#D95B2F] transition-colors leading-tight">
-              <span className="sm:hidden">Take Photo</span>
-              <span className="hidden sm:inline">📷 Take Photo</span>
+              <span className="sm:hidden">{pt("documents.take_photo")}</span>
+              <span className="hidden sm:inline">{pt("portal.take_photo")}</span>
             </p>
             <p className="text-[10px] sm:text-xs text-gray-500 mt-0.5 text-center leading-tight">
-              <span className="sm:hidden">Capture document</span>
-              <span className="hidden sm:inline">Capture a medical document</span>
+              <span className="sm:hidden">{pt("documents.capture_document")}</span>
+              <span className="hidden sm:inline">{pt("documents.capture_a_medical_document")}</span>
             </p>
           </button>
 
@@ -314,12 +298,12 @@ export function MedicalDocumentUploader({
               )}
             </div>
             <p className="text-xs sm:text-sm font-bold text-gray-900 transition-colors leading-tight">
-              <span className="sm:hidden">Upload Document</span>
-              <span className="hidden sm:inline">📄 Upload Document</span>
+              <span className="sm:hidden">{pt("documents.upload_document")}</span>
+              <span className="hidden sm:inline">{pt("documents.upload_document_2")}</span>
             </p>
             <p className="text-[10px] sm:text-xs text-gray-500 mt-0.5 text-center leading-tight">
-              <span className="sm:hidden">Choose from device</span>
-              <span className="hidden sm:inline">Choose from your device</span>
+              <span className="sm:hidden">{pt("documents.choose_from_device")}</span>
+              <span className="hidden sm:inline">{pt("documents.choose_from_your_device")}</span>
             </p>
           </button>
         </div>

@@ -1,3 +1,4 @@
+import { usePatientLanguage } from "@/lib/patient-i18n";
 import React, { useEffect, useRef } from "react";
 import { FileText } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -18,6 +19,7 @@ export function DocumentThumbnailStrip({
   compareMode = false,
   compareBId = null,
 }: DocumentThumbnailStripProps) {
+  usePatientLanguage();
   const itemRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
 
   useEffect(() => {

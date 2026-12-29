@@ -1,3 +1,4 @@
+import { pt, usePatientLanguage } from "@/lib/patient-i18n";
 import React, { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
@@ -14,6 +15,7 @@ export function ProfileImageLightbox({
   alt = "Profile picture",
   onClose,
 }: ProfileImageLightboxProps) {
+  usePatientLanguage();
   useEffect(() => {
     if (!src) return;
 
@@ -35,7 +37,7 @@ export function ProfileImageLightbox({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Profile image preview"
+      aria-label={pt("public.profile_image_preview")}
       onClick={(e) => {
         e.stopPropagation();
         onClose();
@@ -53,7 +55,7 @@ export function ProfileImageLightbox({
         />
         <button
           type="button"
-          aria-label="Close preview"
+          aria-label={pt("public.close_preview")}
           onClick={(e) => {
             e.stopPropagation();
             onClose();

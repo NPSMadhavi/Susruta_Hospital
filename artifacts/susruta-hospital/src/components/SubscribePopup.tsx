@@ -1,3 +1,5 @@
+import { patientError } from '@/lib/patient-feedback';
+import { pt, patientText, usePatientLanguage } from "@/lib/patient-i18n";
 import React, { useEffect, useState, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, Bell, CheckCircle2, Leaf, AlertCircle, ChevronDown, Search } from "lucide-react";
@@ -76,6 +78,7 @@ const COUNTRIES = [
 
 // ── Searchable Country Dropdown ───────────────────────────────
 function CountryDropdown({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  usePatientLanguage();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const dropRef = useRef<HTMLDivElement>(null);
@@ -114,7 +117,7 @@ function CountryDropdown({ value, onChange }: { value: string; onChange: (v: str
       >
         <span className="text-base leading-none">{selected?.flag ?? "🌍"}</span>
         <span className={`flex-1 ${value ? "text-foreground" : "text-muted-foreground/50"}`}>
-          {value || "Select your country"}
+          {value || pt("public.select_your_country")}
         </span>
         <ChevronDown size={14} className={`text-muted-foreground transition-transform flex-shrink-0 ${open ? "rotate-180" : ""}`} />
       </button>
@@ -138,7 +141,7 @@ function CountryDropdown({ value, onChange }: { value: string; onChange: (v: str
                   type="text"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search country…"
+                  placeholder={pt("public.search_country")}
                   className="w-full pl-7 pr-3 py-1.5 text-xs border border-border rounded-lg focus:outline-none focus:ring-1 focus:ring-[#1a3d2b]/30 bg-muted/40"
                 />
               </div>
@@ -147,7 +150,7 @@ function CountryDropdown({ value, onChange }: { value: string; onChange: (v: str
             {/* List */}
             <ul className="max-h-44 overflow-y-auto py-1">
               {filtered.length === 0 ? (
-                <li className="px-4 py-3 text-xs text-muted-foreground text-center">No countries found</li>
+                <li className="px-4 py-3 text-xs text-muted-foreground text-center">{pt("public.no_countries_found")}</li>
               ) : (
                 filtered.map((c) => (
                   <li key={c.code}>
@@ -157,7 +160,7 @@ function CountryDropdown({ value, onChange }: { value: string; onChange: (v: str
                       className={`w-full flex items-center gap-2.5 px-3.5 py-2 text-sm text-left hover:bg-primary/5 transition-colors ${value === c.name ? "bg-primary/8 font-semibold text-primary" : "text-foreground"}`}
                     >
                       <span className="text-base leading-none">{c.flag}</span>
-                      <span>{c.name}</span>
+                      <span>{patientText(c.name)}</span>
                     </button>
                   </li>
                 ))
@@ -172,6 +175,7 @@ function CountryDropdown({ value, onChange }: { value: string; onChange: (v: str
 
 // ── Main Popup ────────────────────────────────────────────────
 export function SubscribePopup() {
+  usePatientLanguage();
   const [visible, setVisible] = useState(false);
   const [form, setForm] = useState({ name: "", phone: "", email: "", country: "India" });
   const [loading, setLoading] = useState(false);
@@ -234,7 +238,7 @@ export function SubscribePopup() {
       sessionStorage.setItem(STORAGE_KEY, "1");
       setTimeout(() => setVisible(false), 3500);
     } catch (err: any) {
-      setError(err.message || "Something went wrong. Please try again.");
+      setError(patientError(err.message || "Something went wrong. Please try again.", err));
     } finally {
       setLoading(false);
     }
@@ -278,15 +282,11 @@ export function SubscribePopup() {
                     <Bell size={18} className="text-[#D4AF37]" />
                   </div>
                   <div>
-                    <p className="text-[#D4AF37] text-xs font-semibold tracking-wider uppercase">Coming Soon</p>
-                    <h2 className="text-white font-serif font-bold text-lg leading-snug">
-                      Online Services Launching Soon!
-                    </h2>
+                    <p className="text-[#D4AF37] text-xs font-semibold tracking-wider uppercase">{pt("public.coming_soon")}</p>
+                    <h2 className="text-white font-serif font-bold text-lg leading-snug">{pt("public.online_services_launching_soon")}</h2>
                   </div>
                 </div>
-                <p className="text-white/70 text-sm leading-relaxed">
-                  Our online appointment booking, patient portal, and other digital healthcare services are on their way. Subscribe now and be the first to know the moment they go live.
-                </p>
+                <p className="text-white/70 text-sm leading-relaxed">{pt("public.our_online_appointment_booking_patient_portal_and_other_digital_healthcare_services_a")}</p>
               </div>
 
               {/* Body */}
@@ -300,22 +300,18 @@ export function SubscribePopup() {
                     <div className="w-14 h-14 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-3">
                       <CheckCircle2 size={28} className="text-green-600" />
                     </div>
-                    <h3 className="font-serif font-bold text-foreground text-lg mb-1">You're on the list!</h3>
-                    <p className="text-muted-foreground text-sm">
-                      Thank you for subscribing. We'll send you an update as soon as our services are ready. 🙏
-                    </p>
+                    <h3 className="font-serif font-bold text-foreground text-lg mb-1">{pt("public.you_re_on_the_list")}</h3>
+                    <p className="text-muted-foreground text-sm">{pt("public.thank_you_for_subscribing_we_ll_send_you_an_update_as_soon_as_our_services_are_ready")}</p>
                   </motion.div>
                 ) : (
                   <form onSubmit={submit} className="space-y-3">
                     <div className="flex items-center gap-2 text-xs text-muted-foreground mb-1">
-                      <Leaf size={12} className="text-[#1a3d2b]" />
-                      Stay connected with Susruta Hospital
-                    </div>
+                      <Leaf size={12} className="text-[#1a3d2b]" />{pt("public.stay_connected_with_susruta_hospital")}</div>
 
                     <input
                       required
                       type="text"
-                      placeholder="Your full name"
+                      placeholder={pt("auth.your_full_name")}
                       value={form.name}
                       onChange={set("name")}
                       className={inputCls}
@@ -323,7 +319,7 @@ export function SubscribePopup() {
                     <input
                       required
                       type="tel"
-                      placeholder="Phone number"
+                      placeholder={pt("booking.phone_number")}
                       value={form.phone}
                       onChange={set("phone")}
                       className={inputCls}
@@ -331,7 +327,7 @@ export function SubscribePopup() {
                     <input
                       required
                       type="email"
-                      placeholder="Email address"
+                      placeholder={pt("public.email_address")}
                       value={form.email}
                       onChange={set("email")}
                       className={inputCls}
@@ -344,14 +340,13 @@ export function SubscribePopup() {
                       />
                       {detectedCountry && form.country === detectedCountry && (
                         <p className="text-[10px] text-muted-foreground/60 mt-1 pl-1 flex items-center gap-1">
-                          <span>📍</span> Auto-detected from your location
-                        </p>
+                          <span>📍</span>{" "}{pt("public.auto_detected_from_your_location")}</p>
                       )}
                     </div>
 
                     {error && (
                       <div className="flex items-center gap-2 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 text-sm text-red-700">
-                        <AlertCircle size={14} className="flex-shrink-0" /> {error}
+                        <AlertCircle size={14} className="flex-shrink-0" /> {patientText(error)}
                       </div>
                     )}
 
@@ -361,9 +356,9 @@ export function SubscribePopup() {
                       className="w-full bg-[#1a3d2b] text-white font-bold py-3 rounded-2xl hover:bg-[#1a3d2b]/90 transition-colors disabled:opacity-60 flex items-center justify-center gap-2 text-sm"
                     >
                       {loading ? (
-                        <><span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> Subscribing…</>
+                        <><span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />{" "}{pt("public.subscribing")}</>
                       ) : (
-                        <><Bell size={15} /> Notify Me When Live</>
+                        <><Bell size={15} />{" "}{pt("public.notify_me_when_live")}</>
                       )}
                     </button>
 
@@ -371,9 +366,7 @@ export function SubscribePopup() {
                       type="button"
                       onClick={dismiss}
                       className="w-full text-center text-xs text-muted-foreground hover:text-foreground transition-colors py-1"
-                    >
-                      No thanks, I'll check back later
-                    </button>
+                    >{pt("public.no_thanks_i_ll_check_back_later")}</button>
                   </form>
                 )}
               </div>

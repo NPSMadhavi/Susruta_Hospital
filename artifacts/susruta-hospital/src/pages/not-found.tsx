@@ -1,3 +1,4 @@
+import { pt, usePatientLanguage } from "@/lib/patient-i18n";
 import { useEffect } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { AlertCircle } from "lucide-react";
@@ -9,6 +10,7 @@ function isStaticPagePath(pathname: string) {
 }
 
 export default function NotFound() {
+  usePatientLanguage();
   useEffect(() => {
     const pathname = window.location.pathname;
     if (isStaticPagePath(pathname)) {
@@ -30,12 +32,10 @@ export default function NotFound() {
         <CardContent className="pt-6">
           <div className="flex mb-4 gap-2">
             <AlertCircle className="h-8 w-8 text-red-500" />
-            <h1 className="text-2xl font-bold text-gray-900">404 Page Not Found</h1>
+            <h1 className="text-2xl font-bold text-gray-900">{pt("public.404_page_not_found")}</h1>
           </div>
 
-          <p className="mt-4 text-sm text-gray-600">
-            Did you forget to add the page to the router?
-          </p>
+          <p className="mt-4 text-sm text-gray-600">{pt("public.did_you_forget_to_add_the_page_to_the_router")}</p>
         </CardContent>
       </Card>
     </div>

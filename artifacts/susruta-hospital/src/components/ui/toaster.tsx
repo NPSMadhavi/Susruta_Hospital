@@ -1,4 +1,5 @@
 import { useToast } from "@/hooks/use-toast"
+import { isPatientInterface, patientText, usePatientLanguage } from '@/lib/patient-i18n';
 import {
   Toast,
   ToastClose,
@@ -9,21 +10,22 @@ import {
 } from "@/components/ui/toast"
 
 export function Toaster() {
+  usePatientLanguage();
   const { toasts } = useToast()
 
   return (
-    <ToastProvider>
+    <ToastProvider label={patientText('Notifications')}>
       {toasts.map(function ({ id, title, description, action, ...props }) {
         return (
           <Toast key={id} {...props}>
             <div className="grid gap-1">
-              {title && <ToastTitle>{title}</ToastTitle>}
+              {title && <ToastTitle>{typeof title === 'string' ? patientText(title) : title}</ToastTitle>}
               {description && (
-                <ToastDescription>{description}</ToastDescription>
+                <ToastDescription>{typeof description === 'string' ? patientText(description) : description}</ToastDescription>
               )}
             </div>
             {action}
-            <ToastClose />
+            <ToastClose aria-label={isPatientInterface() ? patientText('Close') : undefined} />
           </Toast>
         )
       })}

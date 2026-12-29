@@ -1,3 +1,6 @@
+import { patientError } from '@/lib/patient-feedback';
+import { patientLocale, pt, patientText, usePatientLanguage } from "@/lib/patient-i18n";
+
 import React, { useEffect, useState, useRef, useCallback } from "react";
 import { useLocation } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
@@ -28,7 +31,7 @@ import { NotificationBell } from "@/components/portal/NotificationBell";
 import { RescheduleModal, type RescheduleTargetItem } from "@/components/portal/RescheduleModal";
 import { normalizeAppointmentStatus } from "@/lib/appointment-status";
 import { MedicalDocumentUploader } from "@/components/MedicalDocumentUploader";
-import { AdminPagination } from "@/components/admin/AdminPagination";
+import { AdminPagination } from "@/components/portal/PatientPagination";
 import { extractDigitalPrescriptionData, parseMedicinesFromNotes } from "@/pages/doctor/appointments";
 import { downloadFileDirectly, downloadPrescriptionPdf, type PrintPrescriptionData } from "@/lib/prescription-download";
 import { MAX_DONATION_INPUT_LENGTH, sanitizeDonationAmountInput, validateDonationAmount } from "@/lib/donation-validation";
@@ -116,9 +119,13 @@ function paginatePortalItems<T>(items: T[], requestedPage: number, pageSize: num
   return { page, items: items.slice((page - 1) * pageSize, page * pageSize) };
 }
 function fmtDate(d: string) {
-  return new Date(d + "T00:00:00+05:30").toLocaleDateString("en-IN", { timeZone: IST, weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  return new Date(d + "T00:00:00+05:30").toLocaleDateString(patientLocale("en-IN"), { timeZone: IST, weekday: "long", day: "numeric", month: "long", year: "numeric" });
 }
 function fmtDateShort(d: string) {
+  return new Date(d + "T00:00:00+05:30").toLocaleDateString(patientLocale("en-IN"), { timeZone: IST, day: "numeric", month: "short", year: "numeric" });
+}
+// Clinical exports and their filenames retain the original English date format.
+function fmtPrescriptionDate(d: string) {
   return new Date(d + "T00:00:00+05:30").toLocaleDateString("en-IN", { timeZone: IST, day: "numeric", month: "short", year: "numeric" });
 }
 function cleanDoctorNotes(rawNotes: string | null | undefined): string {
@@ -187,7 +194,7 @@ function playChime() {
 
 const STATUS_CONFIG: Record<string, { label: string; cls: string; }> = {
   pending:             { label: "Pending",             cls: "bg-yellow-100 text-yellow-800 border-yellow-300" },
-  confirmed:           { label: "Pending",             cls: "bg-yellow-100 text-yellow-800 border-yellow-300" },
+  confirmed:           { label: "Confirmed",           cls: "bg-yellow-100 text-yellow-800 border-yellow-300" },
   rescheduled:         { label: "Rescheduled",         cls: "bg-orange-100 text-orange-800 border-orange-300" },
   reschedule_proposed: { label: "Rescheduled",         cls: "bg-orange-100 text-orange-800 border-orange-300" },
   reschedule_accepted: { label: "Reschedule Accepted", cls: "bg-purple-100 text-purple-800 border-purple-300" },
@@ -236,6 +243,7 @@ function appointmentTime(item: AppointmentItem) {
 }
 
 function AppointmentStatus({ status }: { status: string }) {
+  usePatientLanguage();
   const normalized = normalizeAppointmentStatus(status);
   const cfg = STATUS_CONFIG[normalized];
   const label = cfg?.label || normalized.replace(/_/g, " ");
@@ -245,7 +253,7 @@ function AppointmentStatus({ status }: { status: string }) {
       "inline-flex min-w-[60px] items-center justify-center gap-1 rounded-full border px-3 py-1 text-[12px] font-bold leading-[13px] capitalize shrink-0",
       cls
     )}>
-      {label}
+      {patientText(label)}
     </span>
   );
 }
@@ -275,6 +283,7 @@ function RescheduleProposalChoiceCard({
   item: AppointmentItem;
   onChosen: () => void;
 }) {
+  usePatientLanguage();
   const options = parseRescheduleOptions(item);
   const [loadingChoice, setLoadingChoice] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -286,7 +295,7 @@ function RescheduleProposalChoiceCard({
       await patientApi.chooseReschedule(item.data.id, date, time, slotId, item.type);
       onChosen();
     } catch (err: any) {
-      setError(err?.message || "Failed to confirm schedule. Please try again.");
+      setError(patientError(err?.message || "Failed to confirm schedule. Please try again.", err));
       setLoadingChoice(null);
     }
   }
@@ -303,26 +312,20 @@ function RescheduleProposalChoiceCard({
             <Calendar size={15} />
           </div>
           <div>
-            <h4 className="font-sans font-bold text-sm sm:text-base text-gray-900 leading-tight">
-              Rescheduled
-            </h4>
+            <h4 className="font-sans font-bold text-sm sm:text-base text-gray-900 leading-tight">{pt("portal.rescheduled")}</h4>
             <p className="text-[11px] text-gray-600 font-sans mt-0.5">
-              {item.type === "online" ? "Online Consultation" : "Offline Consultation"}
+              {item.type === "online" ? pt("booking.online_consultation") : pt("booking.offline_consultation")}
             </p>
           </div>
         </div>
-        <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-orange-100 text-orange-800 border border-orange-200">
-          Action Required
-        </span>
+        <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-orange-100 text-orange-800 border border-orange-200">{pt("portal.action_required")}</span>
       </div>
 
-      <p className="text-xs sm:text-sm text-gray-700 font-sans font-medium">
-        Please select one of the following schedules:
-      </p>
+      <p className="text-xs sm:text-sm text-gray-700 font-sans font-medium">{pt("portal.please_select_one_of_the_following_schedules")}</p>
 
       {error && (
         <div className="p-2.5 rounded-xl bg-white border border-gray-200 text-black text-xs font-medium">
-          {error}
+          {patientText(error)}
         </div>
       )}
 
@@ -335,8 +338,7 @@ function RescheduleProposalChoiceCard({
               className="bg-white border-2 border-orange-200 rounded-xl p-3.5 sm:p-4 flex flex-col justify-between gap-3 hover:border-orange-400 transition-all shadow-xs"
             >
               <div>
-                <span className="text-[11px] font-bold uppercase tracking-wider text-orange-700 block mb-1">
-                  Option {idx + 1}
+                <span className="text-[11px] font-bold uppercase tracking-wider text-orange-700 block mb-1">{pt("portal.option")}{" "}{idx + 1}
                 </span>
                 <p className="font-bold text-sm sm:text-base text-gray-900 font-sans">
                   {fmtDateShort(opt.date)}
@@ -355,9 +357,7 @@ function RescheduleProposalChoiceCard({
               >
                 {isCurrentLoading ? (
                   <>
-                    <Loader2 size={13} className="animate-spin shrink-0" />
-                    Confirming...
-                  </>
+                    <Loader2 size={13} className="animate-spin shrink-0" />{pt("portal.confirming")}</>
                 ) : (
                   "Select Option " + (idx + 1)
                 )}
@@ -371,7 +371,7 @@ function RescheduleProposalChoiceCard({
 }
 
 const PORTAL_ACTION_BTN_CLASS =
-  "inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 select-none h-8 w-[150px] px-2.5 rounded-lg border border-gray-200 bg-white text-[12px] font-medium leading-none text-[#D95B2F] hover:bg-[#D95B2F]/10 cursor-pointer transition-colors shadow-2xs";
+  "patient-appointment-action inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 select-none h-8 w-[150px] px-2.5 rounded-lg border border-gray-200 bg-white text-[12px] font-medium leading-none text-[#D95B2F] hover:bg-[#D95B2F]/10 cursor-pointer transition-colors shadow-2xs";
 
 function AppointmentActions({
   item,
@@ -386,6 +386,7 @@ function AppointmentActions({
   onOpenDocuments?: (documents: ViewerDocument[], initialDocId: string) => void;
   onReschedule?: (item: AppointmentItem) => void;
 }) {
+  usePatientLanguage();
   const [showDocsModal, setShowDocsModal] = useState(false);
   const online = item.type === "online" ? item.data : null;
   const hasRx = item.data.status === "completed" && hasAppointmentPrescription(item.data.prescription);
@@ -397,15 +398,15 @@ function AppointmentActions({
 
   return (
     <>
-    <div className="flex flex-row md:flex-col items-center md:items-start justify-start gap-1.5 sm:gap-2 md:gap-1.5 flex-wrap md:flex-nowrap">
+    <div className="patient-appointment-actions flex flex-row md:flex-col items-center md:items-start justify-start gap-1.5 sm:gap-2 md:gap-1.5 flex-wrap md:flex-nowrap">
       {online?.joinEnabled && (
         <button
           type="button"
           onClick={() => onJoin(online.id)}
-          className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 select-none h-8 w-[150px] px-2.5 rounded-lg bg-emerald-600 text-[12px] font-medium leading-none text-white hover:bg-emerald-700 cursor-pointer transition-colors shadow-2xs"
+          className="patient-appointment-action inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 select-none h-8 w-[150px] px-2.5 rounded-lg bg-emerald-600 text-[12px] font-medium leading-none text-white hover:bg-emerald-700 cursor-pointer transition-colors shadow-2xs"
         >
           <Video size={13} className="shrink-0" />
-          <span>Join Video Call</span>
+          <span>{pt("portal.join_video_call")}</span>
         </button>
       )}
       {canReschedule && (
@@ -415,27 +416,27 @@ function AppointmentActions({
           className={PORTAL_ACTION_BTN_CLASS}
         >
           <Calendar size={13} className="shrink-0" />
-          <span>Reschedule</span>
+          <span>{pt("portal.reschedule")}</span>
         </button>
       )}
       <button
         type="button"
         onClick={() => setShowDocsModal(true)}
-        aria-label={"View documents for " + fmtDateShort(item.date)}
+        aria-label={pt("portal.view_documents") + " " + fmtDateShort(item.date)}
         className={PORTAL_ACTION_BTN_CLASS}
       >
         <Eye size={13} className="shrink-0" />
-        <span>View Documents</span>
+        <span>{pt("portal.view_documents")}</span>
       </button>
       {hasRx && onViewPrescription && (
         <button
           type="button"
           onClick={() => onViewPrescription(item)}
-          aria-label={"View prescription for " + fmtDateShort(item.date)}
+          aria-label={pt("portal.view_prescription") + " " + fmtDateShort(item.date)}
           className={PORTAL_ACTION_BTN_CLASS}
         >
           <Eye size={13} className="shrink-0" />
-          <span>View Prescription</span>
+          <span>{pt("portal.view_prescription")}</span>
         </button>
       )}
     </div>
@@ -454,10 +455,10 @@ function AppointmentActions({
           style={{ touchAction: "auto" }}
         >
           <div className="mb-4 flex items-center justify-between gap-4 shrink-0">
-            <h3 className="font-bold text-[#20392b]">Documents · {fmtDateShort(item.date)}</h3>
+            <h3 className="font-bold text-[#20392b]">{pt("portal.documents")}{" "}{fmtDateShort(item.date)}</h3>
             <button
               onClick={() => setShowDocsModal(false)}
-              aria-label="Close documents"
+              aria-label={pt("portal.close_documents")}
               className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 transition-colors cursor-pointer"
             >
               <X size={18} />
@@ -483,7 +484,7 @@ function AppointmentActions({
                 </button>
               ))
             ) : (
-              <p className="py-4 text-gray-500 text-center">No documents attached to this appointment.</p>
+              <p className="py-4 text-gray-500 text-center">{pt("portal.no_documents_attached_to_this_appointment")}</p>
             )}
           </div>
         </div>
@@ -506,6 +507,7 @@ function AppointmentMobileCard({
   onOpenDocuments?: (documents: ViewerDocument[], initialDocId: string) => void;
   onReschedule?: (item: AppointmentItem) => void;
 }) {
+  usePatientLanguage();
   return (
     <div className="rounded-2xl border border-[#eee8e3] bg-white p-3.5 sm:p-4 space-y-2.5 shadow-2xs">
       {/* Top row: Date on left, Status on right */}
@@ -516,8 +518,8 @@ function AppointmentMobileCard({
 
       {/* Middle rows: Time and Type */}
       <div className="text-[13px] text-[#555E57] space-y-0.5">
-        <p>{appointmentTime(item)}</p>
-        <p>{item.type === "online" ? "Online Consultation" : "Offline Consultation"}</p>
+        <p>{patientText(appointmentTime(item))}</p>
+        <p>{item.type === "online" ? pt("booking.online_consultation") : pt("booking.offline_consultation")}</p>
       </div>
 
       {/* Bottom row: Right-aligned Actions */}
@@ -535,6 +537,7 @@ function NextNotifyPopup({
   doctorName: string;
   onClose: () => void;
 }) {
+  usePatientLanguage();
   useScrollLock(true);
 
   return (
@@ -561,7 +564,7 @@ function NextNotifyPopup({
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close notification"
+          aria-label={pt("portal.close_notification")}
           className="absolute top-4 right-4 p-1.5 rounded-full text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors cursor-pointer"
         >
           <X size={18} />
@@ -576,12 +579,8 @@ function NextNotifyPopup({
           <Bell size={28} className="text-[#D65A2F]" />
         </motion.div>
 
-        <h2 className="text-[24px] font-bold text-[#111827] leading-tight mb-2">
-          You&apos;re Next!
-        </h2>
-        <p className="text-[14px] text-[#64748B] leading-relaxed mb-5">
-          Your online consultation is coming up next. Please get ready and stay available.
-        </p>
+        <h2 className="text-[24px] font-bold text-[#111827] leading-tight mb-2">{pt("portal.you_re_next")}</h2>
+        <p className="text-[14px] text-[#64748B] leading-relaxed mb-5">{pt("portal.your_online_consultation_is_coming_up_next_please_get_ready_and_stay_available")}</p>
 
         <div className="bg-[#F8F9FA] rounded-2xl p-3.5 flex items-center gap-3 text-left mb-5 border border-gray-100">
           <div className="w-10 h-10 rounded-full bg-white flex items-center justify-center text-[#D65A2F] shadow-2xs shrink-0">
@@ -589,9 +588,9 @@ function NextNotifyPopup({
           </div>
           <div className="min-w-0">
             <p className="text-sm font-bold text-[#111827] truncate">
-              {doctorName || "Dr. P. Murali Krishna"}
+              {doctorName || pt("doctor.name")}
             </p>
-            <p className="text-xs text-[#64748B]">Online Consultation</p>
+            <p className="text-xs text-[#64748B]">{pt("booking.online_consultation")}</p>
           </div>
         </div>
 
@@ -599,9 +598,7 @@ function NextNotifyPopup({
           type="button"
           onClick={onClose}
           className="w-full py-3.5 rounded-xl bg-[#D65A2F] hover:bg-[#c24f27] text-white font-bold text-sm transition-colors shadow-sm cursor-pointer"
-        >
-          Got it
-        </button>
+        >{pt("portal.got_it")}</button>
       </motion.div>
     </div>
   );
@@ -612,6 +609,7 @@ function JoinPopup({ apptId, onJoin, onClose }: {
   apptId: number;
   onJoin: (id: number) => void; onClose: () => void;
 }) {
+  usePatientLanguage();
   useScrollLock(true);
 
   function handleJoin() {
@@ -638,14 +636,10 @@ function JoinPopup({ apptId, onJoin, onClose }: {
             <Video size={28} className="text-emerald-700" />
           </div>
         </div>
-        <h2 className="text-2xl font-extrabold text-gray-900 mb-2">Doctor is Ready!</h2>
-        <p className="text-gray-500 text-sm mb-6 leading-relaxed">
-          Dr. P. Murali Krishna is waiting for you. Your consultation session has begun.
-        </p>
+        <h2 className="text-2xl font-extrabold text-gray-900 mb-2">{pt("portal.doctor_is_ready")}</h2>
+        <p className="text-gray-500 text-sm mb-6 leading-relaxed">{pt("portal.dr_p_murali_krishna_is_waiting_for_you_your_consultation_session_has_begun")}</p>
         <button onClick={handleJoin}
-          className="block w-full py-4 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-2xl text-base transition-colors shadow-lg cursor-pointer">
-          Join Now
-        </button>
+          className="block w-full py-4 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-2xl text-base transition-colors shadow-lg cursor-pointer">{pt("portal.join_now")}</button>
       </motion.div>
     </div>
   );
@@ -656,6 +650,7 @@ function DirectCallPopup({ call, onJoin, onClose }: {
   onJoin: (id: number) => void;
   onClose: () => void;
 }) {
+  usePatientLanguage();
   useScrollLock(true);
 
   return (
@@ -678,17 +673,11 @@ function DirectCallPopup({ call, onJoin, onClose }: {
             <Video size={28} className="text-emerald-700" />
           </div>
         </div>
-        <h2 className="text-2xl font-extrabold text-gray-900 mb-2">Doctor is calling</h2>
-        <p className="text-gray-500 text-sm mb-6 leading-relaxed">
-          Dr. P. Murali Krishna would like to speak with you now.
-        </p>
+        <h2 className="text-2xl font-extrabold text-gray-900 mb-2">{pt("portal.doctor_is_calling")}</h2>
+        <p className="text-gray-500 text-sm mb-6 leading-relaxed">{pt("portal.dr_p_murali_krishna_would_like_to_speak_with_you_now")}</p>
         <button onClick={() => onJoin(call.id)}
-          className="block w-full py-4 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-2xl text-base transition-colors shadow-lg cursor-pointer">
-          Answer Video Call →
-        </button>
-        <button onClick={onClose} className="mt-3 text-sm font-semibold text-gray-400 hover:text-gray-600 cursor-pointer">
-          Not now
-        </button>
+          className="block w-full py-4 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-2xl text-base transition-colors shadow-lg cursor-pointer">{pt("portal.answer_video_call")}</button>
+        <button onClick={onClose} className="mt-3 text-sm font-semibold text-gray-400 hover:text-gray-600 cursor-pointer">{pt("portal.not_now")}</button>
       </motion.div>
     </div>
   );
@@ -699,6 +688,7 @@ function EmailVerificationNotice({
 }: {
   email: string; sent: boolean; sending: boolean; onResend: () => void;
 }) {
+  usePatientLanguage();
   return (
     <div role="alert" aria-live="assertive" className="border border-amber-300 bg-amber-100 rounded-2xl px-4 py-3.5 shadow-sm">
       <div className="flex flex-col sm:flex-row sm:items-center gap-3">
@@ -707,21 +697,17 @@ function EmailVerificationNotice({
             <Bell size={18} className="text-amber-700" aria-hidden="true" />
           </div>
           <div className="min-w-0">
-            <p className="text-amber-950 font-extrabold text-sm">Action required: verify your email</p>
-            <p className="text-amber-800 text-xs mt-0.5 leading-relaxed">
-              Verify <span className="font-semibold break-all">{email}</span> to unlock appointment booking and all patient portal features.
-            </p>
+            <p className="text-amber-950 font-extrabold text-sm">{pt("portal.action_required_verify_your_email")}</p>
+            <p className="text-amber-800 text-xs mt-0.5 leading-relaxed">{pt("portal.verify")}{" "}<span className="font-semibold break-all">{email}</span>{" "}{pt("portal.to_unlock_appointment_booking_and_all_patient_portal_features")}</p>
           </div>
         </div>
         {sent ? (
-          <span className="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 shrink-0">
-            Verification email sent
-          </span>
+          <span className="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 shrink-0">{pt("portal.verification_email_sent")}</span>
         ) : (
           <button onClick={onResend} disabled={sending}
             className="self-stretch sm:self-auto flex items-center justify-center gap-1.5 text-xs font-extrabold text-amber-950 bg-amber-200 hover:bg-amber-300 border border-amber-400 rounded-xl px-3.5 py-2.5 transition-colors shrink-0 disabled:opacity-60">
             {sending ? <RefreshCw size={13} className="animate-spin" /> : <Bell size={13} aria-hidden="true" />}
-            {sending ? "Sending…" : "Resend verification email"}
+            {sending ? pt("portal.sending") : pt("booking.resend_verification_email")}
           </button>
         )}
       </div>
@@ -735,6 +721,7 @@ function DonationPopup({
 }: {
   qrObjectPath: string | null; apptId: number; patientCode?: string | null; onClose: () => void;
 }) {
+  usePatientLanguage();
   const [screen, setScreen] = useState<"appeal" | "donate" | "receipt">("appeal");
   const [amount, setAmount] = useState("");
   const [lastSix, setLastSix] = useState("");
@@ -752,7 +739,7 @@ function DonationPopup({
       return;
     }
     if (lastSix.trim().length < 4) {
-      setError("Please enter at least the last 4 digits of your transaction.");
+      setError(pt("portal.please_enter_at_least_the_last_4_digits_of_your_transaction"));
       return;
     }
     setSubmitting(true);
@@ -769,7 +756,7 @@ function DonationPopup({
       setScreen("receipt");
     } catch (err: any) {
       console.error("[Donation Error]", err);
-      setError(err?.message || "Something went wrong. Please try again.");
+      setError(patientError(err?.message || "Something went wrong. Please try again.", err));
     } finally {
       setSubmitting(false);
     }
@@ -798,38 +785,28 @@ function DonationPopup({
               <button
                 onClick={onClose}
                 className="absolute top-3.5 right-3.5 sm:top-4 sm:right-4 w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white transition-colors cursor-pointer z-10"
-                aria-label="Close"
+                aria-label={pt("booking.close")}
               >
                 <X size={16} />
               </button>
               <div className="w-14 h-14 rounded-full bg-white/20 flex items-center justify-center mx-auto mb-3.5 shadow-xs">
                 <Heart size={26} className="text-white" fill="white" />
               </div>
-              <h2 className="text-xl sm:text-[22px] font-bold text-white leading-snug">
-                Your Health Was Restored.<br />Help Restore Someone Else's.
-              </h2>
+              <h2 className="text-xl sm:text-[22px] font-bold text-white leading-snug">{pt("portal.your_health_was_restored")}<br />{pt("portal.help_restore_someone_else_s")}</h2>
             </div>
             <div className="p-5 sm:p-6 space-y-3.5 sm:space-y-4 overflow-y-auto">
               <div className="border-l-4 border-gray-300 pl-4 py-1">
-                <p className="text-xs sm:text-sm text-gray-600 leading-relaxed italic font-medium">
-                  "Thousands of patients have found relief through Dr. Murali Krishna's Ayurvedic care — many of them could not afford treatment on their own."
-                </p>
+                <p className="text-xs sm:text-sm text-gray-600 leading-relaxed italic font-medium">{pt("portal.thousands_of_patients_have_found_relief_through_dr_murali_krishna_s_ayurvedic_care_ma")}</p>
               </div>
-              <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">
-                Behind every consultation is decades of knowledge, personal time, and often medicines provided at no cost to those who truly need it.
-              </p>
+              <p className="text-xs sm:text-sm text-gray-600 leading-relaxed">{pt("portal.behind_every_consultation_is_decades_of_knowledge_personal_time_and_often_medicines_p")}</p>
               <button
                 onClick={() => setScreen("donate")}
                 className="w-full py-3.5 bg-[#D95B2F] text-white font-bold rounded-2xl text-sm sm:text-base hover:bg-[#c84e24] transition-colors shadow-sm cursor-pointer mt-2"
-              >
-                Yes, I want to donate
-              </button>
+              >{pt("portal.yes_i_want_to_donate")}</button>
               <button
                 onClick={onClose}
                 className="w-full py-1.5 text-gray-400 text-xs sm:text-sm hover:text-gray-600 transition-colors font-medium text-center cursor-pointer block"
-              >
-                Maybe next time
-              </button>
+              >{pt("portal.maybe_next_time")}</button>
             </div>
           </>
         )}
@@ -837,13 +814,11 @@ function DonationPopup({
         {screen === "donate" && (
           <>
             <div className="bg-[#D95B2F] px-5 py-3.5 sm:px-6 sm:py-4 flex items-center justify-between shrink-0">
-              <h2 className="text-base sm:text-lg font-bold text-white leading-tight">
-                Scan &amp; Confirm Your Donation
-              </h2>
+              <h2 className="text-base sm:text-lg font-bold text-white leading-tight">{pt("portal.scan_confirm_your_donation")}</h2>
               <button
                 onClick={onClose}
                 className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white transition-colors cursor-pointer shrink-0"
-                aria-label="Close"
+                aria-label={pt("booking.close")}
               >
                 <X size={16} />
               </button>
@@ -852,29 +827,24 @@ function DonationPopup({
               {qrObjectPath ? (
                 <div className="bg-gray-50/80 rounded-2xl p-3.5 border border-gray-100 text-center">
                   <img src={`${BASE}/api/storage${qrObjectPath}`} alt="UPI QR" className="w-36 h-36 sm:w-40 sm:h-40 object-contain mx-auto" />
-                  <p className="text-xs text-gray-400 mt-2">Scan with PhonePe, Google Pay, Paytm, or any UPI app</p>
+                  <p className="text-xs text-gray-400 mt-2">{pt("portal.scan_with_phonepe_google_pay_paytm_or_any_upi_app")}</p>
                 </div>
               ) : (
                 <div className="bg-gray-50/80 rounded-2xl p-4 border border-gray-100 text-center">
                   <QrCode size={36} className="text-gray-400 mx-auto mb-1.5" />
-                  <p className="text-xs text-gray-500 font-medium max-w-xs mx-auto">QR will be available soon — ask us for UPI ID directly</p>
+                  <p className="text-xs text-gray-500 font-medium max-w-xs mx-auto">{pt("portal.qr_will_be_available_soon_ask_us_for_upi_id_directly")}</p>
                 </div>
               )}
 
               <div className="bg-[#FFF9EE] border border-[#F6E1B7] rounded-2xl p-3 text-center">
-                <p className="text-xs sm:text-[13px] font-bold text-[#8A5300] leading-snug">
-                  Important — In the UPI "Message / Note" field,<br></br>
-                   please type:
-                </p>
+                <p className="text-xs sm:text-[13px] font-bold text-[#8A5300] leading-snug">{pt("portal.important_in_the_upi_message_note_field")}<br></br>{pt("portal.please_type")}</p>
                 <p className="font-extrabold text-[#7A4500] text-lg sm:text-xl font-mono tracking-wider mt-1">
                   {patientCode || "A001"}
                 </p>
               </div>
 
               <div className="min-w-0">
-                <label className="text-xs sm:text-[13px] font-bold text-gray-700 block mb-1">
-                  How much are you donating? (₹)
-                </label>
+                <label className="text-xs sm:text-[13px] font-bold text-gray-700 block mb-1">{pt("portal.how_much_are_you_donating")}</label>
                 <input
                   type="text"
                   inputMode="decimal"
@@ -900,8 +870,7 @@ function DonationPopup({
               </div>
 
               <div>
-                <label className="text-xs sm:text-[13px] font-bold text-gray-700 block mb-1">
-                  Transaction ID — Last 6 digits <span className="text-red-500">*</span>
+                <label className="text-xs sm:text-[13px] font-bold text-gray-700 block mb-1">{pt("portal.transaction_id_last_6_digits")}{" "}<span className="text-red-500">*</span>
                 </label>
                 <input
                   type="text"
@@ -916,7 +885,7 @@ function DonationPopup({
               {error && (
                 <div className="flex items-center gap-2 text-black bg-white border border-gray-200 rounded-xl px-3.5 py-2 text-xs sm:text-sm break-words [overflow-wrap:anywhere]">
                   <AlertCircle size={14} className="shrink-0 text-red-500" />
-                  <span className="min-w-0">{error}</span>
+                  <span className="min-w-0">{patientText(error)}</span>
                 </div>
               )}
 
@@ -926,7 +895,7 @@ function DonationPopup({
                 className="w-full py-3.5 bg-[#D95B2F] text-white font-bold rounded-2xl text-sm sm:text-base hover:bg-[#c84e24] transition-colors disabled:opacity-60 flex items-center justify-center gap-2 shadow-sm cursor-pointer mt-1"
               >
                 {submitting ? <Loader2 size={16} className="animate-spin" /> : null}
-                {submitting ? "Recording donation…" : "Done"}
+                {submitting ? pt("portal.recording_donation") : pt("portal.done")}
               </button>
             </div>
           </>
@@ -937,16 +906,12 @@ function DonationPopup({
             <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-red-100 flex items-center justify-center mx-auto mb-4">
               <Heart size={32} className="text-[#D95B2F] sm:w-9 sm:h-9" fill="currentColor" />
             </div>
-            <h2 className="text-xl sm:text-2xl font-extrabold text-gray-900 mb-2">Thank You! 🙏</h2>
-            <p className="text-xs sm:text-sm text-gray-600 leading-relaxed mb-6 max-w-xs mx-auto">
-              Your generous donation helps us provide Ayurvedic care and medicines to patients who need it most.
-            </p>
+            <h2 className="text-xl sm:text-2xl font-extrabold text-gray-900 mb-2">{pt("portal.thank_you")}</h2>
+            <p className="text-xs sm:text-sm text-gray-600 leading-relaxed mb-6 max-w-xs mx-auto">{pt("portal.your_generous_donation_helps_us_provide_ayurvedic_care_and_medicines_to_patients_who_")}</p>
             <button
               onClick={onClose}
               className="w-full py-3.5 bg-[#D95B2F] text-white font-bold rounded-2xl text-sm sm:text-base hover:bg-[#c84e24] transition-colors cursor-pointer shadow-sm"
-            >
-              Close
-            </button>
+            >{pt("booking.close")}</button>
           </div>
         )}
       </motion.div>
@@ -956,6 +921,7 @@ function DonationPopup({
 
 // ── Main Component ───────────────────────────────────────────────
 export default function PatientDashboard() {
+  usePatientLanguage();
   const [, nav] = useLocation();
   const { activeCall, startCall, minimizeCall, maximizeCall, endCall, isCallActive } = useActiveCall();
   const [patient, setPatient] = useState<Patient | null>(null);
@@ -1174,7 +1140,7 @@ export default function PatientDashboard() {
     const digitalData = extractDigitalPrescriptionData(rawNotes);
     const parsedMeds = parseMedicinesFromNotes(rawNotes);
 
-    const dateStr = apptItem.date ? fmtDateShort(apptItem.date) : fmtDateShort(todayIST());
+    const dateStr = fmtPrescriptionDate(apptItem.date || todayIST());
     const timeStr = apptItem.time ? ` • ${apptItem.time}` : "";
     const consultDate = `${dateStr}${timeStr}`;
 
@@ -1373,10 +1339,10 @@ export default function PatientDashboard() {
       if (res.ok) {
         setVerifySent(true);
       } else {
-        alert(data.message || "Failed to send verification email. Please try again.");
+        alert(patientError(data.message || "Failed to send verification email. Please try again.", data));
       }
     } catch {
-      alert("Network error. Please try again.");
+      alert(pt("booking.network_error_please_try_again"));
     } finally {
       setVerifyResending(false);
     }
@@ -1498,9 +1464,9 @@ export default function PatientDashboard() {
         setPatientDocs([]);
         setDirectCall(null);
       }
-      setLoadError(err instanceof Error && err.name === "TimeoutError"
+      setLoadError(patientError(err instanceof Error && err.name === "TimeoutError"
         ? "The server took too long to respond. Check your connection and try again."
-        : "We couldn’t load your patient information. Please try again.");
+        : "We couldn’t load your patient information. Please try again.", err));
     } finally {
       setLoading(false);
     }
@@ -1757,7 +1723,7 @@ export default function PatientDashboard() {
 
   return (
     <div className="min-h-screen md:h-screen flex flex-col md:flex-row w-full bg-[#f8faf9] font-sans font-['DM_Sans',sans-serif] md:overflow-hidden [&_h1]:font-sans [&_h2]:font-sans [&_h3]:font-sans [&_h4]:font-sans overflow-x-hidden">
-      {loadError && <div role="alert" className="fixed top-3 left-1/2 -translate-x-1/2 z-[100] flex items-center gap-3 rounded-lg border border-red-200 bg-white px-4 py-3 text-sm text-red-800 shadow-lg"><span>{loadError}</span><button type="button" className="font-semibold underline" onClick={() => loadData()}>Retry</button></div>}
+      {loadError && <div role="alert" className="fixed top-3 left-1/2 -translate-x-1/2 z-[100] flex items-center gap-3 rounded-lg border border-red-200 bg-white px-4 py-3 text-sm text-red-800 shadow-lg"><span>{patientText(loadError)}</span><button type="button" className="font-semibold underline" onClick={() => loadData()}>{pt("portal.retry")}</button></div>}
       <AnimatePresence>
         {showBooking && (
           <BookingWizard
@@ -1809,15 +1775,15 @@ export default function PatientDashboard() {
       <header className="md:hidden sticky top-0 z-50 bg-white border-b border-[#EDEFEB]">
         <div className="flex items-center justify-between px-4 sm:px-6 h-[70px]">
           <div>
-            <img src={logoImg} alt="Susruta Hospital" className="h-8 sm:h-9 w-auto max-w-[190px] object-contain" />
-            <p className="text-[10px] font-semibold uppercase tracking-widest mt-0.5 text-[#42493E]">PATIENT PORTAL</p>
+            <img src={logoImg} alt={pt("hospital.name")} className="h-8 sm:h-9 w-auto max-w-[190px] object-contain" />
+            <p className="text-[10px] font-semibold uppercase tracking-widest mt-0.5 text-[#42493E]">{pt("portal.patient_portal")}</p>
           </div>
           {/* Mobile hamburger button - identical behavior & styling to landing page */}
           <button
             type="button"
             className="p-2 text-foreground ml-auto cursor-pointer"
             onClick={() => setMobileNavOpen(prev => !prev)}
-            aria-label="Toggle menu"
+            aria-label={pt("portal.toggle_menu")}
             aria-expanded={mobileNavOpen}
           >
             {mobileNavOpen ? <X size={24} /> : <Menu size={24} />}
@@ -1835,7 +1801,7 @@ export default function PatientDashboard() {
               onClick={() => setMobileNavOpen(false)}
             />
             <div className="absolute top-full left-0 right-0 bg-white border-t border-border shadow-xl py-4 px-4 flex flex-col gap-1 z-50 max-h-[calc(100vh-80px)] overflow-y-auto overscroll-contain animate-in fade-in slide-in-from-top-2 duration-200">
-              <nav aria-label="Mobile portal navigation" className="flex flex-col gap-1">
+              <nav aria-label={pt("portal.mobile_portal_navigation")} className="flex flex-col gap-1">
                 {navItems.map(item => {
                   const Icon = item.icon;
                   const active = sidebarTab === item.id;
@@ -1852,7 +1818,7 @@ export default function PatientDashboard() {
                     >
                       <div className="flex items-center gap-3">
                         <Icon size={18} className={active ? "text-[#D95B2F]" : "text-[#42493E]"} />
-                        <span>{item.label}</span>
+                        <span>{patientText(item.label)}</span>
                       </div>
                       {item.badge !== undefined && item.badge > 0 && (
                         <span className={cn(
@@ -1874,8 +1840,8 @@ export default function PatientDashboard() {
                       <Heart size={14} className="text-rose-500" fill="currentColor" />
                     </div>
                     <div className="min-w-0">
-                      <p className="font-bold text-xs text-gray-900 leading-snug truncate">Support Dr. Murali Krishna</p>
-                      <p className="text-[11px] text-gray-500 leading-tight truncate">Help extend free care to those in need</p>
+                      <p className="font-bold text-xs text-gray-900 leading-snug truncate">{pt("portal.support_dr_murali_krishna")}</p>
+                      <p className="text-[11px] text-gray-500 leading-tight truncate">{pt("portal.help_extend_free_care_to_those_in_need")}</p>
                     </div>
                   </div>
                   <button
@@ -1885,8 +1851,7 @@ export default function PatientDashboard() {
                     }}
                     className="py-1.5 px-3 bg-[#D95B2F] hover:bg-[#C84F27] text-white font-bold rounded-lg text-xs shrink-0 flex items-center gap-1 shadow-xs transition-colors cursor-pointer"
                   >
-                    <Heart size={12} fill="currentColor" /> Donate
-                  </button>
+                    <Heart size={12} fill="currentColor" />{" "}{pt("portal.donate")}</button>
                 </div>
 
                 <button
@@ -1896,9 +1861,7 @@ export default function PatientDashboard() {
                   }}
                   className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-[#FDF2ED] hover:bg-[#FDE8E1] text-[#D95B2F] rounded-xl font-bold text-xs tracking-wider transition-colors cursor-pointer shadow-sm"
                 >
-                  <LogOut size={16} className="text-[#D95B2F]" />
-                  Logout
-                </button>
+                  <LogOut size={16} className="text-[#D95B2F]" />{pt("admin.logout")}</button>
               </div>
             </div>
           </>
@@ -1911,12 +1874,12 @@ export default function PatientDashboard() {
         <div className="flex-1 overflow-y-auto pt-5 pb-2">
           {/* Logo & Subtitle */}
           <div className="px-5 pb-4 border-b border-[#EDEFEB] mb-3">
-            <img src={logoImg} alt="Susruta Hospital" className="h-9 w-auto max-w-[219px] object-contain" />
-            <p className="text-xs font-semibold uppercase tracking-widest mt-1 text-[#42493E]">PATIENT PORTAL</p>
+            <img src={logoImg} alt={pt("hospital.name")} className="h-9 w-auto max-w-[219px] object-contain" />
+            <p className="text-xs font-semibold uppercase tracking-widest mt-1 text-[#42493E]">{pt("portal.patient_portal")}</p>
           </div>
 
           {/* Nav Links - Full Width Edge to Edge */}
-          <nav aria-label="Portal navigation" className="space-y-0.5">
+          <nav aria-label={pt("portal.portal_navigation")} className="space-y-0.5">
             {navItems.map(item => {
               const Icon = item.icon;
               const active = sidebarTab === item.id;
@@ -1933,7 +1896,7 @@ export default function PatientDashboard() {
                 >
                   <div className="flex items-center gap-3">
                     <Icon size={18} className={active ? "text-[#D95B2F]" : "text-[#42493E]"} />
-                    <span>{item.label}</span>
+                    <span>{patientText(item.label)}</span>
                   </div>
                   {item.badge !== undefined && item.badge > 0 && (
                     <span className={cn(
@@ -1958,8 +1921,8 @@ export default function PatientDashboard() {
                 <Heart size={15} className="text-rose-500" fill="currentColor" />
               </div>
               <div>
-                <p className="font-bold text-xs text-gray-900 leading-snug">Support Dr. Murali Krishna</p>
-                <p className="text-[11px] text-gray-500 leading-tight mt-0.5">Help extend free care to those in need</p>
+                <p className="font-bold text-xs text-gray-900 leading-snug">{pt("portal.support_dr_murali_krishna")}</p>
+                <p className="text-[11px] text-gray-500 leading-tight mt-0.5">{pt("portal.help_extend_free_care_to_those_in_need")}</p>
               </div>
             </div>
             <button
@@ -1969,8 +1932,7 @@ export default function PatientDashboard() {
               }}
               className="w-full py-2 bg-[#D95B2F] hover:bg-[#C84F27] text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-sm transition-colors cursor-pointer"
             >
-              <Heart size={13} fill="currentColor" /> Donate &amp; Support
-            </button>
+              <Heart size={13} fill="currentColor" />{" "}{pt("portal.donate_support")}</button>
           </div>
 
           {/* Patient Info & Logout Button */}
@@ -1982,9 +1944,7 @@ export default function PatientDashboard() {
               }}
               className="w-full flex items-center gap-2.5 px-4 py-2.5 bg-[#FDF2ED] hover:bg-[#FDE8E1] text-[#D95B2F] rounded-xl font-bold text-xs tracking-wider transition-colors cursor-pointer"
             >
-              <LogOut size={16} className="text-[#D95B2F]" />
-              LOGOUT
-            </button>
+              <LogOut size={16} className="text-[#D95B2F]" />{pt("portal.logout")}</button>
           </div>
         </div>
       </aside>
@@ -2022,16 +1982,15 @@ export default function PatientDashboard() {
                 <Video size={24} className="text-white" />
               </div>
               <div>
-                <p className="font-extrabold text-base sm:text-lg">Doctor is Calling You Now!</p>
-                <p className="text-xs sm:text-sm text-emerald-100 mt-0.5">Dr. P. Murali Krishna would like to speak with you. Click to answer.</p>
+                <p className="font-extrabold text-base sm:text-lg">{pt("portal.doctor_is_calling_you_now")}</p>
+                <p className="text-xs sm:text-sm text-emerald-100 mt-0.5">{pt("portal.dr_p_murali_krishna_would_like_to_speak_with_you_click_to_answer")}</p>
               </div>
             </div>
             <button
               onClick={() => handleJoinDirectCall(directCall.id)}
               className="bg-white hover:bg-emerald-50 text-emerald-800 px-6 py-3 rounded-xl font-extrabold text-sm shadow-md transition-all flex items-center gap-2 hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
             >
-              <Video size={16} /> Answer Call Now
-            </button>
+              <Video size={16} />{" "}{pt("portal.answer_call_now")}</button>
           </div>
         )}
 
@@ -2043,8 +2002,8 @@ export default function PatientDashboard() {
                 <Video size={24} className="text-white" />
               </div>
               <div>
-                <p className="font-extrabold text-base sm:text-lg">Doctor is Ready for Your Online Consultation!</p>
-                <p className="text-xs sm:text-sm text-emerald-100 mt-0.5">Dr. P. Murali Krishna has joined the live room. Click to start video call.</p>
+                <p className="font-extrabold text-base sm:text-lg">{pt("portal.doctor_is_ready_for_your_online_consultation")}</p>
+                <p className="text-xs sm:text-sm text-emerald-100 mt-0.5">{pt("portal.dr_p_murali_krishna_has_joined_the_live_room_click_to_start_video_call")}</p>
               </div>
             </div>
             <button
@@ -2054,8 +2013,7 @@ export default function PatientDashboard() {
               }}
               className="bg-white hover:bg-emerald-50 text-emerald-800 px-6 py-3 rounded-xl font-extrabold text-sm shadow-md transition-all flex items-center gap-2 hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
             >
-              <Video size={16} /> Join Now
-            </button>
+              <Video size={16} />{" "}{pt("portal.join_now")}</button>
           </div>
         )}
 
@@ -2064,7 +2022,7 @@ export default function PatientDashboard() {
           <div className="mb-6 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-2xl p-4 flex items-center justify-between gap-3 shadow-sm">
             <div className="flex items-center gap-3">
               <CheckCircle2 size={20} className="text-emerald-600 shrink-0" />
-              <p className="text-sm font-semibold">Your email address has been successfully verified!</p>
+              <p className="text-sm font-semibold">{pt("portal.your_email_address_has_been_successfully_verified")}</p>
             </div>
             <button onClick={() => setVerifiedSuccess(false)} className="text-emerald-600 hover:text-emerald-800 p-1 rounded-lg">
               <X size={16} />
@@ -2089,12 +2047,10 @@ export default function PatientDashboard() {
             {/* Header Row */}
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
-                <h1 className="text-3xl font-bold font-sans text-gray-900">
-                  Welcome back, {patient?.name}
+                <h1 className="text-3xl font-bold font-sans text-gray-900">{pt("portal.welcome_back")}{" "}{patient?.name}
                 </h1>
                 <div className="flex flex-wrap items-center gap-3 mt-1.5 text-xs">
-                  <span className="font-bold text-[#D95B2F] bg-red-50 border border-red-100 px-2.5 py-0.5 rounded-full">
-                    Patient ID: {patient?.patientCode || "A005"}
+                  <span className="font-bold text-[#D95B2F] bg-red-50 border border-red-100 px-2.5 py-0.5 rounded-full">{pt("portal.patient_id")}{" "}{patient?.patientCode || "A005"}
                   </span>
                   {/* <span className="text-gray-400">
                     Last updated: Today, {new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
@@ -2106,9 +2062,7 @@ export default function PatientDashboard() {
                   <button
                     onClick={openBooking}
                     className="bg-[#D95B2F] hover:bg-[#C84F27] text-white px-6 py-3 rounded-xl font-bold text-sm shadow-md transition-all flex items-center gap-2 active:scale-95 cursor-pointer"
-                  >
-                    Book Appointment
-                  </button>
+                  >{pt("btn.book")}</button>
                 )}
                 <NotificationBell
                   onNavigate={(navTarget) => {
@@ -2139,7 +2093,7 @@ export default function PatientDashboard() {
               <div className="bg-white p-4 sm:p-6 rounded-2xl border border-[#EDEFEB] shadow-sm flex flex-col justify-between">
                 <div>
                   <div className="flex items-center justify-between mb-2">
-                    <h3 className="font-bold font-sans text-gray-800 text-sm">Upcoming Appointments</h3>
+                    <h3 className="font-bold font-sans text-gray-800 text-sm">{pt("portal.upcoming_appointments")}</h3>
                     <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-orange-100 flex items-center justify-center text-orange-600 shrink-0">
                       <Calendar size={18} />
                     </div>
@@ -2154,7 +2108,7 @@ export default function PatientDashboard() {
               <div className="bg-white p-4 sm:p-6 rounded-2xl border border-[#EDEFEB] shadow-sm flex flex-col justify-between">
                 <div>
                   <div className="flex items-center justify-between mb-2">
-                    <h3 className="font-bold font-sans text-gray-800 text-sm">Total Visits</h3>
+                    <h3 className="font-bold font-sans text-gray-800 text-sm">{pt("portal.total_visits")}</h3>
                     <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-emerald-100 flex items-center justify-center text-emerald-600 shrink-0">
                       <Footprints size={18} />
                     </div>
@@ -2169,7 +2123,7 @@ export default function PatientDashboard() {
               <div className="bg-white p-4 sm:p-6 rounded-2xl border border-[#EDEFEB] shadow-sm flex flex-col justify-between">
                 <div>
                   <div className="flex items-center justify-between mb-2">
-                    <h3 className="font-bold font-sans text-gray-800 text-sm">Prescriptions</h3>
+                    <h3 className="font-bold font-sans text-gray-800 text-sm">{pt("portal.prescriptions")}</h3>
                     <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-amber-100 flex items-center justify-center text-amber-600 shrink-0">
                       <FileText size={18} />
                     </div>
@@ -2184,15 +2138,11 @@ export default function PatientDashboard() {
             {/* Row 2: My upcoming Appointments */}
             <div className="bg-white rounded-2xl border border-[#EDEFEB] shadow-sm p-6">
               <div className="flex items-center justify-between gap-3 mb-5">
-                <h2 className="text-base sm:text-xl font-bold font-sans text-gray-900 leading-tight">
-                  My upcoming <br className="sm:hidden" />Appointments
-                </h2>
+                <h2 className="text-base sm:text-xl font-bold font-sans text-gray-900 leading-tight">{pt("portal.my_upcoming")}{" "}<br className="sm:hidden" />{pt("nav.appointments")}</h2>
                 <button
                   onClick={() => setSidebarTab("appointments")}
                   className="px-3.5 sm:px-4 py-1.5 rounded-xl border border-[#EDEFEB] text-xs font-bold font-sans text-gray-600 bg-white hover:bg-gray-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  View All
-                </button>
+                >{pt("portal.view_all")}</button>
               </div>
 
               <div className="space-y-3">
@@ -2223,21 +2173,19 @@ export default function PatientDashboard() {
               </div>
 
               <div className="min-w-0 flex-1">
-                <p className="font-bold text-sm sm:text-base font-sans text-gray-900 break-words">
-                  Dr. P. Murali Krishna
-                </p>
+                <p className="font-bold text-sm sm:text-base font-sans text-gray-900 break-words">{pt("doctor.name")}</p>
 
                 <p className="text-xs font-sans text-gray-500 mt-0.5 break-words">
                   {isOnline
-                    ? "Online Consultation"
-                    : "Offline Consultation"}
+                    ? pt("booking.online_consultation")
+                    : pt("booking.offline_consultation")}
                 </p>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5 sm:gap-3 w-full sm:w-auto pt-2.5 sm:pt-0 border-t sm:border-t-0 border-gray-200/60">
               <span className="text-xs font-bold font-sans text-gray-700 whitespace-nowrap">
-                {fmtDateShort(date)} • {appointmentTime(item)}
+                {fmtDateShort(date)} • {patientText(appointmentTime(item))}
               </span>
 
               {isOnline && (item.data as OnlineAppt).joinEnabled ? (
@@ -2246,17 +2194,13 @@ export default function PatientDashboard() {
                     onClick={() => maximizeCall()}
                     className="px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-full text-xs font-bold transition-all shadow-md flex items-center gap-1.5 cursor-pointer shrink-0"
                   >
-                    <Video size={13} />
-                    In Call (Return)
-                  </button>
+                    <Video size={13} />{pt("portal.in_call_return")}</button>
                 ) : (
                   <button
                     onClick={() => handleJoinCall(item.data.id)}
                     className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-full text-xs font-bold transition-all shadow-md animate-pulse flex items-center gap-1.5 cursor-pointer shrink-0"
                   >
-                    <Video size={13} />
-                    Join Call
-                  </button>
+                    <Video size={13} />{pt("portal.join_call")}</button>
                 )
               ) : (
                 <AppointmentStatus status={status} />
@@ -2266,9 +2210,7 @@ export default function PatientDashboard() {
                   type="button"
                   onClick={() => openReschedule(item)}
                   className="px-3 py-1.5 rounded-full border border-[#D95B2F]/40 bg-orange-50/70 hover:bg-orange-100 text-[#D95B2F] text-xs font-bold transition-colors cursor-pointer shrink-0"
-                >
-                  Reschedule
-                </button>
+                >{pt("portal.reschedule")}</button>
               )}
             </div>
           </div>
@@ -2278,13 +2220,9 @@ export default function PatientDashboard() {
     <div className="py-8 text-center bg-gray-50/50 rounded-xl border border-dashed border-gray-200">
       <Calendar size={32} className="mx-auto mb-2 text-gray-400" />
 
-      <p className="font-bold text-sm font-sans text-gray-700">
-        No upcoming appointments scheduled
-      </p>
+      <p className="font-bold text-sm font-sans text-gray-700">{pt("portal.no_upcoming_appointments_scheduled")}</p>
 
-      <p className="text-xs font-sans text-gray-500 mt-1 mb-3">
-        Book a consultation with Dr. P. Murali Krishna
-      </p>
+      <p className="text-xs font-sans text-gray-500 mt-1 mb-3">{pt("portal.book_a_consultation_with_dr_p_murali_krishna")}</p>
     </div>
   )}
 </div>
@@ -2293,15 +2231,11 @@ export default function PatientDashboard() {
             {/* Row 3: Recent Prescriptions */}
             <div className="bg-white rounded-2xl border border-[#EDEFEB] shadow-sm p-6">
               <div className="flex items-center justify-between gap-3 mb-5">
-                <h2 className="text-base sm:text-xl font-bold font-sans text-gray-900 leading-tight">
-                  Recent <br className="sm:hidden" />Prescriptions
-                </h2>
+                <h2 className="text-base sm:text-xl font-bold font-sans text-gray-900 leading-tight">{pt("portal.recent")}{" "}<br className="sm:hidden" />{pt("portal.prescriptions")}</h2>
                 <button
                   onClick={() => setSidebarTab("prescriptions")}
                   className="px-3.5 sm:px-4 py-1.5 rounded-xl border border-[#EDEFEB] text-xs font-bold font-sans text-gray-600 bg-white hover:bg-gray-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  View All
-                </button>
+                >{pt("portal.view_all")}</button>
               </div>
 
               <div className="space-y-4 divide-y divide-gray-100">
@@ -2313,12 +2247,9 @@ export default function PatientDashboard() {
                     return (
                       <div key={`${appt.type}-${appt.id}`} className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4 ${i > 0 ? "pt-4" : ""}`}>
                         <div className="min-w-0 flex-1">
-                          <p className="font-bold text-sm font-sans text-gray-900 break-words">
-                            Prescription — {fmtDateShort(appt.apptDate)} • {appt.timeLabel}
+                          <p className="font-bold text-sm font-sans text-gray-900 break-words">{pt("portal.prescription")}{" "}{fmtDateShort(appt.apptDate)} • {patientText(appt.timeLabel)}
                           </p>
-                          <p className="text-xs font-sans text-gray-500 mt-0.5 break-words">
-                            Prescribed by Dr. P. Murali Krishna
-                          </p>
+                          <p className="text-xs font-sans text-gray-500 mt-0.5 break-words">{pt("portal.prescribed_by_dr_p_murali_krishna")}</p>
                         </div>
                         {photoPath ? (
                           <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto ml-auto sm:ml-0">
@@ -2327,15 +2258,13 @@ export default function PatientDashboard() {
                               onClick={() => void openPhotoPrescriptionViewer(photoPath, "Prescription Document")}
                               className="inline-flex items-center gap-1 rounded-md border border-[#e3eaf3] bg-white px-2.5 py-1 text-[12px] font-medium text-[#d95b2f] transition-colors hover:bg-orange-50 shadow-2xs"
                             >
-                              <Eye size={12} /> View
-                            </button>
+                              <Eye size={12} />{" "}{pt("portal.view")}</button>
                             <button
                               type="button"
-                              onClick={() => handleDownloadPhotoPrescription(photoPath, `Prescription_${fmtDateShort(appt.apptDate).replace(/\s+/g, "_")}.pdf`)}
+                              onClick={() => handleDownloadPhotoPrescription(photoPath, `Prescription_${fmtPrescriptionDate(appt.apptDate).replace(/\s+/g, "_")}.pdf`)}
                               className="inline-flex items-center gap-1 rounded-md border border-[#e3eaf3] bg-white px-2.5 py-1 text-[12px] font-medium text-black transition-colors hover:bg-orange-50 shadow-2xs"
                             >
-                              <Download size={12} /> Download
-                            </button>
+                              <Download size={12} />{" "}{pt("portal.download")}</button>
                           </div>
                         ) : hasDigital ? (
                           <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto ml-auto sm:ml-0">
@@ -2350,8 +2279,7 @@ export default function PatientDashboard() {
                               })}
                               className="inline-flex items-center gap-1 rounded-md border border-[#e3eaf3] bg-white px-2.5 py-1 text-[12px] font-medium text-[#d95b2f] transition-colors hover:bg-orange-50 shadow-2xs"
                             >
-                              <Eye size={12} /> View
-                            </button>
+                              <Eye size={12} />{" "}{pt("portal.view")}</button>
                             <button
                               type="button"
                               onClick={() => handleDownloadDigitalPrescription({
@@ -2363,8 +2291,7 @@ export default function PatientDashboard() {
                               })}
                               className="inline-flex items-center gap-1 rounded-md border border-[#e3eaf3] bg-white px-2.5 py-1 text-[12px] font-medium text-black transition-colors hover:bg-orange-50 shadow-2xs"
                             >
-                              <Download size={12} /> Download
-                            </button>
+                              <Download size={12} />{" "}{pt("portal.download")}</button>
                           </div>
                         ) : null}
                       </div>
@@ -2373,14 +2300,14 @@ export default function PatientDashboard() {
                 ) : (
                   <div className="py-8 text-center bg-gray-50/50 rounded-xl border border-dashed border-gray-200">
                     <FileText size={32} className="mx-auto mb-2 text-gray-400" />
-                    <p className="font-bold text-sm font-sans text-gray-700">No prescriptions found</p>
-                    <p className="text-xs font-sans text-gray-500 mt-1">Prescriptions will appear here after your consultations.</p>
+                    <p className="font-bold text-sm font-sans text-gray-700">{pt("portal.no_prescriptions_found")}</p>
+                    <p className="text-xs font-sans text-gray-500 mt-1">{pt("portal.prescriptions_will_appear_here_after_your_consultations")}</p>
                   </div>
                 )}
               </div>
 
               {prescriptions.length > RECENT_PRESCRIPTIONS_PAGE_SIZE && (
-                <nav aria-label="Recent prescriptions pages" className="mt-5 pt-3 border-t border-gray-100">
+                <nav aria-label={pt("portal.recent_prescriptions_pages")} className="mt-5 pt-3 border-t border-gray-100">
                   <AdminPagination
                     currentPage={pagedRecentPrescriptions.page}
                     totalItems={prescriptions.length}
@@ -2399,15 +2326,13 @@ export default function PatientDashboard() {
         {sidebarTab === "appointments" && (
           <div className="space-y-8 animate-in fade-in duration-200 w-full">
             <div className="flex flex-wrap items-center justify-between gap-4">
-              <h1 className="text-3xl font-bold font-sans text-gray-900">My Appointments</h1>
+              <h1 className="text-3xl font-bold font-sans text-gray-900">{pt("portal.my_appointments")}</h1>
               <div className="flex items-center gap-2.5 shrink-0">
                 {patient?.emailVerified && (
                   <button
                     onClick={openBooking}
                     className="bg-[#D95B2F] hover:bg-[#C84F27] text-white px-6 py-3 rounded-xl font-bold text-sm shadow-md transition-all flex items-center gap-2 active:scale-95"
-                  >
-                    Book Appointment
-                  </button>
+                  >{pt("btn.book")}</button>
                 )}
                 <NotificationBell
                   onNavigate={(navTarget) => {
@@ -2432,7 +2357,7 @@ export default function PatientDashboard() {
               </div>
                      </div>
             <section aria-labelledby="upcoming-appointments-heading">
-              <h2 id="upcoming-appointments-heading" className="mb-[18px] flex items-center gap-3 text-[18px] sm:text-[20px] font-bold leading-5 text-[#242424]"> Upcoming Appointments</h2>
+              <h2 id="upcoming-appointments-heading" className="mb-[18px] flex items-center gap-3 text-[18px] sm:text-[20px] font-bold leading-5 text-[#242424]">{" "}{pt("portal.upcoming_appointments")}</h2>
               <div className={cn("flex flex-col", upcomingAppointments.length > portalPageSize && "sm:min-h-[580px]")}>
                 {/* Mobile view: direct cards with NO extra nested padding */}
                 <div className="md:hidden space-y-3 flex-1">
@@ -2455,7 +2380,7 @@ export default function PatientDashboard() {
                     )
                   ))}
                   {upcomingCount === 0 && (
-                    <p className="rounded-[13px] border border-[#eee8e3] bg-white p-5 text-center text-sm text-gray-500">No upcoming appointments scheduled</p>
+                    <p className="rounded-[13px] border border-[#eee8e3] bg-white p-5 text-center text-sm text-gray-500">{pt("portal.no_upcoming_appointments_scheduled")}</p>
                   )}
                 </div>
 
@@ -2490,7 +2415,7 @@ export default function PatientDashboard() {
                         <div className="flex flex-1 flex-wrap items-center gap-x-3 gap-y-1 sm:ml-[19px]">
                           <p className="text-base font-bold text-black">{fmtDateShort(item.date)}</p>
                           <p className="text-sm text-black">
-                            {appointmentTime(item)} · {item.type === "online" ? "Online Consultation" : "Offline Consultation"}
+                            {patientText(appointmentTime(item))} · {item.type === "online" ? pt("booking.online_consultation") : pt("booking.offline_consultation")}
                           </p>
                         </div>
                         <div className="ml-auto flex items-center gap-1.5">
@@ -2507,19 +2432,19 @@ export default function PatientDashboard() {
                     )
                   ))}
                   {upcomingCount === 0 && (
-                    <p className="rounded-[13px] border border-[#eee8e3] p-5 text-sm text-gray-500 bg-white">No upcoming appointments scheduled</p>
+                    <p className="rounded-[13px] border border-[#eee8e3] p-5 text-sm text-gray-500 bg-white">{pt("portal.no_upcoming_appointments_scheduled")}</p>
                   )}
                 </div>
 
                 {upcomingAppointments.length > portalPageSize && (
-                  <nav aria-label="Upcoming appointments pages" className="mt-auto pt-3">
+                  <nav aria-label={pt("portal.upcoming_appointments_pages")} className="mt-auto pt-3">
                     <AdminPagination currentPage={pagedUpcoming.page} totalItems={upcomingAppointments.length} pageSize={portalPageSize} onPageChange={setUpcomingPage} itemLabel="appointments" className="rounded-[13px] border border-[#eee8e3]" />
                   </nav>
                 )}
               </div>
             </section>
             <section aria-labelledby="past-appointments-heading" className="mt-[23px]">
-              <h2 id="past-appointments-heading" className="mb-3 flex items-center gap-1.5 text-[18px] sm:text-[20px] font-bold leading-5 text-[#263248]"> Past Appointments</h2>
+              <h2 id="past-appointments-heading" className="mb-3 flex items-center gap-1.5 text-[18px] sm:text-[20px] font-bold leading-5 text-[#263248]">{" "}{pt("portal.past_appointments")}</h2>
               <div className={cn("flex flex-col md:rounded-[13px] md:border md:border-[#eee8e3] md:bg-white md:overflow-hidden", pastAppts.length > portalPageSize && "sm:min-h-[580px]")}>
                 {/* Mobile view: direct cards with NO extra nested padding */}
                 <div className="md:hidden space-y-3 flex-1">
@@ -2534,7 +2459,7 @@ export default function PatientDashboard() {
                     />
                   ))}
                   {pastAppts.length === 0 && (
-                    <p className="rounded-[13px] border border-[#eee8e3] bg-white p-5 text-center text-sm text-gray-500">No past appointments</p>
+                    <p className="rounded-[13px] border border-[#eee8e3] bg-white p-5 text-center text-sm text-gray-500">{pt("portal.no_past_appointments")}</p>
                   )}
                 </div>
 
@@ -2559,7 +2484,7 @@ export default function PatientDashboard() {
                               label === "Action" && "min-w-[176px] text-left"
                             )}
                           >
-                            {label}
+                            {patientText(label)}
                           </th>
                         ))}
                       </tr>
@@ -2568,19 +2493,19 @@ export default function PatientDashboard() {
                       {pagedPast.items.map(item => (
                         <tr key={item.type + item.data.id} className="border-t border-[#f1efec]">
                           <td className="px-[18px] py-3.5 font-medium">{fmtDateShort(item.date)}</td>
-                          <td className="whitespace-nowrap px-[18px] py-3.5">{appointmentTime(item)}</td>
-                          <td className="px-[18px] py-3.5 text-[14px]">{item.type === "online" ? "Online Consultation" : "Offline Consultation"}</td>
+                          <td className="whitespace-nowrap px-[18px] py-3.5">{patientText(appointmentTime(item))}</td>
+                          <td className="px-[18px] py-3.5 text-[14px]">{item.type === "online" ? pt("booking.online_consultation") : pt("booking.offline_consultation")}</td>
                           <td className="px-[18px] py-3.5"><AppointmentStatus status={item.data.status} /></td>
                           <td className="px-[18px] py-3.5 min-w-[176px] text-left"><AppointmentActions item={item} onJoin={handleJoinCall} onViewPrescription={handleViewApptRx} onOpenDocuments={(documents, initialDocId) => setViewerState({ documents, initialDocId })} onReschedule={openReschedule} /></td>
                         </tr>
                       ))}
-                      {pastAppts.length === 0 && <tr><td colSpan={5} className="p-5 text-center text-sm text-gray-500">No past appointments</td></tr>}
+                      {pastAppts.length === 0 && <tr><td colSpan={5} className="p-5 text-center text-sm text-gray-500">{pt("portal.no_past_appointments")}</td></tr>}
                     </tbody>
                   </table>
                 </div>
 
                 {pastAppts.length > portalPageSize && (
-                  <nav aria-label="Past appointments pages" className="mt-auto pt-3 md:pt-0 md:border-t md:border-[#eee8e3]">
+                  <nav aria-label={pt("portal.past_appointments_pages")} className="mt-auto pt-3 md:pt-0 md:border-t md:border-[#eee8e3]">
                     <AdminPagination currentPage={pagedPast.page} totalItems={pastAppts.length} pageSize={portalPageSize} onPageChange={setPastPage} itemLabel="appointments" className="rounded-[13px] border border-[#eee8e3]" />
                   </nav>
                 )}
@@ -2593,31 +2518,29 @@ export default function PatientDashboard() {
         {sidebarTab === "prescriptions" && (
           <div className="space-y-8 animate-in fade-in duration-200 w-full">
             <div className="flex flex-wrap items-center justify-between gap-4">
-              <h1 className="text-3xl font-bold font-sans text-gray-900">Prescriptions</h1>
+              <h1 className="text-3xl font-bold font-sans text-gray-900">{pt("portal.prescriptions")}</h1>
               <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
                 <label className="flex h-[44px] w-full items-center gap-4 rounded-xl border border-[#cfd5c9] bg-white px-3.5 sm:w-[298px]">
                   <Search size={17} className="shrink-0 text-[#62685f]" />
-                  <input type="search" value={prescriptionSearch} onChange={event => { setPrescriptionSearch(event.target.value); setPrescriptionPage(1); }} aria-label="Search prescriptions by title, date or doctor" placeholder="Search" className="min-w-0 flex-1 bg-transparent text-sm text-gray-900 outline-none placeholder:text-[#777]" />
+                  <input type="search" value={prescriptionSearch} onChange={event => { setPrescriptionSearch(event.target.value); setPrescriptionPage(1); }} aria-label={pt("portal.search_prescriptions_by_title_date_or_doctor")} placeholder={pt("portal.search")} className="min-w-0 flex-1 bg-transparent text-sm text-gray-900 outline-none placeholder:text-[#777]" />
                 </label>
                 {patient?.emailVerified && (
                   <button
                     onClick={openBooking}
                     className="bg-[#D95B2F] hover:bg-[#C84F27] text-white px-6 py-3 rounded-xl font-bold text-sm shadow-md transition-all flex items-center gap-2 active:scale-95"
-                  >
-                    Book Appointment
-                  </button>
+                  >{pt("btn.book")}</button>
                 )}
               </div>
             </div>
             {prescriptions.length === 0 ? (
               <div className="bg-white rounded-2xl border border-[#EDEFEB] p-12 text-center">
                 <FileText size={40} className="text-gray-300 mx-auto mb-3" />
-                <p className="font-bold text-gray-600 font-sans">No prescriptions available</p>
-                <p className="text-xs font-sans text-gray-500 mt-1 mb-4">Prescriptions will appear here after your consultations.</p>
+                <p className="font-bold text-gray-600 font-sans">{pt("portal.no_prescriptions_available")}</p>
+                <p className="text-xs font-sans text-gray-500 mt-1 mb-4">{pt("portal.prescriptions_will_appear_here_after_your_consultations")}</p>
                 
               </div>
             ) : filteredPrescriptions.length === 0 ? (
-              <p role="status" className="rounded-[13px] border border-[#e3eaf3] bg-white p-6 text-center text-sm text-gray-500">No prescriptions match your search.</p>
+              <p role="status" className="rounded-[13px] border border-[#e3eaf3] bg-white p-6 text-center text-sm text-gray-500">{pt("portal.no_prescriptions_match_your_search")}</p>
             ) : (
               <div className={cn("flex flex-col", filteredPrescriptions.length > portalPageSize && "sm:min-h-[580px]")}>
                 <div className="space-y-3 flex-1">
@@ -2643,11 +2566,11 @@ export default function PatientDashboard() {
                           </div>
                           <div className="min-w-0 flex-1">
                             <p className="text-[15px] sm:text-[16px] font-bold leading-5 sm:leading-4 text-[#172238] break-words">
-                              {photoPath ? "Prescription Document" : "Digital Prescription"}
+                              {photoPath ? pt("portal.prescription_document") : pt("portal.digital_prescription")}
                             </p>
                             <p className="mt-1 text-[12px] leading-relaxed text-[#7c8ca4] break-words">
-                              <span className="text-[#27364c] font-semibold">{fmtDateShort(apptDate)} • {appt.timeLabel}</span>
-                              <span className="block sm:inline sm:before:content-['·_']">{PRESCRIPTION_PRESCRIBER}</span>
+                              <span className="text-[#27364c] font-semibold">{fmtDateShort(apptDate)} • {patientText(appt.timeLabel)}</span>
+                              <span className="block sm:inline sm:before:content-['·_']">{patientText(PRESCRIPTION_PRESCRIBER)}</span>
                             </p>
                           </div>
                         </div>
@@ -2659,15 +2582,13 @@ export default function PatientDashboard() {
                                 onClick={() => void openPhotoPrescriptionViewer(photoPath, "Prescription Document")}
                                 className="inline-flex items-center gap-1 rounded-md border border-[#e3eaf3] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#d95b2f] transition-colors hover:bg-orange-50 cursor-pointer shadow-2xs"
                               >
-                                <Eye size={12} /> View
-                              </button>
+                                <Eye size={12} />{" "}{pt("portal.view")}</button>
                               <button
                                 type="button"
-                                onClick={() => handleDownloadPhotoPrescription(photoPath, `Prescription_${fmtDateShort(apptDate).replace(/\s+/g, "_")}.pdf`)}
+                                onClick={() => handleDownloadPhotoPrescription(photoPath, `Prescription_${fmtPrescriptionDate(apptDate).replace(/\s+/g, "_")}.pdf`)}
                                 className="inline-flex items-center gap-1 rounded-md border border-[#e3eaf3] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#27364c] transition-colors hover:bg-gray-50 cursor-pointer shadow-2xs"
                               >
-                                <Download size={12} /> Download
-                              </button>
+                                <Download size={12} />{" "}{pt("portal.download")}</button>
                             </>
                           ) : appt.prescription?.notes ? (
                             <>
@@ -2682,8 +2603,7 @@ export default function PatientDashboard() {
                                 })}
                                 className="inline-flex items-center gap-1 rounded-md border border-[#e3eaf3] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#d95b2f] transition-colors hover:bg-orange-50 cursor-pointer shadow-2xs"
                               >
-                                <Eye size={12} /> View
-                              </button>
+                                <Eye size={12} />{" "}{pt("portal.view")}</button>
                               <button
                                 type="button"
                                 onClick={() => handleDownloadDigitalPrescription({
@@ -2695,11 +2615,10 @@ export default function PatientDashboard() {
                                 })}
                                 className="inline-flex items-center gap-1 rounded-md border border-[#e3eaf3] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#27364c] transition-colors hover:bg-gray-50 cursor-pointer shadow-2xs"
                               >
-                                <Download size={12} /> Download
-                              </button>
+                                <Download size={12} />{" "}{pt("portal.download")}</button>
                             </>
                           ) : (
-                            <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-100/80 px-2.5 py-1 rounded-lg">Issued</span>
+                            <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-100/80 px-2.5 py-1 rounded-lg">{pt("portal.issued")}</span>
                           )}
                         </div>
                       </div>
@@ -2707,7 +2626,7 @@ export default function PatientDashboard() {
                   })}
                 </div>
                 {filteredPrescriptions.length > portalPageSize && (
-                  <nav aria-label="Prescriptions pages" className="mt-auto pt-3">
+                  <nav aria-label={pt("portal.prescriptions_pages")} className="mt-auto pt-3">
                     <AdminPagination currentPage={pagedPrescriptions.page} totalItems={filteredPrescriptions.length} pageSize={portalPageSize} onPageChange={setPrescriptionPage} itemLabel="prescriptions" className="rounded-[13px] border border-[#e3eaf3]" />
                   </nav>
                 )}
@@ -2720,11 +2639,11 @@ export default function PatientDashboard() {
         {sidebarTab === "docs" && (
           <div className="space-y-8 animate-in fade-in duration-200 w-full">
             <div className="flex flex-wrap items-center justify-between gap-4">
-              <h1 className="text-3xl font-bold font-sans text-gray-900">Medical Documents</h1>
+              <h1 className="text-3xl font-bold font-sans text-gray-900">{pt("booking.medical_documents")}</h1>
               <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
                 <label className="flex h-[44px] w-full items-center gap-4 rounded-xl border border-[#cfd5c9] bg-white px-3.5 sm:w-[298px]">
                   <Search size={17} className="shrink-0 text-[#62685f]" />
-                  <input type="search" value={documentSearch} onChange={event => { setDocumentSearch(event.target.value); setDocumentPage(1); }} aria-label="Search documents by file name, patient ID or uploaded date" placeholder="Search" className="min-w-0 flex-1 bg-transparent text-sm text-gray-900 outline-none placeholder:text-[#777]" />
+                  <input type="search" value={documentSearch} onChange={event => { setDocumentSearch(event.target.value); setDocumentPage(1); }} aria-label={pt("portal.search_documents_by_file_name_patient_id_or_uploaded_date")} placeholder={pt("portal.search")} className="min-w-0 flex-1 bg-transparent text-sm text-gray-900 outline-none placeholder:text-[#777]" />
                 </label>
               <MedicalDocumentUploader
                 mode="popover"
@@ -2734,7 +2653,7 @@ export default function PatientDashboard() {
               </div>
             </div>
             <section aria-labelledby="recent-documents-heading" className={cn("flex flex-1 flex-col", filteredPatientDocs.length > portalPageSize && "sm:min-h-[580px]")}>
-              <h2 id="recent-documents-heading" className="mb-3 text-[18px] sm:text-[20px] font-bold text-[#172238]">Recent Documents</h2>
+              <h2 id="recent-documents-heading" className="mb-3 text-[18px] sm:text-[20px] font-bold text-[#172238]">{pt("portal.recent_documents")}</h2>
               <div className="space-y-3 flex-1">
                 {pagedPatientDocs.items.map(doc => (
                   <div key={doc.id} className="flex min-h-[65px] flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-[13px] border border-[#e3eaf3] bg-white p-3.5 sm:px-4 sm:py-2.5">
@@ -2755,7 +2674,7 @@ export default function PatientDashboard() {
                       </div>
                       <div className="min-w-0 flex-1">
                         <p title={doc.name} className="line-clamp-2 sm:truncate text-[15px] sm:text-[16px] font-bold leading-5 sm:leading-6 text-[#172238] break-words">{doc.name}</p>
-                        <p className="mt-1 text-[12px] leading-3 text-[#7c8ca4]">Uploaded: <span className="text-[#27364c]">{doc.createdAt ? new Date(doc.createdAt).toLocaleDateString("en-IN", { timeZone: IST, day: "numeric", month: "short", year: "numeric" }) : "Date unavailable"}</span></p>
+                        <p className="mt-1 text-[12px] leading-3 text-[#7c8ca4]">{pt("portal.uploaded")}{" "}<span className="text-[#27364c]">{doc.createdAt ? new Date(doc.createdAt).toLocaleDateString(patientLocale("en-IN"), { timeZone: IST, day: "numeric", month: "short", year: "numeric" }) : pt("portal.date_unavailable")}</span></p>
                       </div>
                     </div>
                     <div className="ml-auto flex shrink-0 items-center gap-2 self-end sm:self-auto pt-1 sm:pt-0">
@@ -2770,25 +2689,24 @@ export default function PatientDashboard() {
                         }}
                         className="inline-flex items-center gap-1 rounded-md border border-[#e3eaf3] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#d95b2f] transition-colors hover:bg-orange-50 cursor-pointer shadow-2xs"
                       >
-                        <Eye size={12} /> View
-                      </button>
-                      <button type="button" onClick={() => downloadFileDirectly(BASE + "/api/storage" + doc.objectPath + "?download=1&filename=" + encodeURIComponent(doc.name), doc.name)} className="inline-flex items-center gap-1 rounded-md border border-[#e3eaf3] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#27364c] transition-colors hover:bg-gray-50 cursor-pointer shadow-2xs"><Download size={12} /> Download</button>
-                      <button type="button" onClick={() => setConfirmDeleteDoc(doc)} aria-label={"Delete " + doc.name} title="Delete document" className="rounded p-1.5 text-[#9d9894] transition-colors hover:bg-red-50 hover:text-red-600"><Trash2 size={14} /></button>
+                        <Eye size={12} />{" "}{pt("portal.view")}</button>
+                      <button type="button" onClick={() => downloadFileDirectly(BASE + "/api/storage" + doc.objectPath + "?download=1&filename=" + encodeURIComponent(doc.name), doc.name)} className="inline-flex items-center gap-1 rounded-md border border-[#e3eaf3] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#27364c] transition-colors hover:bg-gray-50 cursor-pointer shadow-2xs"><Download size={12} />{" "}{pt("portal.download")}</button>
+                      <button type="button" onClick={() => setConfirmDeleteDoc(doc)} aria-label={patientText('Delete') + ' ' + doc.name} title={pt("portal.delete_document")} className="rounded p-1.5 text-[#9d9894] transition-colors hover:bg-red-50 hover:text-red-600"><Trash2 size={14} /></button>
                     </div>
                   </div>
                 ))}
                 {patientDocs.length === 0 ? (
                   <div className="rounded-[13px] border border-[#e3eaf3] bg-white p-8 text-center">
                     <FolderOpen size={32} className="mx-auto mb-3 text-gray-300" />
-                    <p className="text-sm font-bold text-gray-600">No documents uploaded yet</p>
-                    <p className="mt-1 text-xs text-gray-500">Upload your medical reports, test results, or scans</p>
+                    <p className="text-sm font-bold text-gray-600">{pt("portal.no_documents_uploaded_yet")}</p>
+                    <p className="mt-1 text-xs text-gray-500">{pt("portal.upload_your_medical_reports_test_results_or_scans")}</p>
                   </div>
                 ) : filteredPatientDocs.length === 0 && (
-                  <p role="status" className="rounded-[13px] border border-[#e3eaf3] bg-white p-6 text-center text-sm text-gray-500">No documents match your search.</p>
+                  <p role="status" className="rounded-[13px] border border-[#e3eaf3] bg-white p-6 text-center text-sm text-gray-500">{pt("portal.no_documents_match_your_search")}</p>
                 )}
               </div>
               {filteredPatientDocs.length > portalPageSize && (
-                <nav aria-label="Medical documents pages" className="sticky bottom-0 z-10 mt-auto bg-[#f8faf9] pt-3">
+                <nav aria-label={pt("portal.medical_documents_pages")} className="sticky bottom-0 z-10 mt-auto bg-[#f8faf9] pt-3">
                   <AdminPagination currentPage={pagedPatientDocs.page} totalItems={filteredPatientDocs.length} pageSize={portalPageSize} onPageChange={setDocumentPage} itemLabel="documents" className="rounded-[13px] border border-[#e3eaf3]" />
                 </nav>
               )}
@@ -2835,16 +2753,13 @@ export default function PatientDashboard() {
 
         <ConfirmDeleteDialog
           isOpen={!!confirmDeleteDoc}
-          title="Remove Medical Document?"
+          title={pt("portal.remove_medical_document")}
           description={
             confirmDeleteDoc ? (
-              <p>
-                Are you sure you want to remove{" "}
+              <p>{pt("portal.are_you_sure_you_want_to_remove")}{" "}
                 <strong className="text-gray-900 break-words [overflow-wrap:anywhere]">
                   "{confirmDeleteDoc.name}"
-                </strong>
-                ? This document will be permanently deleted from your medical records.
-              </p>
+                </strong>{pt("portal.this_document_will_be_permanently_deleted_from_your_medical_records")}</p>
             ) : null
           }
           warningText="This action cannot be undone."

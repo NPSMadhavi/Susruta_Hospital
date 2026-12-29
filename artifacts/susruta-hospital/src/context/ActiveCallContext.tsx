@@ -1,3 +1,4 @@
+import { pt, usePatientLanguage } from "@/lib/patient-i18n";
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, lazy, Suspense } from "react";
 import { useLocation } from "wouter";
 import { cn } from "@/lib/utils";
@@ -35,6 +36,7 @@ export function useActiveCall() {
 }
 
 export function ActiveCallProvider({ children }: { children: React.ReactNode }) {
+  usePatientLanguage();
   const [activeCall, setActiveCall] = useState<ActiveCallConfig | null>(null);
   const [isCallMinimized, setIsCallMinimized] = useState(false);
   const [location] = useLocation();
@@ -251,7 +253,7 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
               : "fixed inset-0 z-[200] bg-black flex flex-col animate-in fade-in duration-200 transition-all duration-300"
           )}
         >
-          <Suspense fallback={<div className="min-h-screen bg-black" role="status" aria-label="Loading call" />}>
+          <Suspense fallback={<div className="min-h-screen bg-black" role="status" aria-label={pt("public.loading_call")} />}>
             <VideoCall
               apptId={activeCall.apptId}
               directCallId={activeCall.directCallId}

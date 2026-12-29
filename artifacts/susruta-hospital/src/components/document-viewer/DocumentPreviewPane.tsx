@@ -1,3 +1,4 @@
+import { pt, patientText, usePatientLanguage } from "@/lib/patient-i18n";
 import React, {
   useCallback,
   useEffect,
@@ -50,6 +51,7 @@ export function DocumentPreviewPane({
   compactToolbar = false,
   paneRef,
 }: DocumentPreviewPaneProps) {
+  usePatientLanguage();
   const isLocalObjectUrl = doc.url.startsWith("blob:") || doc.url.startsWith("data:");
   const [resolvedContentType, setResolvedContentType] = useState<string | null>(null);
   const [detectingType, setDetectingType] = useState(!isLocalObjectUrl && Boolean(doc.url));
@@ -336,7 +338,7 @@ export function DocumentPreviewPane({
             <button
               type="button"
               onClick={() => setShowSidebar((v) => !v)}
-              title={showSidebar ? "Hide page thumbnails" : "Show page thumbnails"}
+              title={showSidebar ? pt("documents.hide_page_thumbnails") : pt("documents.show_page_thumbnails")}
               className={cn(
                 "p-1.5 rounded-lg border transition-colors cursor-pointer mr-1",
                 showSidebar
@@ -352,7 +354,7 @@ export function DocumentPreviewPane({
             type="button"
             onClick={zoomOut}
             disabled={zoom <= MIN_ZOOM}
-            title="Zoom out (-)"
+            title={pt("documents.zoom_out")}
             className="p-1.5 rounded-lg hover:bg-gray-100 disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
           >
             <ZoomOut size={16} />
@@ -366,7 +368,7 @@ export function DocumentPreviewPane({
             type="button"
             onClick={zoomIn}
             disabled={zoom >= MAX_ZOOM}
-            title="Zoom in (+)"
+            title={pt("documents.zoom_in")}
             className="p-1.5 rounded-lg hover:bg-gray-100 disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
           >
             <ZoomIn size={16} />
@@ -375,7 +377,7 @@ export function DocumentPreviewPane({
           <button
             type="button"
             onClick={fitToScreen}
-            title="Fit to screen (0)"
+            title={pt("documents.fit_to_screen_0")}
             className={cn(
               "inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer",
               zoom === 1.0
@@ -384,13 +386,13 @@ export function DocumentPreviewPane({
             )}
           >
             <Maximize size={13} />
-            {!compactToolbar && <span>Fit</span>}
+            {!compactToolbar && <span>{pt("documents.fit")}</span>}
           </button>
 
           <button
             type="button"
             onClick={rotate}
-            title="Rotate 90° (R)"
+            title={pt("documents.rotate_90_r")}
             className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-600 transition-colors cursor-pointer"
           >
             <RotateCw size={15} />
@@ -403,7 +405,7 @@ export function DocumentPreviewPane({
               type="button"
               onClick={() => scrollToPage(currentPage - 1)}
               disabled={currentPage <= 1}
-              title="Previous page"
+              title={pt("documents.previous_page")}
               className="p-1 rounded-lg hover:bg-gray-100 disabled:opacity-35 transition-colors cursor-pointer"
             >
               <ChevronUp size={15} />
@@ -415,7 +417,7 @@ export function DocumentPreviewPane({
               type="button"
               onClick={() => scrollToPage(currentPage + 1)}
               disabled={currentPage >= numPages}
-              title="Next page"
+              title={pt("documents.next_page")}
               className="p-1 rounded-lg hover:bg-gray-100 disabled:opacity-35 transition-colors cursor-pointer"
             >
               <ChevronDown size={15} />
@@ -438,28 +440,26 @@ export function DocumentPreviewPane({
           {detectingType ? (
             <div className="w-full h-full flex flex-col items-center justify-center gap-2.5 text-gray-300">
               <Loader2 size={28} className="animate-spin text-[#D95B2F]" />
-              <p className="text-xs font-medium">Loading document…</p>
+              <p className="text-xs font-medium">{pt("documents.loading_document")}</p>
             </div>
           ) : probeError ? (
             <div className="w-full h-full flex flex-col items-center justify-center gap-3 text-center max-w-sm mx-auto">
               <AlertCircle size={30} className="text-red-400" />
-              <p className="text-sm font-medium text-gray-200">{probeError}</p>
+              <p className="text-sm font-medium text-gray-200">{patientText(probeError)}</p>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setRetryKey((k) => k + 1)}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors cursor-pointer"
                 >
-                  <RefreshCw size={13} /> Retry
-                </button>
+                  <RefreshCw size={13} />{" "}{pt("portal.retry")}</button>
                 {onDownload && (
                   <button
                     type="button"
                     onClick={() => onDownload(doc)}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D95B2F] hover:bg-[#c84d23] text-white text-xs font-semibold transition-colors cursor-pointer"
                   >
-                    <Download size={13} /> Download
-                  </button>
+                    <Download size={13} />{" "}{pt("portal.download")}</button>
                 )}
               </div>
             </div>
@@ -467,28 +467,26 @@ export function DocumentPreviewPane({
             pdfLoading ? (
               <div className="w-full h-full flex flex-col items-center justify-center gap-2.5 text-gray-300">
                 <Loader2 size={28} className="animate-spin text-[#D95B2F]" />
-                <p className="text-xs font-medium">Loading PDF document…</p>
+                <p className="text-xs font-medium">{pt("documents.loading_pdf_document")}</p>
               </div>
             ) : pdfError ? (
               <div className="w-full h-full flex flex-col items-center justify-center gap-3 text-center max-w-sm mx-auto">
                 <AlertCircle size={30} className="text-red-400" />
-                <p className="text-sm font-medium text-gray-200">{pdfError}</p>
+                <p className="text-sm font-medium text-gray-200">{patientText(pdfError)}</p>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setRetryKey((k) => k + 1)}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors cursor-pointer"
                   >
-                    <RefreshCw size={13} /> Retry
-                  </button>
+                    <RefreshCw size={13} />{" "}{pt("portal.retry")}</button>
                   {onDownload && (
                     <button
                       type="button"
                       onClick={() => onDownload(doc)}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D95B2F] hover:bg-[#c84d23] text-white text-xs font-semibold transition-colors cursor-pointer"
                     >
-                      <Download size={13} /> Download
-                    </button>
+                      <Download size={13} />{" "}{pt("portal.download")}</button>
                   )}
                 </div>
               </div>
@@ -512,9 +510,7 @@ export function DocumentPreviewPane({
             imgError ? (
               <div className="w-full h-full flex flex-col items-center justify-center gap-3 text-center max-w-sm mx-auto">
                 <AlertCircle size={30} className="text-red-400" />
-                <p className="text-sm font-medium text-gray-200">
-                  Unable to load image preview.
-                </p>
+                <p className="text-sm font-medium text-gray-200">{pt("documents.unable_to_load_image_preview")}</p>
                 <button
                   type="button"
                   onClick={() => {
@@ -524,8 +520,7 @@ export function DocumentPreviewPane({
                   }}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-semibold transition-colors cursor-pointer"
                 >
-                  <RefreshCw size={13} /> Retry
-                </button>
+                  <RefreshCw size={13} />{" "}{pt("portal.retry")}</button>
               </div>
             ) : (
               <div className="w-full min-h-full flex items-center justify-center relative">
@@ -585,17 +580,14 @@ export function DocumentPreviewPane({
           ) : (
             <div className="w-full h-full flex flex-col items-center justify-center gap-3 text-center max-w-sm mx-auto">
               <FileText size={32} className="text-gray-400" />
-              <p className="text-sm font-medium text-gray-200">
-                Inline preview is not supported for this file format.
-              </p>
+              <p className="text-sm font-medium text-gray-200">{pt("documents.inline_preview_is_not_supported_for_this_file_format")}</p>
               {onDownload && (
                 <button
                   type="button"
                   onClick={() => onDownload(doc)}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#D95B2F] hover:bg-[#c84d23] text-white text-xs font-semibold transition-colors cursor-pointer"
                 >
-                  <Download size={14} /> Download Document
-                </button>
+                  <Download size={14} />{" "}{pt("documents.download_document")}</button>
               )}
             </div>
           )}

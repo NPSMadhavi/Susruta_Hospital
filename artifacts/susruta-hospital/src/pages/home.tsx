@@ -1,3 +1,6 @@
+import { publicContent } from '@/lib/patient-i18n';
+import { patientDate, pt, patientText, usePatientLanguage } from "@/lib/patient-i18n";
+
 import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { motion, useInView, AnimatePresence } from "framer-motion";
 import { PublicLayout } from "@/components/layout/PublicLayout";
@@ -47,6 +50,7 @@ function TexturedSection({
   className?: string;
   children: React.ReactNode;
 }) {
+  usePatientLanguage();
   const sRef = useRef<HTMLElement>(null);
   const rafRef = useRef<number | undefined>(undefined);
 
@@ -92,6 +96,7 @@ function TexturedSection({
 
 // ─── Fluid content container ─────────────────────────────────
 function SC({ children, narrow }: { children: React.ReactNode; narrow?: boolean }) {
+  usePatientLanguage();
   return (
     <div className={`w-full mx-auto px-6 sm:px-10 lg:px-16 xl:px-20 ${narrow ? "max-w-[900px]" : "max-w-[1440px]"}`}>
       {children}
@@ -106,6 +111,7 @@ function Reveal({
   children: React.ReactNode; delay?: number;
   direction?: "up" | "left" | "right" | "none"; className?: string;
 }) {
+  usePatientLanguage();
   const ref = useRef(null);
   const inView = useInView(ref, { once: true, margin: "-80px" });
   return (
@@ -127,14 +133,15 @@ function Reveal({
 
 // ─── Section Header ───────────────────────────────────────────
 function SectionHeader({ label, title, subtitle }: { label: string; title: string; subtitle?: string }) {
+  usePatientLanguage();
   return (
     <div className="text-center max-w-2xl mx-auto">
       <Reveal>
         <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-primary/10 text-primary font-semibold text-sm uppercase tracking-wider mb-4">
-          <Leaf size={13} /> {label}
+          <Leaf size={13} /> {patientText(label)}
         </div>
-        <h2 className="text-3xl md:text-4xl xl:text-5xl font-serif font-bold text-foreground mb-4">{title}</h2>
-        {subtitle && <p className="text-muted-foreground text-lg leading-relaxed">{subtitle}</p>}
+        <h2 className="text-3xl md:text-4xl xl:text-5xl font-serif font-bold text-foreground mb-4">{patientText(title)}</h2>
+        {subtitle && <p className="text-muted-foreground text-lg leading-relaxed">{patientText(subtitle)}</p>}
       </Reveal>
     </div>
   );
@@ -142,6 +149,7 @@ function SectionHeader({ label, title, subtitle }: { label: string; title: strin
 
 // ─── Main page ────────────────────────────────────────────────
 export default function Home() {
+  usePatientLanguage();
   const { lang } = useLanguage();
   return (
     <>
@@ -162,26 +170,10 @@ export default function Home() {
 
 // ─── HERO ─────────────────────────────────────────────────────
 
-const HERO_TEXTS: Array<{ en: string; te: string }> = [
-  {
-    en: "Experience Nature's Touch for Your Health",
-    te: "మీ ఆరోగ్యం కోసం ప్రకృతి స్పర్శను అనుభవించండి",
-  },
-  {
-    en: "Heal with Ancient Wisdom & Modern Care",
-    te: "పురాతన జ్ఞానంతో ఆధునిక సంరక్షణతో స్వస్థత పొందండి",
-  },
-  {
-    en: "40+ Years of Ayurvedic Excellence",
-    te: "40+ సంవత్సరాల ఆయుర్వేద శ్రేష్ఠత",
-  },
-  {
-    en: "Trusted Healing in the Heart of Tirupati",
-    te: "తిరుపతి హృదయంలో విశ్వసనీయ వైద్యం",
-  },
-];
+const HERO_TEXTS = ["hero.slide_0","hero.slide_1","hero.slide_2","hero.slide_3"];
 
 function HeroSection({ lang }: { lang: "en" | "te" }) {
+  usePatientLanguage();
   const [activeHeroText, setActiveHeroText] = useState(0);
 
   // ───────────────── HERO TEXT AUTO CHANGE ─────────────────
@@ -208,7 +200,7 @@ function HeroSection({ lang }: { lang: "en" | "te" }) {
       <div className="absolute inset-0 overflow-hidden">
         <img
           src="/hero_img.png"
-          alt="Susruta Hospital Ayurvedic Care"
+          alt={pt("public.susruta_hospital_ayurvedic_care")}
           className="
             absolute
             inset-0
@@ -327,13 +319,12 @@ function HeroSection({ lang }: { lang: "en" | "te" }) {
               fontWeight: 700,
               lineHeight: "18px",
             }}
-          >
-            Authentic Ayurvedic Healing
-          </motion.div>
+          >{pt("hero.badge")}</motion.div>
 
           {/* ───────────── ANIMATED HEADING ───────────── */}
           <div
             className="
+              patient-hero-heading-slot
               relative
               min-h-[125px]
               md:min-h-[135px]
@@ -361,6 +352,7 @@ function HeroSection({ lang }: { lang: "en" | "te" }) {
                   ease: [0.22, 1, 0.36, 1],
                 }}
                 className="
+                  patient-hero-heading
                   absolute
                   left-0
                   top-0
@@ -377,7 +369,7 @@ function HeroSection({ lang }: { lang: "en" | "te" }) {
                   letterSpacing: "-1px",
                 }}
               >
-                {HERO_TEXTS[activeHeroText][lang]}
+                {pt(HERO_TEXTS[activeHeroText])}
               </motion.h1>
             </AnimatePresence>
           </div>
@@ -407,11 +399,7 @@ function HeroSection({ lang }: { lang: "en" | "te" }) {
               mb-7
               md:mb-9
             "
-          >
-            Led by Dr. P. Murali Krishna — Gold Medalist, Ph.D. and former
-            Principal of S.V. Ayurvedic College — bringing three decades of
-            authentic healing to Tirupati.
-          </motion.p>
+          >{pt("public.led_by_dr_p_murali_krishna_gold_medalist_ph_d_and_former_principal_of_s_v_ayurvedic_c")}</motion.p>
 
           {/* ───────────── CTA ───────────── */}
           <motion.div
@@ -458,9 +446,7 @@ function HeroSection({ lang }: { lang: "en" | "te" }) {
               style={{
                 fontWeight: 600,
               }}
-            >
-              Book Appointment
-            </button>
+            >{pt("btn.book")}</button>
           </motion.div>
         </div>
       </div>
@@ -559,7 +545,7 @@ function HeroSection({ lang }: { lang: "en" | "te" }) {
                     letterSpacing: "1.5px",
                   }}
                 >
-                  {stat.label}
+                  {patientText(stat.label)}
                 </div>
               </div>
             ))}
@@ -574,6 +560,7 @@ function HeroSection({ lang }: { lang: "en" | "te" }) {
 // ─── ABOUT ─────────────────────────────────────────────────────
 
 function AboutSection({ lang }: { lang: "en" | "te" }) {
+  usePatientLanguage();
   return (
     <section
       id="about"
@@ -584,16 +571,16 @@ function AboutSection({ lang }: { lang: "en" | "te" }) {
         lg:py-28
         pt-30 
         md:pt-33
-        lg:pt-33
+        lg:pt-38
         bg-[#F5F2E9]
         overflow-hidden
       "
     >
       <SC>
-        <div className="max-w-[1240px] mx-auto px-5 md:px-8">
+        <div className="max-w-[1340px] mx-auto px-5 md:px-8">
 
           {/* ───────────────── SECTION HEADING ───────────────── */}
-          <Reveal className="text-center max-w-[1100px] mx-auto mb-12 md:mb-16">
+          <Reveal className="text-center max-w-[1340px] mx-auto mb-12 md:mb-16">
             <div
               className="
                 text-[#AB6342]
@@ -606,9 +593,7 @@ function AboutSection({ lang }: { lang: "en" | "te" }) {
                 lineHeight: "18px",
                 letterSpacing: "2.5px",
               }}
-            >
-              About The Doctor
-            </div>
+            >{pt("about.label")}</div>
 
             <h2
               className="
@@ -623,11 +608,8 @@ function AboutSection({ lang }: { lang: "en" | "te" }) {
                 lineHeight: "1.08",
                 letterSpacing: "-0.8px",
               }}
-            >
-              Meet Dr. P. Murali Krishna{" "}
-              <span className="text-[14px] md:text-[20px] font-normal tracking-normal">
-                (B.A.M.S. (Gold Medalist) · M.D. · Ph.D.)
-              </span>
+            >{pt("about.title")}{" "}
+              <span className="text-[14px] md:text-[20px] font-normal tracking-normal">{pt("public.b_a_m_s_gold_medalist_m_d_ph_d")}</span>
             </h2>
 
             <p
@@ -640,13 +622,7 @@ function AboutSection({ lang }: { lang: "en" | "te" }) {
                 leading-[24px]
                 md:leading-[27px]
               "
-            >
-              Dr. P. Murali Krishna is a highly distinguished Ayurvedic
-              Physician, Academician and Researcher. He served as Principal of
-              the prestigious S.V. Ayurvedic College, Tirumala Tirupati Devasthanams,
-              Tirupati, guiding generations of scholars and clinical
-              practitioners.
-            </p>
+            >{pt("public.dr_p_murali_krishna_is_a_highly_distinguished_ayurvedic_physician_academician_and_res")}</p>
           </Reveal>
 
 
@@ -705,7 +681,7 @@ function AboutSection({ lang }: { lang: "en" | "te" }) {
               >
                 <img
                   src={drPhoto}
-                  alt="Dr. P. Murali Krishna"
+                  alt={pt("doctor.name")}
                   className="
                     absolute
                     inset-0
@@ -756,9 +732,7 @@ function AboutSection({ lang }: { lang: "en" | "te" }) {
                     text-[10px]
                     whitespace-nowrap
                   "
-                >
-                  Years of Experience
-                </div>
+                >{pt("public.years_of_experience_2")}</div>
               </div>
 
 
@@ -799,9 +773,7 @@ function AboutSection({ lang }: { lang: "en" | "te" }) {
                     text-[#4E5C55]
                     text-[10px]
                   "
-                >
-                  Awards
-                </div>
+                >{pt("public.awards")}</div>
               </div>
 
             </Reveal>
@@ -836,9 +808,7 @@ function AboutSection({ lang }: { lang: "en" | "te" }) {
                     style={{
                       fontFamily: "DM Serif Display",
                     }}
-                  >
-                    Academic Brilliance
-                  </h3>
+                  >{pt("about.academic")}</h3>
 
                   <p
                     className="
@@ -848,13 +818,7 @@ function AboutSection({ lang }: { lang: "en" | "te" }) {
                       leading-[24px]
                       md:leading-[25px]
                     "
-                  >
-                    His academic journey has been marked by excellence from the
-                    start. He completed his B.A.M.S. as a Gold Medalist —
-                    receiving two gold medals from the Governor of Andhra Pradesh
-                    at Nagarjuna University Convocation in 1988. He then acquired
-                    M.D.(Ay), Ph.D.(Ay), F.R.A.V., and a Diploma in Yoga.
-                  </p>
+                  >{pt("public.his_academic_journey_has_been_marked_by_excellence_from_the_start_he_completed_his_b_")}</p>
                 </div>
               </Reveal>
 
@@ -885,9 +849,7 @@ function AboutSection({ lang }: { lang: "en" | "te" }) {
                     style={{
                       fontFamily: "DM Serif Display",
                     }}
-                  >
-                    Professional Experience & Appointments
-                  </h3>
+                  >{pt("public.professional_experience_appointments")}</h3>
 
                   <ul
                     className="
@@ -944,10 +906,10 @@ function AboutSection({ lang }: { lang: "en" | "te" }) {
                               font-semibold
                             "
                           >
-                            {item.bold}
+                            {patientText(item.bold)}
                           </strong>
 
-                          {item.text}
+                          {patientText(item.text)}
                         </span>
                       </li>
                     ))}
@@ -965,6 +927,7 @@ function AboutSection({ lang }: { lang: "en" | "te" }) {
 
 // ─── SERVICES ─────────────────────────────────────────────────
 function ServicesSection({ lang }: { lang: "en" | "te" }) {
+  usePatientLanguage();
   const [hoveredCard, setHoveredCard] = useState<number | null>(null);
   const [selectedCard, setSelectedCard] = useState<number | null>(null);
   const activeCard = hoveredCard ?? selectedCard;
@@ -980,14 +943,9 @@ function ServicesSection({ lang }: { lang: "en" | "te" }) {
     <section id="services" className="py-20 px-[7%] bg-[#FDFDFD]">
       <SC>
         <Reveal className="text-center w-full mx-auto mb-15">
-          <div className="text-[#AB6342] text-[13px] md:text-[14px] lg:text-[15px] uppercase mb-5" style={{ fontWeight: 700,  lineHeight: '17.28px', letterSpacing: '2.53px' }}>
-            Our Services
-          </div>
-          <h2 className="text-[#0A2B21] text-[30px] md:text-[44px] font-semibold   mb-3" style={{ fontFamily: 'DM Serif Display',  lineHeight: '48.89px', letterSpacing: '-0.44px' }}>
-            Holistic Ayurvedic Care
-          </h2>
-          <p className="text-[#4E5C55] text-[18px] md:text-[20px] " style={{  lineHeight: '29.25px' }}>
-                    Comprehensive treatments tailored to your unique mind-body constitution.          </p>
+          <div className="text-[#AB6342] text-[13px] md:text-[14px] lg:text-[15px] uppercase mb-5" style={{ fontWeight: 700,  lineHeight: '17.28px', letterSpacing: '2.53px' }}>{pt("svc.label")}</div>
+          <h2 className="text-[#0A2B21] text-[30px] md:text-[44px] font-semibold   mb-3" style={{ fontFamily: 'DM Serif Display',  lineHeight: '48.89px', letterSpacing: '-0.44px' }}>{pt("svc.title")}</h2>
+          <p className="text-[#4E5C55] text-[18px] md:text-[20px] " style={{  lineHeight: '29.25px' }}>{pt("svc.subtitle")}{" "}</p>
         </Reveal>
         
         <div className="relative">
@@ -1006,7 +964,7 @@ function ServicesSection({ lang }: { lang: "en" | "te" }) {
                   key={i} 
                   role="button"
                   tabIndex={0}
-                  aria-label={s.title}
+                  aria-label={patientText(s.title)}
                   aria-expanded={isHovered}
                   aria-controls={`service-description-${i}`}
                   onPointerEnter={(event) => {
@@ -1027,14 +985,14 @@ function ServicesSection({ lang }: { lang: "en" | "te" }) {
                 >
                   <img 
                     src={s.image} 
-                    alt={s.title} 
+                    alt={patientText(s.title)}
                     className="absolute inset-0 w-full h-full object-cover grayscale-[20%] transition-transform duration-700 ease-[cubic-bezier(0.25,1,0.5,1)] group-hover:scale-105" 
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent transition-opacity duration-700" />
                   
                   <div className="absolute bottom-6 left-6 right-6 flex flex-col justify-end">
                     <h3 className="text-[#FFFFFF] text-[20px] md:text-[22px] mb-3 transition-transform duration-700" style={{ fontFamily: 'DM Serif Display',  lineHeight: '27.5px' }}>
-                      {s.title}
+                      {patientText(s.title)}
                     </h3>
                     
                     <div 
@@ -1043,7 +1001,7 @@ function ServicesSection({ lang }: { lang: "en" | "te" }) {
                       className={`overflow-hidden transition-all duration-700 ease-[cubic-bezier(0.25,1,0.5,1)] ${isHovered ? 'max-h-[200px] opacity-100 translate-y-0' : 'max-h-0 opacity-0 translate-y-4'}`}
                     >
                       <p className="text-white/90 text-[14px] md:text-[16px] leading-relaxed" >
-                        {s.desc}
+                        {patientText(s.desc)}
                       </p>
                     </div>
                   </div>
@@ -1060,6 +1018,7 @@ function ServicesSection({ lang }: { lang: "en" | "te" }) {
 // ─── WHY SUSRUTA ─────────────────────────────────────────────
 
 function WhySusrutaSection() {
+  usePatientLanguage();
   const featuresLeft = [
     {
       icon: (
@@ -1151,9 +1110,7 @@ function WhySusrutaSection() {
               lineHeight: "18px",
               letterSpacing: "2.5px",
             }}
-          >
-            Why Susruta
-          </div>
+          >{pt("public.why_susruta")}</div>
 
           {/* Heading */}
           <h2
@@ -1168,9 +1125,7 @@ function WhySusrutaSection() {
               lineHeight: "1.1",
               letterSpacing: "-0.5px",
             }}
-          >
-            A hospital built on knowledge
-          </h2>
+          >{pt("public.a_hospital_built_on_knowledge")}</h2>
         </Reveal>
 
         {/* ───────────────── MAIN CONTENT ───────────────── */}
@@ -1257,7 +1212,7 @@ function WhySusrutaSection() {
                         lineHeight: "28px",
                       }}
                     >
-                      {feature.title}
+                      {patientText(feature.title)}
                     </h3>
 
                     {/* Description */}
@@ -1272,7 +1227,7 @@ function WhySusrutaSection() {
                         lineHeight: "22px",
                       }}
                     >
-                      {feature.desc}
+                      {patientText(feature.desc)}
                     </p>
                   </div>
                 </Reveal>
@@ -1311,7 +1266,7 @@ function WhySusrutaSection() {
               >
                 <img
                   src="/hospital.png"
-                  alt="Susruta Hospital"
+                  alt={pt("hospital.name")}
                   className="
                     w-full
                     h-full
@@ -1385,7 +1340,7 @@ function WhySusrutaSection() {
                         lineHeight: "28px",
                       }}
                     >
-                      {feature.title}
+                      {patientText(feature.title)}
                     </h3>
 
                     {/* Description */}
@@ -1400,7 +1355,7 @@ function WhySusrutaSection() {
                         lineHeight: "22px",
                       }}
                     >
-                      {feature.desc}
+                      {patientText(feature.desc)}
                     </p>
                   </div>
                 </Reveal>
@@ -1418,129 +1373,64 @@ function WhySusrutaSection() {
 
 // ─── ACHIEVEMENTS ─────────────────────────────────────────────
 export function AchievementsSection({ lang }: { lang: "en" | "te" }) {
+  usePatientLanguage();
   const awards = [
-    {
-      year: "1985",
-      en: {
-        title: "AP State Medal",
-        inst: "Best scientific paper on 'Ayurvedic Approach to Skin Diseases', Vijayawada",
-      },
-      te: {
-        title: "ఏపీ రాష్ట్ర పతకం",
-        inst: "విజయవాడలో 'చర్మ వ్యాధులకు ఆయుర్వేద విధానం'పై ఉత్తమ శాస్త్రీయ పత్రం",
-      },
-    },
-    {
-      year: "1986",
-      en: {
-        title: "Chavali Ramaiah Memorial Gold Medal",
-        inst: "Nagarjuna University — outstanding performance in final B.A.M.S.",
-      },
-      te: {
-        title: "చావలి రమయ్య స్మారక బంగారు పతకం",
-        inst: "నాగార్జున విశ్వవిద్యాలయం — చివరి B.A.M.S.లో అత్యుత్తమ ప్రదర్శన",
-      },
-    },
-    {
-      year: "1986",
-      en: {
-        title: "Achanta Lakshmipathi Memorial Gold Medal",
-        inst: "Nagarjuna University — outstanding performance across all five B.A.M.S. years",
-      },
-      te: {
-        title: "అచంట లక్ష్మీపతి స్మారక బంగారు పతకం",
-        inst: "నాగార్జున విశ్వవిద్యాలయం — అన్ని ఐదు B.A.M.S. సంవత్సరాలలో శ్రేష్ఠ ప్రదర్శన",
-      },
-    },
-    {
-      year: "1992",
-      en: {
-        title: "Baidyanath Foundation National Award",
-        inst: "Best scientific paper on 'Scientific basis of Ayurvedic Diagnostics', Nagpur",
-      },
-      te: {
-        title: "బైద్యనాథ్ ఫౌండేషన్ జాతీయ అవార్డు",
-        inst: "నాగ్‌పూర్‌లో 'ఆయుర్వేద నిర్ధారణ యొక్క శాస్త్రీయ ఆధారం'పై ఉత్తమ పత్రం",
-      },
-    },
-    {
-      year: "1997",
-      en: {
-        title: "Doctor of Science Honour",
-        inst: "Open International University for Complementary Medicine, Colombo",
-      },
-      te: {
-        title: "డాక్టర్ ఆఫ్ సైన్స్ గౌరవం",
-        inst: "ఓపెన్ ఇంటర్నేషనల్ యూనివర్సిటీ ఫర్ కాంప్లిమెంటరీ మెడిసిన్, కొలంబో",
-      },
-    },
-    {
-      year: "2006",
-      en: {
-        title: "Outstanding Young Person — JCI",
-        inst: "JCI South East Zone — Coastal AP and Orissa",
-      },
-      te: {
-        title: "అత్యుత్తమ యువ వ్యక్తి — జెసిఐ",
-        inst: "జెసిఐ సౌత్ ఈస్ట్ జోన్ — కోస్టల్ ఏపీ మరియు ఒరిస్సా",
-      },
-    },
-    {
-      year: "2006",
-      en: {
-        title: "Outstanding Young Indian — JCI National",
-        inst: "Junior Chamber International India — National Award, Bangalore",
-      },
-      te: {
-        title: "అత్యుత్తమ యువ భారతీయుడు — జెసిఐ జాతీయ",
-        inst: "జూనియర్ ఛాంబర్ ఇంటర్నేషనల్ ఇండియా — జాతీయ అవార్డు, బెంగళూరు",
-      },
-    },
-    {
-      year: "2016",
-      en: {
-        title: "Dhanvantari Award",
-        inst: "Outstanding services in Ayurveda, Vijayawada",
-      },
-      te: {
-        title: "ధన్వంతరి అవార్డు",
-        inst: "విజయవాడలో ఆయుర్వేదంలో అత్యుత్తమ సేవలు",
-      },
-    },
-    {
-      year: "2017",
-      en: {
-        title: "International Charaka Award",
-        inst: "AAPNA, USA — excellence in Ayurvedic teaching, Belagavi",
-      },
-      te: {
-        title: "అంతర్జాతీయ చరక అవార్డు",
-        inst: "ఎఎపిఎన్ఎ, యుఎస్ఎ — ఆయుర్వేద బోధనలో శ్రేష్ఠత",
-      },
-    },
-    {
-      year: "2023",
-      en: {
-        title: "Ayurveda Sarvabhouma Award",
-        inst: "National Sanskrit University, Tirupati",
-      },
-      te: {
-        title: "ఆయుర్వేద సార్వభౌమ అవార్డు",
-        inst: "జాతీయ సంస్కృత విశ్వవిద్యాలయం, తిరుపతి",
-      },
-    },
-    {
-      year: "2026",
-      en: {
-        title: "Best Doctor Award",
-        inst: "",
-      },
-      te: {
-        title: "ఉత్తమ వైద్యుడు అవార్డు",
-        inst: "",
-      },
-    },
-  ];
+  {
+    "year": "1985",
+    "titleKey": "public.awards_0_title",
+    "instKey": "public.awards_0_institution"
+  },
+  {
+    "year": "1986",
+    "titleKey": "public.awards_1_title",
+    "instKey": "public.awards_1_institution"
+  },
+  {
+    "year": "1986",
+    "titleKey": "public.awards_2_title",
+    "instKey": "public.awards_2_institution"
+  },
+  {
+    "year": "1992",
+    "titleKey": "public.awards_3_title",
+    "instKey": "public.awards_3_institution"
+  },
+  {
+    "year": "1997",
+    "titleKey": "public.awards_4_title",
+    "instKey": "public.awards_4_institution"
+  },
+  {
+    "year": "2006",
+    "titleKey": "public.awards_5_title",
+    "instKey": "public.awards_5_institution"
+  },
+  {
+    "year": "2006",
+    "titleKey": "public.awards_6_title",
+    "instKey": "public.awards_6_institution"
+  },
+  {
+    "year": "2016",
+    "titleKey": "public.awards_7_title",
+    "instKey": "public.awards_7_institution"
+  },
+  {
+    "year": "2017",
+    "titleKey": "public.awards_8_title",
+    "instKey": "public.awards_8_institution"
+  },
+  {
+    "year": "2023",
+    "titleKey": "public.awards_9_title",
+    "instKey": "public.awards_9_institution"
+  },
+  {
+    "year": "2026",
+    "titleKey": "public.awards_10_title",
+    "instKey": "public.awards_10_institution"
+  }
+];
 
   // Pagination states for different screen sizes
   const [currentStartMobile, setCurrentStartMobile] = useState(0);
@@ -1632,9 +1522,7 @@ export function AchievementsSection({ lang }: { lang: "en" | "te" }) {
             lineHeight: "17.28px",
             letterSpacing: "2.53px",
           }}
-        >
-          Awards & Recognitions
-        </div>
+        >{pt("ach.label")}</div>
 
         <h2
           className="
@@ -1649,9 +1537,7 @@ export function AchievementsSection({ lang }: { lang: "en" | "te" }) {
             lineHeight: "48.89px",
             letterSpacing: "-0.44px",
           }}
-        >
-          A Legacy of Excellence
-        </h2>
+        >{pt("ach.title")}</h2>
 
         <p
           className="
@@ -1662,10 +1548,7 @@ export function AchievementsSection({ lang }: { lang: "en" | "te" }) {
           style={{
             lineHeight: "29.25px",
           }}
-        >
-          Over four decades of distinguished service to Ayurveda,
-          recognised nationally and internationally
-        </p>
+        >{pt("public.over_four_decades_of_distinguished_service_to_ayurveda_recognised_nationally_and_inte")}</p>
       </div>
 
       {/* ───────────────── TIMELINE WRAPPER ───────────────── */}
@@ -1698,7 +1581,7 @@ export function AchievementsSection({ lang }: { lang: "en" | "te" }) {
             type="button"
             onClick={goPreviousLg}
             disabled={currentStartLg <= 0}
-            aria-label="Previous awards"
+            aria-label={pt("public.previous_awards")}
             className={`
               absolute
               left-[-22px]
@@ -1736,7 +1619,7 @@ export function AchievementsSection({ lang }: { lang: "en" | "te" }) {
             type="button"
             onClick={goNextLg}
             disabled={currentStartLg + 5 >= awards.length}
-            aria-label="Next awards"
+            aria-label={pt("public.next_awards")}
             className={`
               absolute
               right-[-22px]
@@ -1841,11 +1724,11 @@ export function AchievementsSection({ lang }: { lang: "en" | "te" }) {
                       } bg-white rounded-[22px] border border-[#DDD9CF]/70 px-6 py-6 min-h-[205px] transition-all duration-300 hover:shadow-lg hover:-translate-y-1`}
                     >
                       <h4 className="text-[#0A2B21] text-[18px] md:text-[20px] font-semibold leading-[23px] mb-4" style={{ fontFamily: "DM Serif Display" }}>
-                        {award[lang].title}
+                        {pt(award.titleKey)}
                       </h4>
-                      {award[lang].inst && (
+                      {pt(award.instKey) && (
                         <p className="text-[#4E5C55] text-[14px] md:text-[16px] leading-[21px]">
-                          {award[lang].inst}
+                          {pt(award.instKey)}
                         </p>
                       )}
                     </motion.div>
@@ -1863,7 +1746,7 @@ export function AchievementsSection({ lang }: { lang: "en" | "te" }) {
                 <button
                   key={dot}
                   type="button"
-                  aria-label={`Go to awards group ${dot + 1}`}
+                  aria-label={pt("public.go_to_awards_group_v0", {v0: dot + 1})}
                   onClick={() => {
                     setCurrentStartLg(target);
                     setAnimationKey((prev) => prev + 1);
@@ -1883,7 +1766,7 @@ export function AchievementsSection({ lang }: { lang: "en" | "te" }) {
             type="button"
             onClick={goPreviousMd}
             disabled={currentStartMd <= 0}
-            aria-label="Previous awards"
+            aria-label={pt("public.previous_awards")}
             className={`
               absolute
               left-2
@@ -1921,7 +1804,7 @@ export function AchievementsSection({ lang }: { lang: "en" | "te" }) {
             type="button"
             onClick={goNextMd}
             disabled={currentStartMd + 3 >= awards.length}
-            aria-label="Next awards"
+            aria-label={pt("public.next_awards")}
             className={`
               absolute
               right-2
@@ -2030,11 +1913,11 @@ export function AchievementsSection({ lang }: { lang: "en" | "te" }) {
                       } bg-white rounded-[22px] border border-[#DDD9CF]/70 px-6 py-6 min-h-[205px] transition-all duration-300 hover:shadow-lg hover:-translate-y-1`}
                     >
                       <h4 className="text-[#0A2B21] text-[18px] font-semibold leading-[23px] mb-4" style={{ fontFamily: "DM Serif Display" }}>
-                        {award[lang].title}
+                        {pt(award.titleKey)}
                       </h4>
-                      {award[lang].inst && (
+                      {pt(award.instKey) && (
                         <p className="text-[#4E5C55] text-[14px] leading-[21px]">
-                          {award[lang].inst}
+                          {pt(award.instKey)}
                         </p>
                       )}
                     </motion.div>
@@ -2052,7 +1935,7 @@ export function AchievementsSection({ lang }: { lang: "en" | "te" }) {
                 <button
                   key={dot}
                   type="button"
-                  aria-label={`Go to awards group ${dot + 1}`}
+                  aria-label={pt("public.go_to_awards_group_v0", {v0: dot + 1})}
                   onClick={() => {
                     setCurrentStartMd(target);
                     setAnimationKey((prev) => prev + 1);
@@ -2121,12 +2004,12 @@ export function AchievementsSection({ lang }: { lang: "en" | "te" }) {
               className="mx-8 bg-white rounded-[22px] border border-[#DDD9CF]/70 px-5 py-4 min-h-[160px] transition-all duration-300 hover:shadow-lg hover:-translate-y-1"
             >
               <h4 className="text-[#0A2B21] text-[19px] font-semibold leading-[25px] mb-3" style={{ fontFamily: "DM Serif Display" }}>
-                {awards[currentStartMobile][lang].title}
+                {pt(awards[currentStartMobile].titleKey)}
               </h4>
 
-              {awards[currentStartMobile][lang].inst && (
+              {pt(awards[currentStartMobile].instKey) && (
                 <p className="text-[#4E5C55] text-[14px] leading-[21px]">
-                  {awards[currentStartMobile][lang].inst}
+                  {pt(awards[currentStartMobile].instKey)}
                 </p>
               )}
             </motion.div>
@@ -2137,7 +2020,7 @@ export function AchievementsSection({ lang }: { lang: "en" | "te" }) {
               type="button"
               onClick={goPreviousMobile}
               disabled={currentStartMobile <= 0}
-              aria-label="Previous award"
+              aria-label={pt("public.previous_award")}
               className={`pointer-events-auto w-10 h-10 rounded-full ${
                 currentStartMobile <= 0
                   ? "bg-[#B9C1BC] text-white opacity-40 cursor-not-allowed"
@@ -2151,7 +2034,7 @@ export function AchievementsSection({ lang }: { lang: "en" | "te" }) {
               type="button"
               onClick={goNextMobile}
               disabled={currentStartMobile >= maxMobile}
-              aria-label="Next award"
+              aria-label={pt("public.next_award")}
               className={`pointer-events-auto w-10 h-10 rounded-full ${
                 currentStartMobile >= maxMobile
                   ? "bg-[#B9C1BC] text-white opacity-40 cursor-not-allowed"
@@ -2170,7 +2053,7 @@ export function AchievementsSection({ lang }: { lang: "en" | "te" }) {
               <button
                 key={dot}
                 type="button"
-                aria-label={`Go to award ${dot + 1}`}
+                aria-label={pt("public.go_to_award_v0", {v0: dot + 1})}
                 onClick={() => {
                   setDirection(dot >= currentStartMobile ? 1 : -1);
                   setCurrentStartMobile(dot);
@@ -2191,6 +2074,7 @@ export function AchievementsSection({ lang }: { lang: "en" | "te" }) {
 
 // ─── APPOINTMENTS ─────────────────────────────────────────────
 function AppointmentsSection({ lang }: { lang: "en" | "te" }) {
+  usePatientLanguage();
   const { data: settings } = useGetSettings();
   const { data: openMonths = [], isLoading: loadingMonths } = useListOpenMonths();
   const [selectedMonth, setSelectedMonth] = useState("");
@@ -2298,7 +2182,7 @@ function AppointmentsSection({ lang }: { lang: "en" | "te" }) {
                                 }`}
                               >
                                 <Calendar size={13} className="shrink-0" />
-                                {format(parseISO(`${m.month}-01`), "MMMM yyyy")}
+                                {patientDate(parseISO(`${m.month}-01`), "MMMM yyyy")}
                               </button>
                             ))}
                           </div>
@@ -2317,14 +2201,14 @@ function AppointmentsSection({ lang }: { lang: "en" | "te" }) {
                       {selectedMonth && calendarMonth ? (
                         <div className="flex-1">
                           <div className="flex items-center justify-between mb-4">
-                            <h4 className="font-serif font-bold text-lg text-primary">{format(calendarMonth, "MMMM yyyy")}</h4>
+                            <h4 className="font-serif font-bold text-lg text-primary">{patientDate(calendarMonth, "MMMM yyyy")}</h4>
                             <span className="text-xs text-muted-foreground flex items-center gap-1.5 bg-amber-50 px-2.5 py-1 rounded-full border border-amber-100">
                               <Info size={11} />{tr("appt.sunday_note", lang)}
                             </span>
                           </div>
                           <div className="grid grid-cols-7 gap-1 mb-1">
                             {(lang === "en" ? ["Su","Mo","Tu","We","Th","Fr","Sa"] : ["ఆది","సోమ","మంగ","బుధ","గురు","శుక్ర","శని"]).map(d => (
-                              <div key={d} className="text-center text-[11px] font-bold text-muted-foreground py-1">{d}</div>
+                              <div key={d} className="text-center text-[11px] font-bold text-muted-foreground py-1">{patientText(d)}</div>
                             ))}
                           </div>
                           <div className="grid grid-cols-7 gap-1.5">
@@ -2356,7 +2240,7 @@ function AppointmentsSection({ lang }: { lang: "en" | "te" }) {
                           <div className="flex-1 flex items-center justify-center text-muted-foreground/40 border-2 border-dashed border-border rounded-2xl min-h-[200px]">
                             <div className="text-center">
                               <Calendar size={36} className="mx-auto mb-2 opacity-40" />
-                              <p className="text-sm">{lang === "en" ? "Select a month to see the calendar" : "క్యాలెండర్ చూడటానికి నెల ఎంచుకోండి"}</p>
+                              <p className="text-sm">{lang === "en" ? pt("public.select_a_month_to_see_the_calendar") : "క్యాలెండర్ చూడటానికి నెల ఎంచుకోండి"}</p>
                             </div>
                           </div>
                         )
@@ -2407,7 +2291,7 @@ function AppointmentsSection({ lang }: { lang: "en" | "te" }) {
                       <span className="w-8 h-8 rounded-full bg-primary text-white text-sm font-bold flex items-center justify-center">2</span>
                       <h3 className="font-serif font-bold text-lg">{tr("appt.step2", lang)}</h3>
                       <span className="ml-auto text-sm text-primary font-semibold">
-                        {format(parseISO(selectedDate), "MMM d")} · {selectedSlot}
+                        {patientDate(parseISO(selectedDate), "MMM d")} · {selectedSlot}
                       </span>
                     </div>
                     <div className="p-5 md:p-7 grid grid-cols-1 sm:grid-cols-2 gap-5">
@@ -2415,14 +2299,14 @@ function AppointmentsSection({ lang }: { lang: "en" | "te" }) {
                         <label className="block text-sm font-semibold mb-2">{tr("form.name", lang)} <span className="text-destructive">*</span></label>
                         <input required type="text" value={formData.patientName}
                           onChange={e => setFormData({ ...formData, patientName: e.target.value })}
-                          placeholder={lang === "en" ? "Full name" : "పూర్తి పేరు"}
+                          placeholder={lang === "en" ? pt("public.full_name") : "పూర్తి పేరు"}
                           className="w-full p-3 rounded-xl border border-border bg-white focus:ring-2 focus:ring-primary focus:border-primary focus:outline-none" />
                       </div>
                       <div>
                         <label className="block text-sm font-semibold mb-2">{tr("form.phone", lang)} <span className="text-destructive">*</span></label>
                         <input required type="tel" value={formData.patientPhone}
                           onChange={e => setFormData({ ...formData, patientPhone: e.target.value })}
-                          placeholder={lang === "en" ? "Mobile number" : "మొబైల్ నంబర్"}
+                          placeholder={lang === "en" ? pt("public.mobile_number") : "మొబైల్ నంబర్"}
                           className="w-full p-3 rounded-xl border border-border bg-white focus:ring-2 focus:ring-primary focus:border-primary focus:outline-none" />
                       </div>
                       <div className="sm:col-span-2">
@@ -2436,7 +2320,7 @@ function AppointmentsSection({ lang }: { lang: "en" | "te" }) {
                         <label className="block text-sm font-semibold mb-2">{tr("form.reason", lang)}</label>
                         <textarea rows={3} value={formData.reason}
                           onChange={e => setFormData({ ...formData, reason: e.target.value })}
-                          placeholder={lang === "en" ? "Brief description of your health concern" : "మీ ఆరోగ్య సమస్య సంక్షిప్త వివరణ"}
+                          placeholder={lang === "en" ? pt("public.brief_description_of_your_health_concern") : "మీ ఆరోగ్య సమస్య సంక్షిప్త వివరణ"}
                           className="w-full p-3 rounded-xl border border-border bg-white focus:ring-2 focus:ring-primary focus:border-primary focus:outline-none resize-none" />
                       </div>
                       <div className="sm:col-span-2 pt-1">
@@ -2463,9 +2347,10 @@ function AppointmentsSection({ lang }: { lang: "en" | "te" }) {
 function SlotGroup({ label, slots, selected, onSelect }: {
   label: string; slots: { time: string; available: boolean }[]; selected: string; onSelect: (t: string) => void
 }) {
+  usePatientLanguage();
   return (
     <div>
-      <p className="text-sm font-bold uppercase tracking-wide text-muted-foreground mb-2.5">{label}</p>
+      <p className="text-sm font-bold uppercase tracking-wide text-muted-foreground mb-2.5">{patientText(label)}</p>
       <div className="flex flex-wrap gap-2">
         {slots.map(slot => (
           <button key={slot.time} type="button" disabled={!slot.available} onClick={() => onSelect(slot.time)}
@@ -2487,6 +2372,7 @@ function SlotGroup({ label, slots, selected, onSelect }: {
 
 // ─── TESTIMONIALS ─────────────────────────────────────────────
 function TestimonialsSection({ lang }: { lang: "en" | "te" }) {
+  usePatientLanguage();
   const { data: settings } = useGetSettings();
   const { data: testimonials = [], isLoading } = useListTestimonials();
 
@@ -2526,15 +2412,9 @@ function TestimonialsSection({ lang }: { lang: "en" | "te" }) {
     <section id="testimonials" className="py-20 bg-[#FFFFFF99];">
       <SC>
         <Reveal className="mb-18">
-          <div className="text-[#AB6342] text-[13px] md:text-[14px] lg:text-[15px] uppercase mb-5" style={{ fontWeight: 700, lineHeight: '17.28px', letterSpacing: '2.53px' }}>
-            Patient Stories
-          </div>
-          <h2 className="text-[#0A2B21] text-[30px] md:text-[44px] font-semibold mb-3" style={{ fontFamily: 'DM Serif Display',  lineHeight: '48.89px', letterSpacing: '-0.44px' }}>
-            Stories from our patients
-          </h2>
-          <p className="text-[#4E5C55] text-[18px] md:text-[20px]" style={{  lineHeight: '29.25px' }}>
-            Honest experiences from people who have received care at Susruta.
-          </p>
+          <div className="text-[#AB6342] text-[13px] md:text-[14px] lg:text-[15px] uppercase mb-5" style={{ fontWeight: 700, lineHeight: '17.28px', letterSpacing: '2.53px' }}>{pt("public.patient_stories")}</div>
+          <h2 className="text-[#0A2B21] text-[30px] md:text-[44px] font-semibold mb-3" style={{ fontFamily: 'DM Serif Display',  lineHeight: '48.89px', letterSpacing: '-0.44px' }}>{pt("public.stories_from_our_patients")}</h2>
+          <p className="text-[#4E5C55] text-[18px] md:text-[20px]" style={{  lineHeight: '29.25px' }}>{pt("public.honest_experiences_from_people_who_have_received_care_at_susruta")}</p>
         </Reveal>
 
         {isLoading ? (
@@ -2569,7 +2449,7 @@ function TestimonialsSection({ lang }: { lang: "en" | "te" }) {
                             ))}
                           </div>
                           <p className="text-[#4E5C55] text-[14px] md:text-[15px] leading-relaxed" >
-                            "{lang === "te" && t.contentTe ? t.contentTe : t.content}"
+                            "{publicContent(t, 'content')}"
                           </p>
                         </div>
                         <div className="flex items-center gap-4 pt-6 ">
@@ -2606,7 +2486,7 @@ function TestimonialsSection({ lang }: { lang: "en" | "te" }) {
                       ))}
                     </div>
                     <p className="text-[#4E5C55] leading-relaxed" style={{ fontFamily: 'Manrope', fontSize: '14.5px' }}>
-                      "{lang === "te" && t.contentTe ? t.contentTe : t.content}"
+                      "{publicContent(t, 'content')}"
                     </p>
                   </div>
                   <div className="flex items-center gap-4  pt-6 ">
@@ -2642,6 +2522,7 @@ function TestimonialsSection({ lang }: { lang: "en" | "te" }) {
 
 // ─── CONTACT ──────────────────────────────────────────────────
 function ContactSection({ lang }: { lang: "en" | "te" }) {
+  usePatientLanguage();
   const { data: settings } = useGetSettings();
   const galleryViewportRef = useRef<HTMLDivElement>(null);
   const gallerySetRef = useRef<HTMLDivElement>(null);
@@ -2857,7 +2738,7 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
                 >
                   <img
                     src={image}
-                    alt={copyIndex === 0 ? `Susruta Hospital gallery ${index + 1}` : ""}
+                    alt={copyIndex === 0 ? pt("public.susruta_hospital_gallery_v0", {v0: index + 1}) : ""}
                     draggable={false}
                     loading="eager"
                     className="w-full h-full object-cover pointer-events-none"
@@ -2881,9 +2762,7 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
               lineHeight: "17.28px",
               letterSpacing: "2.53px",
             }}
-          >
-            Contact Us
-          </div>
+          >{pt("contact.label")}</div>
 
           <h2
             className="text-[#0A2B21] font-semibold text-[30px] md:text-[44px] mb-2"
@@ -2892,16 +2771,12 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
               lineHeight: "1.2",
               letterSpacing: "-0.44px",
             }}
-          >
-            Get in touch
-          </h2>
+          >{pt("public.get_in_touch")}</h2>
 
           <p
             className="text-[#4E5C55] text-[18px] md:text-[20px]"
             style={{ lineHeight: "24px" }}
-          >
-            We are here to help you. Reach us during working hours
-          </p>
+          >{pt("public.we_are_here_to_help_you_reach_us_during_working_hours")}</p>
         </Reveal>
 
         {/* ───────────────── CONTACT CONTENT ───────────────── */}
@@ -2923,13 +2798,11 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
                         fontFamily: "DM Serif Display",
                         letterSpacing: "0.3px",
                       }}
-                    >
-                      Address
-                    </h4>
+                    >{pt("contact.address")}</h4>
 
                     <p className="text-[#1B3227] text-[14px] md:text-[16px] font-semibold leading-5">
-                      {settings?.clinicAddress ||
-                        "119, Ramulavari North Mada Street, Tirupati - 517 507"}
+                      {publicContent(settings, 'clinicAddress') ||
+                        pt("public.119_ramulavari_north_mada_street_tirupati_517_507")}
                     </p>
                   </div>
                 </div>
@@ -2949,9 +2822,7 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
                         fontFamily: "DM Serif Display",
                         letterSpacing: "0.3px",
                       }}
-                    >
-                      Phone
-                    </h4>
+                    >{pt("contact.phone")}</h4>
 
                     <p className="text-[#1B3227] text-[14px] md:text-[16px] font-semibold leading-5">
                       {[settings?.clinicPhone1, settings?.clinicPhone2]
@@ -2959,9 +2830,7 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
                         .join(" · ") || "9492068180 · 0877-2220663"}
                     </p>
 
-                    <p className="text-[#69766F] text-[14px] md:text-[16px] mt-0.5">
-                      Please call during office hours only.
-                    </p>
+                    <p className="text-[#69766F] text-[14px] md:text-[16px] mt-0.5">{pt("public.please_call_during_office_hours_only")}</p>
                   </div>
                 </div>
               </div>
@@ -2980,9 +2849,7 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
                         fontFamily: "DM Serif Display",
                         letterSpacing: "0.3px",
                       }}
-                    >
-                      Email
-                    </h4>
+                    >{pt("contact.email")}</h4>
 
                     <p className="text-[#1B3227] text-[14px] md:text-[16px] font-semibold leading-5 break-words">
                       {settings?.clinicEmail || "reachus@susrutahospital.com"}
@@ -3005,9 +2872,7 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
                         fontFamily: "DM Serif Display",
                         letterSpacing: "0.35px",
                       }}
-                    >
-                      Working Hours
-                    </h4>
+                    >{pt("contact.hours")}</h4>
                   </div>
 
                   <span
@@ -3039,7 +2904,7 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
                         isTodayClosed ? "bg-red-500" : "bg-[#16C784]"
                       }`}
                     />
-                    {isTodayClosed ? `Today (Closed)` : `Today (Open)`}
+                    {isTodayClosed ? pt("public.today_closed") : pt("public.today_open")}
                   </span>
                 </div>
 
@@ -3054,41 +2919,35 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
                   >
                     <div className="font-medium text-[14px] md:text-[16px]">
                       {todaySlotsStatus?.hasCustomTiming && !isTodayClosed
-                        ? `${todayName} (Custom Timing)`
+                        ? pt("public.v0_custom_timing", {v0: patientText(todayName)})
                         : todayName === "Monday"
-                        ? "Monday (Special Timing)"
-                        : todayName}
+                        ? pt("public.monday_special_timing")
+                        : patientText(todayName)}
                     </div>
 
                     <div className="font-medium text-[14px] md:text-[16px] text-right space-y-0.5">
                       {todayTimingLines.map((line, idx) => (
-                        <div key={idx}>{line}</div>
+                        <div key={idx}>{patientText(line)}</div>
                       ))}
                     </div>
                   </div>
 
                   {/* Monday - Saturday */}
                   <div className="px-1 py-3 border-b border-[#EEEAE2] flex justify-between items-start gap-5">
-                    <div className="text-[#33463E] text-[14px] md:text-[16px] font-medium">
-                      Monday – Saturday
-                    </div>
+                    <div className="text-[#33463E] text-[14px] md:text-[16px] font-medium">{pt("public.monday_saturday")}</div>
 
                     <div className="text-right text-[14px] md:text-[16px] text-[#15392D] space-y-1.5">
                       {monSatTimingLines.map((line, idx) => (
-                        <div key={idx}>{line}</div>
+                        <div key={idx}>{patientText(line)}</div>
                       ))}
                     </div>
                   </div>
 
                   {/* Sunday */}
                   <div className="px-1 py-3 flex justify-between items-center gap-5">
-                    <div className="text-[#33463E] text-[14px] md:text-[16px] font-medium">
-                      Sunday
-                    </div>
+                    <div className="text-[#33463E] text-[14px] md:text-[16px] font-medium">{pt("public.sunday")}</div>
 
-                    <div className="text-[#15392D] text-[14px] md:text-[16px]">
-                      10:00 AM – 01:00 PM
-                    </div>
+                    <div className="text-[#15392D] text-[14px] md:text-[16px]">{pt("public.10_00_am_01_00_pm")}</div>
                   </div>
                 </div>
               </div>
@@ -3107,15 +2966,13 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
                     fontFamily: "DM Serif Display",
                     letterSpacing: "0.35px",
                   }}
-                >
-                  Find Us On The Map
-                </h4>
+                >{pt("public.find_us_on_the_map")}</h4>
               </div>
 
               
               <div className="flex-1 min-h-[360px] rounded-[10px] overflow-hidden bg-[#F3F3F3]">
                 <iframe
-                  title="Susruta Hospital Location"
+                  title={pt("public.susruta_hospital_location")}
                   src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d975.7361361280826!2d79.41582315119696!3d13.635507331025057!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x3a4d4b0361963cc1%3A0x4b8685de5acab926!2sSUSRUTA%20HOSPITAL!5e1!3m2!1sen!2sin!4v1797390261895!5m2!1sen!2sin"
                   width="100%"
                   height="100%"
@@ -3160,9 +3017,7 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
                 lineHeight: "17.28px",
                 letterSpacing: "2.53px",
               }}
-            >
-              Begin Today
-            </div>
+            >{pt("public.begin_today")}</div>
 
             <h2
               className="
@@ -3178,11 +3033,8 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
                 lineHeight: "1.18",
                 letterSpacing: "-0.5px",
               }}
-            >
-              Start Your Journey to a Medicine-Free
-              <br className="hidden md:block" />
-              {" "}Life with Dr. P. Murali Krishna
-            </h2>
+            >{pt("public.start_your_journey_to_a_medicine_free")}<br className="hidden md:block" />
+              {" "}{pt("public.life_with_dr_p_murali_krishna")}</h2>
 
             <p
               className="
@@ -3193,7 +3045,7 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
               "
               style={{ lineHeight: "29px" }}
             >
-              {lang === "te" ? "ఈరోజే మీ అపాయింట్‌మెంట్‌ను బుక్ చేసుకోండి" : "Book your appointment today"}
+              {lang === "te" ? "ఈరోజే మీ అపాయింట్‌మెంట్‌ను బుక్ చేసుకోండి" : pt("public.book_your_appointment_today")}
             </p>
 
             <button
@@ -3211,9 +3063,7 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
                 transition-all
                 duration-200
               "
-            >
-              Book appointment
-            </button>
+            >{pt("public.book_appointment")}</button>
           </div>
         </div>
       </SC>

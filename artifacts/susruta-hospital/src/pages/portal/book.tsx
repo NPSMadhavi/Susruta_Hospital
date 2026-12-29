@@ -1,3 +1,6 @@
+import { patientError } from '@/lib/patient-feedback';
+import { patientDate, pt, patientText, usePatientLanguage } from "@/lib/patient-i18n";
+
 import React, { useState, useEffect } from "react";
 import { useLocation } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
@@ -48,6 +51,7 @@ function CalendarGrid({
   month: string; openMonths: string[]; availability: any;
   selectedDate: string | null; onSelect: (d: string) => void;
 }) {
+  usePatientLanguage();
   const [year, mon] = month.split("-").map(Number);
   const firstDay = getDay(startOfMonth(new Date(year, mon - 1, 1)));
   const daysInMonth = getDaysInMonth(new Date(year, mon - 1));
@@ -63,7 +67,7 @@ function CalendarGrid({
   return (
     <div className="grid grid-cols-7 gap-1">
       {DAYS.map((d) => (
-        <div key={d} className="text-center text-xs font-semibold text-muted-foreground py-1">{d}</div>
+        <div key={d} className="text-center text-xs font-semibold text-muted-foreground py-1">{patientText(d)}</div>
       ))}
       {cells.map((day, i) => {
         const dateStr = `${month}-${String(day).padStart(2, "0")}`;
@@ -101,6 +105,7 @@ function CalendarGrid({
 }
 
 export default function PortalBook() {
+  usePatientLanguage();
   const [, navigate] = useLocation();
   const { data: settings } = useGetSettings();
   const [patient, setPatient] = useState<Patient | null>(null);
@@ -229,7 +234,7 @@ export default function PortalBook() {
     setSubmitting(true);
     const effectivePhone = patient.phone ?? phone.trim();
     if (effectivePhone.length < 6) {
-      setError("Please enter a valid phone number.");
+      setError(pt("booking.please_enter_a_valid_phone_number"));
       setSubmitting(false);
       return;
     }
@@ -243,7 +248,7 @@ export default function PortalBook() {
       });
       setSuccess(true);
     } catch (err: any) {
-      setError(err?.message ?? "Booking failed. Please try again.");
+      setError(patientError(err?.message ?? "Booking failed. Please try again.", err));
     } finally {
       setSubmitting(false);
     }
@@ -273,19 +278,13 @@ export default function PortalBook() {
           <div className="w-20 h-20 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-6">
             <CheckCircle2 size={40} className="text-green-600" />
           </div>
-          <h2 className="text-2xl font-serif font-bold text-foreground mb-2">Appointment Requested!</h2>
-          <p className="text-muted-foreground text-sm mb-2">
-            Your appointment on <strong>{format(parseISO(selectedDate!), "EEEE, d MMMM")}</strong> at <strong>{selectedSlot}</strong> has been submitted.
-          </p>
-          <p className="text-muted-foreground text-xs mb-8">
-            The clinic will review and confirm your booking shortly. You can track the status in your dashboard.
-          </p>
+          <h2 className="text-2xl font-serif font-bold text-foreground mb-2">{pt("booking.appointment_requested")}</h2>
+          <p className="text-muted-foreground text-sm mb-2">{pt("booking.your_appointment_on")}{" "}<strong>{patientDate(parseISO(selectedDate!), "EEEE, d MMMM")}</strong>{" "}{pt("booking.at")}{" "}<strong>{selectedSlot}</strong>{" "}{pt("booking.has_been_submitted")}</p>
+          <p className="text-muted-foreground text-xs mb-8">{pt("booking.the_clinic_will_review_and_confirm_your_booking_shortly_you_can_track_the_status_in_y")}</p>
           <button
             onClick={() => navigate("/portal/dashboard")}
             className="w-full bg-[#1a3d2b] text-white font-bold py-3 rounded-2xl hover:bg-[#1a3d2b]/90 transition-colors"
-          >
-            Go to Dashboard
-          </button>
+          >{pt("booking.go_to_dashboard")}</button>
         </motion.div>
       </div>
     );
@@ -299,10 +298,10 @@ export default function PortalBook() {
           <button onClick={() => navigate("/portal/dashboard")} className="p-2 rounded-xl hover:bg-muted transition-colors text-muted-foreground">
             <ArrowLeft size={18} />
           </button>
-          <img src={logoImg} alt="Susruta Hospital" className="h-8 object-contain" />
+          <img src={logoImg} alt={pt("hospital.name")} className="h-8 object-contain" />
           <div>
-            <p className="text-sm font-bold text-foreground leading-tight">Book Appointment</p>
-            <p className="text-xs text-muted-foreground">Dr. P. Murali Krishna</p>
+            <p className="text-sm font-bold text-foreground leading-tight">{pt("btn.book")}</p>
+            <p className="text-xs text-muted-foreground">{pt("doctor.name")}</p>
           </div>
         </div>
         <div className="flex-1 flex flex-col items-center justify-center px-6 py-10">
@@ -311,8 +310,8 @@ export default function PortalBook() {
               <div className="w-14 h-14 bg-primary/10 rounded-2xl flex items-center justify-center mx-auto mb-4">
                 <Leaf size={28} className="text-primary" />
               </div>
-              <h2 className="text-xl font-serif font-bold text-foreground">How would you like to consult?</h2>
-              <p className="text-muted-foreground text-sm mt-2">Choose your preferred appointment type</p>
+              <h2 className="text-xl font-serif font-bold text-foreground">{pt("booking.how_would_you_like_to_consult")}</h2>
+              <p className="text-muted-foreground text-sm mt-2">{pt("booking.choose_your_preferred_appointment_type")}</p>
             </div>
 
             {/* In-Person */}
@@ -325,9 +324,9 @@ export default function PortalBook() {
                   <MapPin size={22} className="text-green-700" />
                 </div>
                 <div>
-                  <p className="font-bold text-foreground text-base">In-Person Visit</p>
-                  <p className="text-muted-foreground text-sm mt-1 leading-relaxed">Visit the clinic in Tirupati. Book a time slot and get hands-on Ayurvedic consultation.</p>
-                  <p className="text-xs text-green-700 font-medium mt-2">119, Ramulavari North Mada Street</p>
+                  <p className="font-bold text-foreground text-base">{pt("booking.in_person_visit")}</p>
+                  <p className="text-muted-foreground text-sm mt-1 leading-relaxed">{pt("booking.visit_the_clinic_in_tirupati_book_a_time_slot_and_get_hands_on_ayurvedic_consultation")}</p>
+                  <p className="text-xs text-green-700 font-medium mt-2">{pt("booking.119_ramulavari_north_mada_street")}</p>
                 </div>
               </div>
             </button>
@@ -350,14 +349,12 @@ export default function PortalBook() {
                     <Video size={22} className={hasOnlineSlots ? "text-blue-700" : "text-gray-400"} />
                   </div>
                   <div>
-                    <p className="font-bold text-foreground text-base flex items-center gap-2">
-                      Online Consultation
-                      {!hasOnlineSlots && <span className="text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 bg-gray-200 text-gray-500 rounded-full">Not Available</span>}
+                    <p className="font-bold text-foreground text-base flex items-center gap-2">{pt("booking.online_consultation")}{!hasOnlineSlots && <span className="text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 bg-gray-200 text-gray-500 rounded-full">{pt("booking.not_available")}</span>}
                     </p>
-                    <p className="text-muted-foreground text-sm mt-1 leading-relaxed">Video call with Dr. Murali Krishna from the comfort of your home. Sunday slots only.</p>
+                    <p className="text-muted-foreground text-sm mt-1 leading-relaxed">{pt("booking.video_call_with_dr_murali_krishna_from_the_comfort_of_your_home_sunday_slots_only")}</p>
                     {hasOnlineSlots
-                      ? <p className="text-xs text-blue-700 font-medium mt-2">Slots available — upload medical reports required</p>
-                      : <p className="text-xs text-gray-400 font-medium mt-2">No slots currently open. Check back soon.</p>}
+                      ? <p className="text-xs text-blue-700 font-medium mt-2">{pt("booking.slots_available_upload_medical_reports_required")}</p>
+                      : <p className="text-xs text-gray-400 font-medium mt-2">{pt("booking.no_slots_currently_open_check_back_soon")}</p>}
                   </div>
                 </div>
               </button>
@@ -376,10 +373,10 @@ export default function PortalBook() {
           className="p-2 rounded-xl hover:bg-muted transition-colors text-muted-foreground">
           <ArrowLeft size={18} />
         </button>
-        <img src={logoImg} alt="Susruta Hospital" className="h-8 object-contain" />
+        <img src={logoImg} alt={pt("hospital.name")} className="h-8 object-contain" />
         <div>
-          <p className="text-sm font-bold text-foreground leading-tight">In-Person Appointment</p>
-          <p className="text-xs text-muted-foreground">Dr. P. Murali Krishna</p>
+          <p className="text-sm font-bold text-foreground leading-tight">{pt("booking.in_person_appointment")}</p>
+          <p className="text-xs text-muted-foreground">{pt("doctor.name")}</p>
         </div>
       </div>
 
@@ -388,8 +385,8 @@ export default function PortalBook() {
         {openMonths.length === 0 ? (
           <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 text-center">
             <AlertCircle size={24} className="mx-auto mb-2 text-amber-500" />
-            <p className="text-sm font-semibold text-amber-800">No months are currently open for booking.</p>
-            <p className="text-xs text-amber-700 mt-1">Please check back later or call the clinic directly.</p>
+            <p className="text-sm font-semibold text-amber-800">{pt("booking.no_months_are_currently_open_for_booking")}</p>
+            <p className="text-xs text-amber-700 mt-1">{pt("booking.please_check_back_later_or_call_the_clinic_directly")}</p>
           </div>
         ) : (
           <>
@@ -400,18 +397,18 @@ export default function PortalBook() {
                   disabled={monthIdx <= 0}
                   onClick={() => { setMonthIdx(m => m - 1); setSelectedDate(null); setSelectedSlot(null); }}
                   className="p-2 rounded-xl hover:bg-muted disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                  title="Previous month"
+                  title={pt("booking.previous_month")}
                 >
                   ‹
                 </button>
                 <p className="font-serif font-bold text-foreground text-base">
-                  {currentMonth ? format(parseISO(currentMonth + "-01"), "MMMM yyyy") : ""}
+                  {currentMonth ? patientDate(parseISO(currentMonth + "-01"), "MMMM yyyy") : ""}
                 </p>
                 <button
                   disabled={monthIdx >= openMonths.length - 1}
                   onClick={() => { setMonthIdx(m => m + 1); setSelectedDate(null); setSelectedSlot(null); }}
                   className="p-2 rounded-xl hover:bg-muted disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                  title="Next month"
+                  title={pt("booking.next_month")}
                 >
                   ›
                 </button>
@@ -438,13 +435,11 @@ export default function PortalBook() {
                   className="bg-white rounded-2xl border border-border p-4 shadow-sm"
                 >
                   <p className="text-sm font-semibold text-foreground mb-3 flex items-center gap-2">
-                    <Clock size={14} className="text-primary" />
-                    Available Consultation Timings — {format(parseISO(selectedDate), "EEE, d MMM")}
+                    <Clock size={14} className="text-primary" />{pt("booking.available_consultation_timings")}{" "}{patientDate(parseISO(selectedDate), "EEE, d MMM")}
                   </p>
                   {loadingOfflineSlots ? (
                     <div className="flex items-center justify-center py-6 text-muted-foreground text-sm gap-2">
-                      <Clock size={15} className="animate-spin text-primary" /> Loading slots…
-                    </div>
+                      <Clock size={15} className="animate-spin text-primary" />{" "}{pt("booking.loading_slots")}</div>
                   ) : (
                     <div className="space-y-3">
                       {selectedDate && (
@@ -454,7 +449,7 @@ export default function PortalBook() {
                       ) && (
                         <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-600 flex items-center gap-2 mb-3">
                           <AlertCircle size={15} className="shrink-0 text-red-500" />
-                          <span>No consultation slots are available for this date. All sessions have either been booked or session timings have passed. Please select another date.</span>
+                          <span>{pt("booking.no_consultation_slots_are_available_for_this_date_all_sessions_have_either_been_booke")}</span>
                         </div>
                       )}
                       {[
@@ -507,14 +502,12 @@ export default function PortalBook() {
                               </div>
                               <div>
                                 <div className="flex items-center gap-2">
-                                  <span className="font-bold text-sm">{session.label}</span>
+                                  <span className="font-bold text-sm">{patientText(session.label)}</span>
                                   <span className={`text-xs ${isSelected ? "text-white/80" : "text-muted-foreground"}`}>
                                     ({session.title})
                                   </span>
                                 </div>
-                                <span className={`text-[11px] ${isSelected ? "text-white/70" : "text-muted-foreground"}`}>
-                                  15 mins duration per consultation
-                                </span>
+                                <span className={`text-[11px] ${isSelected ? "text-white/70" : "text-muted-foreground"}`}>{pt("booking.15_mins_duration_per_consultation")}</span>
                               </div>
                             </div>
 
@@ -529,12 +522,12 @@ export default function PortalBook() {
                                 }`}
                               >
                                 {isAvailable
-                                  ? `${remaining} Slots Available`
+                                  ? pt("booking.v0_slots_available", {v0: remaining})
                                   : isClosed || session.label === "Closed on Sunday"
-                                  ? "Closed on Sunday"
+                                  ? pt("booking.closed_on_sunday")
                                   : session.label === "Closed"
-                                  ? "Closed"
-                                  : "No slots available"}
+                                  ? pt("booking.closed")
+                                  : pt("booking.no_slots_available")}
                               </span>
                               {isSelected && <CheckCircle2 size={16} className="text-white shrink-0" />}
                             </div>
@@ -559,12 +552,11 @@ export default function PortalBook() {
                   className="bg-white rounded-2xl border border-border p-4 shadow-sm space-y-4"
                 >
                   <p className="text-sm font-semibold text-foreground flex items-center gap-2">
-                    <Leaf size={14} className="text-primary" /> Confirm your booking
-                  </p>
+                    <Leaf size={14} className="text-primary" />{" "}{pt("booking.confirm_your_booking")}</p>
 
                   {/* Patient info — read-only display */}
                   <div className="bg-muted/40 rounded-xl p-3 space-y-1">
-                    <p className="text-xs text-muted-foreground font-medium">Booking as</p>
+                    <p className="text-xs text-muted-foreground font-medium">{pt("public.booking_as")}</p>
                     <p className="text-sm font-semibold text-foreground">{patient?.name}</p>
                     {patient?.phone && <p className="text-xs text-muted-foreground">{patient.phone}</p>}
                   </div>
@@ -572,8 +564,7 @@ export default function PortalBook() {
                   {/* Phone — only shown if not on record */}
                   {!patient?.phone && (
                     <div>
-                      <label className="text-xs font-medium text-muted-foreground block mb-1.5">
-                        Phone number <span className="text-red-500">*</span>
+                      <label className="text-xs font-medium text-muted-foreground block mb-1.5">{pt("booking.phone_number")}{" "}<span className="text-red-500">*</span>
                       </label>
                       <input
                         type="tel"
@@ -590,7 +581,7 @@ export default function PortalBook() {
                     <div className="flex-1 bg-primary/5 rounded-xl px-3 py-2 flex items-center gap-2">
                       <Calendar size={14} className="text-primary flex-shrink-0" />
                       <span className="text-xs font-semibold text-primary">
-                        {format(parseISO(selectedDate), "EEE, d MMM yyyy")}
+                        {patientDate(parseISO(selectedDate), "EEE, d MMM yyyy")}
                       </span>
                     </div>
                     <div className="flex-1 bg-primary/5 rounded-xl px-3 py-2 flex items-center gap-2">
@@ -601,21 +592,20 @@ export default function PortalBook() {
 
                   {/* Reason */}
                   <div>
-                    <label className="text-xs font-medium text-muted-foreground block mb-1.5">
-                      Reason for consultation <span className="text-muted-foreground/60">(optional)</span>
+                    <label className="text-xs font-medium text-muted-foreground block mb-1.5">{pt("booking.reason_for_consultation")}{" "}<span className="text-muted-foreground/60">{pt("booking.optional")}</span>
                     </label>
                     <textarea
                       rows={3}
                       value={reason}
                       onChange={(e) => setReason(e.target.value)}
-                      placeholder="e.g. Joint pain, digestive issues, general consultation…"
+                      placeholder={pt("booking.e_g_joint_pain_digestive_issues_general_consultation")}
                       className="w-full border border-border rounded-xl px-3 py-2.5 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all"
                     />
                   </div>
 
                   {error && (
                     <div className="flex items-center gap-2 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 text-sm text-red-700">
-                      <AlertCircle size={14} className="flex-shrink-0" /> {error}
+                      <AlertCircle size={14} className="flex-shrink-0" /> {patientText(error)}
                     </div>
                   )}
 
@@ -627,9 +617,9 @@ export default function PortalBook() {
                     className="w-full bg-[#1a3d2b] text-white font-bold py-3.5 rounded-2xl hover:bg-[#1a3d2b]/90 transition-colors disabled:opacity-60 flex items-center justify-center gap-2"
                   >
                     {submitting ? (
-                      <><span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> Booking…</>
+                      <><span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />{" "}{pt("booking.booking")}</>
                     ) : (
-                      "Confirm Appointment Request"
+                      pt("btn.confirm")
                     )}
                   </button>
                 </motion.form>

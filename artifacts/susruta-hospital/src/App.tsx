@@ -5,6 +5,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { PatientLanguageProvider } from "@/components/PatientLanguageProvider";
+import { patientText, usePatientLanguage } from "@/lib/patient-i18n";
 import NotFound from "@/pages/not-found";
 
 import { ActiveCallProvider } from "./context/ActiveCallContext";
@@ -131,6 +133,11 @@ function Router() {
   );
 }
 
+function PageLoading() {
+  usePatientLanguage();
+  return <div role="status" className="min-h-screen flex items-center justify-center text-sm text-muted-foreground">{patientText('Loading page...')}</div>;
+}
+
 function App() {
   useEffect(() => {
     if (import.meta.env.DEV) console.debug("[app] initialization complete", { durationMs: Math.round(performance.now() - appModuleStartedAt) });
@@ -142,13 +149,13 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
-          <ActiveCallProvider>
+          <PatientLanguageProvider><ActiveCallProvider>
             <ErrorBoundary>
-              <Suspense fallback={<div role="status" className="min-h-screen flex items-center justify-center text-sm text-muted-foreground">Loading page...</div>}>
+              <Suspense fallback={<PageLoading />}>
                 <Router />
               </Suspense>
             </ErrorBoundary>
-          </ActiveCallProvider>
+          </ActiveCallProvider></PatientLanguageProvider>
         </WouterRouter>
         <Toaster />
       </TooltipProvider>

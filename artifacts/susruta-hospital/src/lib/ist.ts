@@ -1,3 +1,4 @@
+import { patientLocale } from './patient-i18n';
 const TZ = "Asia/Kolkata";
 
 /** User's local IANA timezone from the browser */
@@ -12,10 +13,10 @@ export function localTZ(): string {
  */
 export function dualSlotTime(date: string, hhmm: string): { ist: string; local: string | null } {
   const dt = new Date(`${date}T${hhmm}:00+05:30`);
-  const istStr = dt.toLocaleTimeString("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit", hour12: true });
+  const istStr = dt.toLocaleTimeString(patientLocale('en-US'), { timeZone: TZ, hour: "numeric", minute: "2-digit", hour12: true });
   const ltz = localTZ();
   if (ltz === TZ) return { ist: istStr, local: null };
-  const localStr = dt.toLocaleTimeString("en-US", { timeZone: ltz, hour: "numeric", minute: "2-digit", hour12: true });
+  const localStr = dt.toLocaleTimeString(patientLocale('en-US'), { timeZone: ltz, hour: "numeric", minute: "2-digit", hour12: true });
   if (localStr === istStr) return { ist: istStr, local: null };
   return { ist: istStr, local: localStr };
 }
@@ -39,7 +40,7 @@ export function dualOfflineTime(date: string, timeSlotStr: string): { display: s
   }
   const localTimes = matches.map(m => {
     const dt = new Date(`${date}T${to24(m[1], m[2], m[3])}:00+05:30`);
-    return dt.toLocaleTimeString("en-US", { timeZone: ltz, hour: "numeric", minute: "2-digit", hour12: true });
+    return dt.toLocaleTimeString(patientLocale('en-US'), { timeZone: ltz, hour: "numeric", minute: "2-digit", hour12: true });
   });
   const localDisplay = localTimes.length === 2 ? `${localTimes[0]} – ${localTimes[1]}` : localTimes[0];
   return { display: timeSlotStr, local: localDisplay };
@@ -55,7 +56,7 @@ export function fmtDate(
   d: string,
   opts: Intl.DateTimeFormatOptions = { weekday: "short", day: "numeric", month: "short", year: "numeric" }
 ): string {
-  return new Date(d + "T00:00:00+05:30").toLocaleDateString("en-IN", { timeZone: TZ, ...opts });
+  return new Date(d + "T00:00:00+05:30").toLocaleDateString(patientLocale('en-IN'), { timeZone: TZ, ...opts });
 }
 
 /** Format a UTC ISO timestamp for donation display in Asia/Kolkata locale */
@@ -63,7 +64,7 @@ export function fmtDonationDateTime(iso: string | Date | null | undefined): stri
   if (!iso) return "—";
   const d = new Date(iso);
   if (isNaN(d.getTime())) return "—";
-  return d.toLocaleDateString("en-IN", {
+  return d.toLocaleDateString(patientLocale('en-IN'), {
     timeZone: TZ,
     day: "numeric",
     month: "short",
@@ -78,7 +79,7 @@ export function fmtTimestamp(
   ts: string | Date,
   opts: Intl.DateTimeFormatOptions = {}
 ): string {
-  return new Date(ts).toLocaleString("en-IN", { timeZone: TZ, ...opts });
+  return new Date(ts).toLocaleString(patientLocale('en-IN'), { timeZone: TZ, ...opts });
 }
 
 /** Format a UTC timestamp — time only — in IST */
@@ -86,7 +87,7 @@ export function fmtTimeIST(
   ts: string | Date,
   opts: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit", second: "2-digit" }
 ): string {
-  return new Date(ts).toLocaleTimeString("en-IN", { timeZone: TZ, ...opts }) + " IST";
+  return new Date(ts).toLocaleTimeString(patientLocale('en-IN'), { timeZone: TZ, ...opts }) + " IST";
 }
 
 /** Format a UTC timestamp — date only — in IST */
@@ -94,7 +95,7 @@ export function fmtDateFromTs(
   ts: string | Date,
   opts: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" }
 ): string {
-  return new Date(ts).toLocaleDateString("en-IN", { timeZone: TZ, ...opts });
+  return new Date(ts).toLocaleDateString(patientLocale('en-IN'), { timeZone: TZ, ...opts });
 }
 
 /** Current time in IST in minutes from midnight (0 - 1439) */
