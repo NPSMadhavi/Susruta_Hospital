@@ -112,7 +112,24 @@ for (const language of ["en", "te"] as const) {
   }
 }
 
+async function revealLanguageSwitcher(page: Page) {
+  const switcher = page.getByRole("button", { name: /Select language|భాష ఎంచుకోండి/ });
+  if (!(await page.evaluate(() => matchMedia("(min-width: 1280px)").matches)) && !(await switcher.isVisible())) {
+    const toggle = page.getByRole("button", { name: /Toggle menu|మెనూ తెరవండి లేదా మూసివేయండి/ });
+    await expect(toggle).toBeVisible();
+    if (await toggle.getAttribute("aria-expanded") !== "true") await toggle.click();
+  }
+  await expect(switcher).toBeVisible();
+}
+
+async function closeMobileNavigation(page: Page) {
+  const toggle = page.getByRole("button", { name: /Toggle menu|మెనూ తెరవండి లేదా మూసివేయండి/ });
+  if (await toggle.isVisible() && await toggle.getAttribute("aria-expanded") === "true")
+    await toggle.click();
+}
+
 async function chooseLanguage(page: Page, language: "en" | "te") {
+  await revealLanguageSwitcher(page);
   await page
     .getByRole("button", { name: /Select language|భాష ఎంచుకోండి/ })
     .click();
@@ -122,6 +139,53 @@ async function chooseLanguage(page: Page, language: "en" | "te") {
       exact: true,
     })
     .click();
+  await closeMobileNavigation(page);
+}
+
+for (const width of [320, 640, 768, 1024, 1279]) {
+  test(`hamburger contains the language switcher at ${width}px and preserves it on desktop resize`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await fixtures(page);
+    await page.goto("/");
+    const toggle = page.getByRole("button", { name: /Toggle menu|మెనూ తెరవండి లేదా మూసివేయండి/ });
+    const switcher = page.getByRole("button", { name: /Select language|భాష ఎంచుకోండి/ });
+    await expect(toggle).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(switcher).toHaveCount(0);
+    await revealLanguageSwitcher(page);
+    await expect(page.locator("#public-mobile-navigation").getByRole("button", { name: "Select language" })).toBeVisible();
+    await expect(switcher).toHaveCount(1);
+    await switcher.click();
+    await page.getByRole("menuitemradio", { name: "తెలుగు", exact: true }).click();
+    await expect(page.locator("html")).toHaveAttribute("lang", "te");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await assertNoOverflow(page);
+    await toggle.click();
+    await expect(switcher).toHaveCount(0);
+    await revealLanguageSwitcher(page);
+    await expect(switcher).toHaveText("తెలుగు");
+    if ([320, 768].includes(width)) await page.screenshot({
+      path: screenshotPath(`hamburger-language-te-${width}.png`), animations: "disabled",
+    });
+
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await expect(toggle).toBeHidden();
+    await expect(page.locator("#public-mobile-navigation")).toHaveCount(0);
+    await expect(switcher).toBeVisible();
+    await expect(switcher).toHaveCount(1);
+    await expect(switcher).toHaveText("తెలుగు");
+    const triggerBounds = await switcher.boundingBox();
+    const bookingBounds = await page.locator("header a[href='/portal']:visible").boundingBox();
+    expect(triggerBounds!.x + triggerBounds!.width).toBeLessThanOrEqual(bookingBounds!.x);
+    await page.setViewportSize({ width, height: 1000 });
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(switcher).toHaveCount(0);
+    await chooseLanguage(page, "en");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(await page.evaluate(() => localStorage.getItem("susruta_language"))).toBe("en");
+    await assertNoOverflow(page);
+  });
 }
 
 const patient = {
@@ -200,7 +264,7 @@ async function fixtures(page: Page, initialLogin = false) {
       pathname === "/api/patient/donations" &&
       route.request().method() === "POST"
     )
-      return json({ success: true });
+      return json({ id: 77, patientCode: patient.patientCode, ...route.request().postDataJSON(), status: "pending", createdAt: "2026-12-24T05:30:00Z" });
     if (pathname.includes("/settings"))
       return json({
         hospitalName: "Susruta Hospital",
@@ -281,7 +345,7 @@ test("Telugu booking retains English API values; notifications, donation and leg
       exact: true,
     })
     .click();
-  await page.getByRole("button", { name: "పూర్తయింది", exact: true }).click();
+  await page.getByRole("button", { name: telugu["donation.have_donated"], exact: true }).click();
   await expect(
     page.getByText("మీరు ఇచ్చిన విరాళం మొత్తం ఇవ్వండి.", { exact: true }),
   ).toBeVisible();
@@ -292,7 +356,7 @@ test("Telugu booking retains English API values; notifications, donation and leg
       new URL(request.url()).pathname === "/api/patient/donations" &&
       request.method() === "POST",
   );
-  await page.getByRole("button", { name: "పూర్తయింది", exact: true }).click();
+  await page.getByRole("button", { name: telugu["donation.have_donated"], exact: true }).click();
   expect((await donation).postDataJSON().amount).toBe("500");
   await expect(page.getByText("ధన్యవాదాలు! 🙏", { exact: true })).toBeVisible();
   for (const route of ["/terms", "/privacy-policy", "/medical-disclaimer"]) {
@@ -654,6 +718,16 @@ test("registration, password recovery and reset keep their original request valu
   ).toBeVisible();
   await page.goto("/portal");
   await page.getByRole("button", { name: telugu["auth.create_account"], exact: true }).click();
+  for (const [href, key] of [
+    ["/medical-disclaimer", "auth.privacy_medical_data_disclaimer"],
+    ["/terms", "auth.terms_conditions"],
+    ["/privacy-policy", "auth.privacy_policy"],
+  ]) {
+    const legalLink = page.locator(`label a[href="${href}"]`);
+    await expect(legalLink).toHaveText(english[key]);
+    await expect(legalLink).toHaveAttribute("lang", "en");
+    await expect(legalLink).toHaveAttribute("target", "_blank");
+  }
   await page
     .getByPlaceholder("మీ పూర్తి పేరు", { exact: true })
     .fill("Registered Test Patient");
@@ -956,6 +1030,7 @@ for (const width of [320, 390, 768, 1024, 1280, 1440, 1906]) {
         .boundingBox();
       expect(trigger!.x + trigger!.width).toBeLessThanOrEqual(booking!.x);
     }
+    await revealLanguageSwitcher(page);
     await switcher.click();
     const menu = page.getByRole("menu");
     const english = page.getByRole("menuitemradio", {
@@ -986,6 +1061,7 @@ for (const width of [320, 390, 768, 1024, 1280, 1440, 1906]) {
         .click();
     }
     await expect(page.locator("html")).toHaveAttribute("lang", "te");
+    await closeMobileNavigation(page);
     await page.evaluate(() => document.fonts.ready);
     await expect(page.locator("#about")).toContainText(
       "B.A.M.S. (Gold Medalist) · M.D. · Ph.D.",
@@ -1067,6 +1143,7 @@ for (const width of [320, 390, 768, 1024, 1280, 1440, 1906]) {
         await expect(heading).not.toHaveText(text, { timeout: 6500 });
     }
     expect(slides.size).toBe(4);
+    await revealLanguageSwitcher(page);
     await switcher.click();
     const selectedTelugu = page.getByRole("menuitemradio", {
       name: "తెలుగు",
@@ -1119,6 +1196,7 @@ test.describe("language dropdown scroll stability", () => {
             "complete",
             true,
           );
+          await revealLanguageSwitcher(page);
           const trigger = page
             .locator("header")
             .getByLabel(/Select language|భాష ఎంచుకోండి/);
@@ -1216,7 +1294,12 @@ test.describe("language dropdown scroll stability", () => {
                 });
               if (dismissal === "escape") await page.keyboard.press("Escape");
               else if (dismissal === "trigger") await activate();
-              else if (dismissal === "outside") await page.mouse.click(10, 120);
+              else if (dismissal === "outside") {
+                if (device.touch) {
+                  const bounds = await trigger.boundingBox();
+                  await page.mouse.click(8, bounds!.y + 8);
+                } else await page.mouse.click(10, 120);
+              }
               else
                 await panel
                   .getByText(language === "te" ? "తెలుగు" : "English", {

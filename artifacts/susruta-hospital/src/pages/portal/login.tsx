@@ -1,5 +1,6 @@
 import { patientError } from '@/lib/patient-feedback';
 import { pt, patientText, usePatientLanguage } from "@/lib/patient-i18n";
+import { t } from "@/lib/i18n";
 
 import React, { useState, useEffect } from "react";
 import { useLocation, useSearch } from "wouter";
@@ -442,7 +443,7 @@ export default function PortalLogin() {
            <div className="grid grid-cols-2 gap-4 text-left">
   {[
     {
-      icon: "/calender.png",
+      icon: "/calendar-no-date.png",
       title: "Book Appointments",
       desc: "Choose your preferred date & time",
     },
@@ -640,7 +641,7 @@ export default function PortalLogin() {
                 <form onSubmit={submit} className="space-y-4">
                   {/* Auth method selector — login mode only */}
                   {mode === "login" && (
-                    <div className="flex items-center gap-6 mb-1" role="radiogroup" aria-label={pt("auth.sign_in_method")}>
+                    <div className="flex items-center gap-6 mb-1 pb-4" role="radiogroup" aria-label={pt("auth.sign_in_method")}>
                       <button
                         type="button"
                         role="radio"
@@ -982,9 +983,9 @@ export default function PortalLogin() {
                             />
                           </div>
                           <span className="text-xs text-gray-600 leading-relaxed">{pt("auth.i_have_read_and_agree_to_the")}{" "}
-                            <a href="/medical-disclaimer" target="_blank" rel="noopener noreferrer"
+                            <a href="/medical-disclaimer" lang="en" target="_blank" rel="noopener noreferrer"
                               className="text-[#1a3d2b] font-semibold underline underline-offset-2 hover:text-[#1a3d2b]/80"
-                              onClick={e => e.stopPropagation()}>{pt("auth.privacy_medical_data_disclaimer")}</a>
+                              onClick={e => e.stopPropagation()}>{t("auth.privacy_medical_data_disclaimer", "en")}</a>
                           </span>
                         </label>
 
@@ -999,13 +1000,13 @@ export default function PortalLogin() {
                             />
                           </div>
                           <span className="text-xs text-gray-600 leading-relaxed">{pt("auth.i_agree_to_the")}{" "}
-                            <a href="/terms" target="_blank" rel="noopener noreferrer"
+                            <a href="/terms" lang="en" target="_blank" rel="noopener noreferrer"
                               className="text-[#1a3d2b] font-semibold underline underline-offset-2 hover:text-[#1a3d2b]/80"
-                              onClick={e => e.stopPropagation()}>{pt("auth.terms_conditions")}</a>
+                              onClick={e => e.stopPropagation()}>{t("auth.terms_conditions", "en")}</a>
                             {" "}{pt("auth.and")}{" "}
-                            <a href="/privacy-policy" target="_blank" rel="noopener noreferrer"
+                            <a href="/privacy-policy" lang="en" target="_blank" rel="noopener noreferrer"
                               className="text-[#1a3d2b] font-semibold underline underline-offset-2 hover:text-[#1a3d2b]/80"
-                              onClick={e => e.stopPropagation()}>{pt("auth.privacy_policy")}</a>
+                              onClick={e => e.stopPropagation()}>{t("auth.privacy_policy", "en")}</a>
                           </span>
                         </label>
                       </motion.div>

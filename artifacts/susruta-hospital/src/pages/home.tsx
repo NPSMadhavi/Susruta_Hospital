@@ -327,12 +327,16 @@ function HeroSection({ lang }: { lang: "en" | "te" }) {
             className="
               patient-hero-heading-slot
               relative
-              min-h-[125px]
+              min-h-[50px]
               md:min-h-[135px]
               lg:min-h-[150px]
               mb-1
             "
           >
+            {/* Reserve the tallest title so the description stays clear and stable. */}
+            <div className="patient-hero-heading-sizer" aria-hidden="true">
+              {HERO_TEXTS.map((key) => <span key={key}>{pt(key)}</span>)}
+            </div>
             <AnimatePresence mode="wait">
               <motion.h1
                 key={activeHeroText}
@@ -358,7 +362,7 @@ function HeroSection({ lang }: { lang: "en" | "te" }) {
                   left-0
                   top-0
                   text-[#0A2B21]
-                  text-[38px]
+                  text-[36px]
                   md:text-[54px]
                   lg:text-[64px]
                   leading-[1.04]
@@ -394,7 +398,7 @@ function HeroSection({ lang }: { lang: "en" | "te" }) {
               text-[#4E5C55]
               text-[16px]
               md:text-[17px]
-              lg:text-[18px]
+              lg:text-[19px]
               leading-[25px]
               md:leading-[29px]
               mb-7
@@ -2822,7 +2826,7 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
         </Reveal>
 
         {/* ───────────────── CONTACT CONTENT ───────────────── */}
-        <div className="max-w-7xl mx-auto px-4 md:px-0 pb-16">
+        <div className="max-w-[1340px] mx-auto px-4 md:px-0 pb-16">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-5 items-stretch">
             {/* ───────── LEFT COLUMN ───────── */}
             <div className="flex flex-col gap-4">
@@ -2845,56 +2849,6 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
                     <p className="text-[#1B3227] text-[14px] md:text-[16px] font-semibold leading-5">
                       {publicContent(settings, 'clinicAddress') ||
                         pt("public.119_ramulavari_north_mada_street_tirupati_517_507")}
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Phone */}
-              <div className="bg-white rounded-[15px] border border-[#DDD9CF]/60 px-5 py-4 min-h-[96px] transition-all duration-300 hover:shadow-lg hover:-translate-y-1">
-                <div className="flex items-start gap-4">
-                  <div className="shrink-0 h-10 w-10 bg-[#FEF3ED] text-[#D95B2F] border border-[#F3CDBB] rounded-[12px] flex items-center justify-center">
-                    <Phone size={18} strokeWidth={1.8} />
-                  </div>
-
-                  <div className="min-w-0">
-                    <h4
-                      className="text-[#1B3227] text-[16px] md:text-[18px] mb-1"
-                      style={{
-                        fontFamily: "DM Serif Display",
-                        letterSpacing: "0.3px",
-                      }}
-                    >{pt("contact.phone")}</h4>
-
-                    <p className="text-[#1B3227] text-[14px] md:text-[16px] font-semibold leading-5">
-                      {[settings?.clinicPhone1, settings?.clinicPhone2]
-                        .filter(Boolean)
-                        .join(" · ") || "9492068180 · 0877-2220663"}
-                    </p>
-
-                    <p className="text-[#69766F] text-[14px] md:text-[16px] mt-0.5">{pt("public.please_call_during_office_hours_only")}</p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Email */}
-              <div className="bg-white rounded-[15px] border border-[#DDD9CF]/60 px-5 py-4 min-h-[84px] transition-all duration-300 hover:shadow-lg hover:-translate-y-1">
-                <div className="flex items-center gap-4 h-full">
-                  <div className="shrink-0 h-10 w-10 bg-[#FEF3ED] text-[#D95B2F] border border-[#F3CDBB] rounded-[12px] flex items-center justify-center">
-                    <Mail size={18} strokeWidth={1.8} />
-                  </div>
-
-                  <div className="min-w-0">
-                    <h4
-                      className="text-[#1B3227] text-[16px] md:text-[18px] mb-1"
-                      style={{
-                        fontFamily: "DM Serif Display",
-                        letterSpacing: "0.3px",
-                      }}
-                    >{pt("contact.email")}</h4>
-
-                    <p className="text-[#1B3227] text-[14px] md:text-[16px] font-semibold leading-5 break-words">
-                      {settings?.clinicEmail || "reachus@susrutahospital.com"}
                     </p>
                   </div>
                 </div>
@@ -2971,7 +2925,7 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
                         if (e.target === e.currentTarget) setWorkingHoursOpen(false);
                       }}
                     >
-                      <div className="w-full max-w-[300px] sm:w-[320px] md:w-[330px] rounded-xl border border-[#E5E0D6] bg-white shadow-[0_12px_32px_rgba(20,54,40,0.16)] max-h-[75vh] sm:max-h-[210px] overflow-y-auto overflow-x-hidden divide-y divide-[#F1EDE4]">
+                      <div className="patient-weekly-hours-scroll w-full max-w-[300px] sm:w-[320px] md:w-[330px] rounded-xl border border-[#E5E0D6] bg-white shadow-[0_12px_32px_rgba(20,54,40,0.16)] max-h-[75vh] sm:max-h-[210px] overflow-y-auto overflow-x-hidden divide-y divide-[#F1EDE4]">
                         {(weeklySchedule.length > 0
                           ? weeklySchedule
                           : [
@@ -3016,7 +2970,7 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
                           return (
                             <div key={day.date} className={`px-2.5 sm:px-3 py-1.5 sm:py-2 ${rowBg}`}>
                               <div className="patient-weekly-hours-row grid grid-cols-[minmax(58px,1fr)_auto_auto] items-center gap-2 sm:gap-3">
-                                <div className="text-[11.5px] sm:text-[12px] font-medium text-[#15392D] whitespace-nowrap">
+                                <div className="text-[11.5px] sm:text-[12px] font-semibold text-[#15392D] whitespace-nowrap">
                                   {patientText(day.dayName)}
                                 </div>
                                 <div className="text-right text-[10.5px] sm:text-[11.5px] text-[#15392D] space-y-0.5 tabular-nums whitespace-nowrap">
@@ -3090,6 +3044,56 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
                     <div className="text-[#33463E] text-[14px] md:text-[16px] font-medium">{pt("public.sunday")}</div>
 
                     <div className="text-[#15392D] text-[14px] md:text-[16px]">{pt("public.10_00_am_01_00_pm")}</div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Phone */}
+              <div className="bg-white rounded-[15px] border border-[#DDD9CF]/60 px-5 py-4 min-h-[96px] transition-all duration-300 hover:shadow-lg hover:-translate-y-1">
+                <div className="flex items-start gap-4">
+                  <div className="shrink-0 h-10 w-10 bg-[#FEF3ED] text-[#D95B2F] border border-[#F3CDBB] rounded-[12px] flex items-center justify-center">
+                    <Phone size={18} strokeWidth={1.8} />
+                  </div>
+
+                  <div className="min-w-0">
+                    <h4
+                      className="text-[#1B3227] text-[16px] md:text-[18px] mb-1"
+                      style={{
+                        fontFamily: "DM Serif Display",
+                        letterSpacing: "0.3px",
+                      }}
+                    >{pt("contact.phone")}</h4>
+
+                    <p className="text-[#1B3227] text-[14px] md:text-[16px] font-semibold leading-5">
+                      {[settings?.clinicPhone1, settings?.clinicPhone2]
+                        .filter(Boolean)
+                        .join(" · ") || "9492068180 · 0877-2220663"}
+                    </p>
+
+                    <p className="text-[#69766F] text-[14px] md:text-[16px] mt-0.5">{pt("public.please_call_during_office_hours_only")}</p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Email */}
+              <div className="bg-white rounded-[15px] border border-[#DDD9CF]/60 px-5 py-4 min-h-[84px] transition-all duration-300 hover:shadow-lg hover:-translate-y-1">
+                <div className="flex items-center gap-4 h-full">
+                  <div className="shrink-0 h-10 w-10 bg-[#FEF3ED] text-[#D95B2F] border border-[#F3CDBB] rounded-[12px] flex items-center justify-center">
+                    <Mail size={18} strokeWidth={1.8} />
+                  </div>
+
+                  <div className="min-w-0">
+                    <h4
+                      className="text-[#1B3227] text-[16px] md:text-[18px] mb-1"
+                      style={{
+                        fontFamily: "DM Serif Display",
+                        letterSpacing: "0.3px",
+                      }}
+                    >{pt("contact.email")}</h4>
+
+                    <p className="text-[#1B3227] text-[14px] md:text-[16px] font-semibold leading-5 break-words">
+                      {settings?.clinicEmail || "reachus@susrutahospital.com"}
+                    </p>
                   </div>
                 </div>
               </div>

@@ -21,6 +21,8 @@ export async function ensureDonationsTable(): Promise<void> {
         "patient_email" VARCHAR(255),
         "amount" VARCHAR(20) NOT NULL,
         "last_six_digits" VARCHAR(6) NOT NULL,
+        "message" TEXT,
+        "submission_key" VARCHAR(64),
         "status" VARCHAR(20) NOT NULL DEFAULT 'pending',
         "thank_you_sent" BOOLEAN NOT NULL DEFAULT false,
         "is_seen" BOOLEAN NOT NULL DEFAULT false,
@@ -39,6 +41,8 @@ export async function ensureDonationsTable(): Promise<void> {
       `ALTER TABLE "donations" ADD COLUMN IF NOT EXISTS "patient_email" VARCHAR(255);`,
       `ALTER TABLE "donations" ADD COLUMN IF NOT EXISTS "amount" VARCHAR(20) NOT NULL DEFAULT '0';`,
       `ALTER TABLE "donations" ADD COLUMN IF NOT EXISTS "last_six_digits" VARCHAR(6) NOT NULL DEFAULT '';`,
+      `ALTER TABLE "donations" ADD COLUMN IF NOT EXISTS "message" TEXT;`,
+      `ALTER TABLE "donations" ADD COLUMN IF NOT EXISTS "submission_key" VARCHAR(64);`,
       `ALTER TABLE "donations" ADD COLUMN IF NOT EXISTS "status" VARCHAR(20) NOT NULL DEFAULT 'pending';`,
       `ALTER TABLE "donations" ADD COLUMN IF NOT EXISTS "thank_you_sent" BOOLEAN NOT NULL DEFAULT false;`,
       `ALTER TABLE "donations" ADD COLUMN IF NOT EXISTS "is_seen" BOOLEAN NOT NULL DEFAULT false;`,
@@ -76,6 +80,8 @@ export async function ensureDonationsTable(): Promise<void> {
       CREATE INDEX IF NOT EXISTS "idx_donations_created_at" ON "donations"("created_at");
       CREATE INDEX IF NOT EXISTS "idx_donations_is_seen" ON "donations"("is_seen");
       CREATE INDEX IF NOT EXISTS "idx_donations_patient_id" ON "donations"("patient_id");
+      CREATE UNIQUE INDEX IF NOT EXISTS "donations_patient_submission_key_unique"
+        ON "donations"("patient_id", "submission_key");
     `);
 
     console.log("✓ Donations table verified with full column schema and indexes.");

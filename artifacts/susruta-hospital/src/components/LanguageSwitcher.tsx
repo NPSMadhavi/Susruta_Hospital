@@ -3,7 +3,7 @@ import { Check, ChevronDown, Globe } from "lucide-react";
 import { useLanguage } from "@/store/use-language";
 import { patientText } from "@/lib/patient-i18n";
 
-/** Mounted once, exclusively in the home navbar, at every viewport width. */
+/** One active control in the home desktop navbar or expanded hamburger menu. */
 export function LanguageSwitcher() {
   const { lang, setLanguage } = useLanguage();
   return (

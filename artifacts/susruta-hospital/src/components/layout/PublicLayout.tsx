@@ -21,6 +21,9 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
   usePatientLanguage();
   const { lang } = useLanguage();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = React.useState(false);
+  const [isDesktopNav, setIsDesktopNav] = React.useState(() =>
+    typeof window !== "undefined" && window.matchMedia("(min-width: 1280px)").matches,
+  );
   const { data: settings } = useGetSettings();
   const [activeSection, setActiveSection] = React.useState("home");
   const [bookingModalOpen, setBookingModalOpen] = React.useState(false);
@@ -32,6 +35,17 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
   const [subSuccess, setSubSuccess] = React.useState(false);
   const [subError, setSubError] = React.useState("");
   const [visitorStats, setVisitorStats] = React.useState<{ totalUniqueVisitors: number; todayVisitors: number } | null>(null);
+
+  React.useEffect(() => {
+    const breakpoint = window.matchMedia("(min-width: 1280px)");
+    const updateNavigation = () => {
+      setIsDesktopNav(breakpoint.matches);
+      if (breakpoint.matches) setIsMobileMenuOpen(false);
+    };
+    updateNavigation();
+    breakpoint.addEventListener("change", updateNavigation);
+    return () => breakpoint.removeEventListener("change", updateNavigation);
+  }, []);
 
   // Automatically track visitor and maintain heartbeat on public pages
   useVisitorTracking();
@@ -210,9 +224,9 @@ const scrollTo = (
       ))}
     </nav>
 
-    {/* One language control, immediately before the desktop booking CTA. */}
+    {/* Desktop language control, immediately before the booking CTA. */}
     <div className="ml-auto flex shrink-0 items-center gap-1.5">
-    {location === '/' && <LanguageSwitcher />}
+    {isDesktopNav && location === '/' && <LanguageSwitcher />}
     <div className="hidden xl:flex items-center gap-1.5 flex-shrink-0">
       {/* <a
         href="/portal"
@@ -236,6 +250,8 @@ const scrollTo = (
       className="xl:hidden p-2 text-foreground"
       onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
       aria-label={pt("portal.toggle_menu")}
+      aria-expanded={isMobileMenuOpen}
+      aria-controls="public-mobile-navigation"
     >
       {isMobileMenuOpen ? <X size={24} /> : <Menu size={24} />}
     </button>
@@ -248,7 +264,7 @@ const scrollTo = (
         className="fixed inset-0 top-[75px] bg-black/25 z-40 xl:hidden backdrop-blur-xs"
         onClick={() => setIsMobileMenuOpen(false)}
       />
-      <div className="relative z-50 xl:hidden bg-white border-t border-border shadow-xl py-4 px-4 flex flex-col gap-1 animate-in fade-in slide-in-from-top-2 duration-200">
+      <div id="public-mobile-navigation" className="relative z-50 xl:hidden bg-white border-t border-border shadow-xl py-4 px-4 flex flex-col gap-1 max-h-[calc(100dvh-75px)] overflow-y-auto animate-in fade-in slide-in-from-top-2 duration-200">
       {navLinks.map((link) => (
         <a
           key={link.id}
@@ -265,13 +281,15 @@ const scrollTo = (
         </a>
       ))}
 
-      <div className="mt-2 flex gap-2">
-        
-
+      <div className={cn(
+        "mt-2 flex items-stretch gap-2 [&>button]:h-auto",
+        location === '/' && "border-t border-border pt-4",
+      )}>
+        {!isDesktopNav && location === '/' && <LanguageSwitcher />}
         <a
           href="/portal"
           onClick={handleBookClick}
-          className="flex-1 px-4 py-3 rounded-xl bg-[#D95B2F] text-white font-bold text-center inline-flex items-center justify-center cursor-pointer"
+          className="flex-1 min-w-0 min-h-11 px-2 sm:px-4 py-2.5 rounded-xl bg-[#D95B2F] text-white font-bold text-center inline-flex items-center justify-center whitespace-normal break-words cursor-pointer"
         >
           {tr("btn.book", lang)}
         </a>

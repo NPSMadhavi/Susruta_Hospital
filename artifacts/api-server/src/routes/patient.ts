@@ -40,6 +40,7 @@ import { registerNewPatientWithNextId } from "../lib/patient-id";
 import { streamPrescriptionDownload, findExistingFile, getPrescriptionBufferAndName } from "../lib/prescription-service";
 import { verifyRecaptcha } from "../lib/recaptcha";
 import { validateDonationAmount } from "../lib/donation-validation";
+import { normalizeDonationMessage, matchesDonationSubmission } from "../lib/donation-submission";
 import { computeNextDailyToken, formatToken } from "../lib/token-utils";
 import { parseTimeString, generateTimeSlots } from "./availability";
 import { ObjectStorageService } from "../lib/objectStorage";
@@ -2663,10 +2664,40 @@ router.delete("/documents/:id", requirePatient, async (req: any, res) => {
   res.json({ ok: true, objectPath: doc.objectPath });
 });
 
+// ── GET /api/patient/donations/:id — own donation verification status ──
+router.get("/donations/:id", requirePatient, async (req: any, res) => {
+  const id = Number(req.params.id);
+  if (!/^\d+$/.test(req.params.id) || !Number.isSafeInteger(id) || id <= 0) {
+    res.status(400).json({ error: "invalid_donation_id" });
+    return;
+  }
+  try {
+    const [donation] = await db.select().from(donationsTable).where(and(
+      eq(donationsTable.id, id), eq(donationsTable.patientId, req.patient.id), eq(donationsTable.deleteColumn, 0),
+    )).limit(1);
+    if (!donation) { res.status(404).json({ error: "donation_not_found" }); return; }
+    res.set("Cache-Control", "no-store").json(donation);
+  } catch {
+    res.status(500).json({ error: "donation_status_unavailable" });
+  }
+});
+
 // ── POST /api/patient/donations — record a donation ───────────
 router.post("/donations", requirePatient, async (req: any, res) => {
   const patient = req.patient;
   const { amount, lastSixDigits, appointmentId } = req.body;
+  const submissionKey = req.get("Idempotency-Key")?.trim() || null;
+  if (submissionKey && !/^[a-zA-Z0-9_-]{16,64}$/.test(submissionKey)) {
+    res.status(400).json({ error: "invalid_submission_key", message: "Invalid donation request. Please reopen the donation form." });
+    return;
+  }
+  let message: string | null;
+  try {
+    message = normalizeDonationMessage(req.body.message);
+  } catch {
+    res.status(400).json({ error: "invalid_message", message: "Your message must be 1,000 characters or fewer." });
+    return;
+  }
 
   const amountCheck = validateDonationAmount(amount);
   if (!amountCheck.valid) {
@@ -2698,19 +2729,37 @@ router.post("/donations", requirePatient, async (req: any, res) => {
   }
 
   try {
-    const [donation] = await db.insert(donationsTable).values({
-      patientId: patient.id,
+    const submission = {
+      amount: amountCheck.normalizedAmount,
+      lastSixDigits: lastSixDigits.trim().slice(-6),
       appointmentId: validAppointmentId,
+      message,
+    };
+    const [donation] = await db.insert(donationsTable).values({
+      ...submission,
+      patientId: patient.id,
       patientCode: patient.patientCode ?? null,
       patientName: patient.name,
       patientEmail: patient.email,
-      amount: amountCheck.normalizedAmount,
-      lastSixDigits: lastSixDigits.trim().slice(-6),
+      submissionKey,
       status: "pending",
       thankYouSent: false,
       isSeen: false,
       deleteColumn: 0,
-    }).returning();
+    }).onConflictDoNothing({ target: [donationsTable.patientId, donationsTable.submissionKey] }).returning();
+
+    if (!donation && submissionKey) {
+      const [existing] = await db.select().from(donationsTable).where(and(
+        eq(donationsTable.patientId, patient.id), eq(donationsTable.submissionKey, submissionKey),
+      )).limit(1);
+      if (!existing || !matchesDonationSubmission(existing, submission)) {
+        res.status(409).json({ error: "submission_conflict", message: "This donation request was already used with different details. Please reopen the donation form." });
+        return;
+      }
+      res.json(existing);
+      return;
+    }
+    if (!donation) throw new Error("Failed to record donation. Please try again.");
 
     const donationPayload = {
       ...donation,
