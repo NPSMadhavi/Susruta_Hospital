@@ -37,7 +37,7 @@ export { sendAppointmentEventEmail } from "../emails/templates/appointment/appoi
 export { sendDocumentOrPrescriptionEmail } from "../emails/templates/appointment/document-prescription";
 
 export { sendAppointmentReminderEmail } from "../emails/templates/consultation/online-consultation-reminder";
-export { sendOnlineNextNotifyEmail } from "../emails/templates/consultation/online-next-notify";
+export { sendOnlineNextNotifyEmail, sendOnlineCustomNotifyEmail } from "../emails/templates/consultation/online-next-notify";
 export {
   sendSlotAvailabilityUpdateBroadcastEmail,
   sendGeneralBlockedDatesEmail,

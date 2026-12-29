@@ -28,6 +28,7 @@ import { DigitalPrescriptionPages } from "@/components/DigitalPrescriptionPages"
 import { useToast } from "@/hooks/use-toast";
 import { useScrollLock } from "@/hooks/use-scroll-lock";
 import { AdminPagination } from "@/components/admin/AdminPagination";
+import { OnlineNotifyModal } from "@/components/OnlineNotifyModal";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 const CleanPdfViewer = React.lazy(() => import("@/components/CleanPdfViewer").then((module) => ({ default: module.CleanPdfViewer })));
@@ -3419,7 +3420,7 @@ export default function DoctorPortal() {
       },
       appointment_updated: (e) => {
         const payload = JSON.parse(e.data) as {
-          id: number; joinEnabled: boolean; status: string; patientName?: string; patientCode?: string | null; roomName?: string;
+          id: number; joinEnabled: boolean; status: string; patientName?: string; patientCode?: string | null; roomName?: string; nextNotifiedAt?: string | null;
         };
         setOnline(prev => {
           const found = prev.find(a => a.id === payload.id);
@@ -3436,7 +3437,16 @@ export default function DoctorPortal() {
           }
 
           return prev.map(a =>
-            a.id === payload.id ? { ...a, joinEnabled: payload.joinEnabled, status: payload.status } : a
+            a.id === payload.id
+              ? {
+                  ...a,
+                  joinEnabled: payload.joinEnabled,
+                  status: payload.status,
+                  ...(payload.nextNotifiedAt !== undefined
+                    ? { nextNotifiedAt: payload.nextNotifiedAt }
+                    : {}),
+                }
+              : a
           );
         });
         if (payload.status === "in_progress" || payload.status === "completed" || payload.status === "cancelled") {
@@ -3618,7 +3628,8 @@ export default function DoctorPortal() {
   }
 
   const [togglingJoinId, setTogglingJoinId] = useState<number | null>(null);
-  const [notifyingOnlineId, setNotifyingOnlineId] = useState<number | null>(null);
+  const [notifyingOnlineId] = useState<number | null>(null);
+  const [notifyModalOnlineAppt, setNotifyModalOnlineAppt] = useState<OnlineAppt | null>(null);
 
   async function toggleOnlineJoin(id: number, enable: boolean) {
     if (togglingJoinId === id) return;
@@ -3656,33 +3667,10 @@ export default function DoctorPortal() {
     }
   }
 
-  async function notifyNextOnline(id: number) {
-    if (notifyingOnlineId === id) return;
-    setNotifyingOnlineId(id);
-    try {
-      const res = await fetch(`${BASE}/api/online-appointments/admin/${id}/next-notify`, {
-        method: "POST",
-        credentials: "include",
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data?.message || "Failed to notify patient.");
-      }
-      const notifiedAt = data?.notifiedAt || new Date().toISOString();
-      setOnline(prev => prev.map(a => (a.id === id ? { ...a, nextNotifiedAt: notifiedAt } : a)));
-      toast({
-        title: "Patient Notified",
-        description: "The patient has been notified that their consultation is next.",
-      });
-    } catch (err: any) {
-      toast({
-        title: "Notification Failed",
-        description: err?.message || "Failed to notify patient.",
-        variant: "destructive",
-      });
-    } finally {
-      setNotifyingOnlineId(null);
-    }
+  function notifyNextOnline(id: number) {
+    const target = online.find(a => a.id === id) || null;
+    if (!target) return;
+    setNotifyModalOnlineAppt(target);
   }
 
   async function handleCallEnded(apptId: number) {
@@ -5232,46 +5220,74 @@ export default function DoctorPortal() {
                     </button>
                   </div>
                 ) : selectedAppt.type === "online" ? (
-                  <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
-                    {(selectedAppt.joinEnabled || selectedAppt.status !== "completed") && (
-                      <button
-                        type="button"
-                        disabled={togglingJoinId === selectedAppt.id}
-                        onClick={() => toggleOnlineJoin(selectedAppt.id, !selectedAppt.joinEnabled)}
-                        className={cn(
-                          "px-4 py-2.5 rounded-xl text-xs font-bold transition-all inline-flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-60",
-                          selectedAppt.joinEnabled
-                            ? "bg-red-100 text-red-700 hover:bg-red-200 border border-red-200"
-                            : "bg-emerald-600 text-white hover:bg-emerald-700"
+                  (() => {
+                    const isOnlineInProgress =
+                      selectedAppt.status === "in_progress" || activeCall?.apptId === selectedAppt.id;
+                    const hasRx = isAppointmentPrescriptionComplete(selectedAppt);
+                    const rxNotes = selectedAppt.prescription?.notes ?? null;
+                    const isDigitalRx = Boolean(
+                      rxNotes &&
+                        (extractDigitalPrescriptionData(rxNotes) ||
+                          parseMedicinesFromNotes(rxNotes).length > 0 ||
+                          cleanDoctorNotes(rxNotes))
+                    );
+                    return (
+                      <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
+                        {isOnlineInProgress && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRxTargetAppt(selectedAppt);
+                              setRxModalMode(hasRx && isDigitalRx ? "digital" : "select");
+                              setShowAddRxModal(true);
+                            }}
+                            className="bg-[#D95B2F] hover:bg-[#C84F27] text-white px-4 py-2.5 rounded-xl font-bold text-xs shadow-sm transition-all flex items-center gap-1.5 active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
+                          >
+                            {hasRx ? <Pencil size={13} /> : <Plus size={14} />}
+                            <span>{hasRx ? "Edit Prescription" : "Add Prescription"}</span>
+                          </button>
                         )}
-                      >
-                        {togglingJoinId === selectedAppt.id ? (
-                          <Loader2 size={14} className="animate-spin" />
-                        ) : selectedAppt.joinEnabled ? (
-                          <Square size={13} />
-                        ) : (
-                          <Play size={13} />
+                        {(selectedAppt.joinEnabled || selectedAppt.status !== "completed") && (
+                          <button
+                            type="button"
+                            disabled={togglingJoinId === selectedAppt.id}
+                            onClick={() => toggleOnlineJoin(selectedAppt.id, !selectedAppt.joinEnabled)}
+                            className={cn(
+                              "px-4 py-2.5 rounded-xl text-xs font-bold transition-all inline-flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-60",
+                              selectedAppt.joinEnabled
+                                ? "bg-red-100 text-red-700 hover:bg-red-200 border border-red-200"
+                                : "bg-emerald-600 text-white hover:bg-emerald-700"
+                            )}
+                          >
+                            {togglingJoinId === selectedAppt.id ? (
+                              <Loader2 size={14} className="animate-spin" />
+                            ) : selectedAppt.joinEnabled ? (
+                              <Square size={13} />
+                            ) : (
+                              <Play size={13} />
+                            )}
+                            <span>{selectedAppt.joinEnabled ? "End Session" : "Call In"}</span>
+                          </button>
                         )}
-                        <span>{selectedAppt.joinEnabled ? "End Session" : "Call In"}</span>
-                      </button>
-                    )}
-                    {(selectedAppt.status === "pending" || selectedAppt.status === "confirmed") && !selectedAppt.joinEnabled && (
-                      <button
-                        type="button"
-                        disabled={notifyingOnlineId === selectedAppt.id}
-                        onClick={() => notifyNextOnline(selectedAppt.id)}
-                        title={selectedAppt.nextNotifiedAt ? "Re-notify patient" : "Notify patient they are next"}
-                        className="px-4 py-2.5 rounded-xl text-xs font-bold border border-[#F5C2AF] bg-[#FDF2EE] text-[#D65A2F] hover:bg-[#FAE4DC] transition-colors inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        {notifyingOnlineId === selectedAppt.id ? (
-                          <Loader2 size={14} className="animate-spin" />
-                        ) : (
-                          <Bell size={14} />
+                        {(selectedAppt.status === "pending" || selectedAppt.status === "confirmed") && !selectedAppt.joinEnabled && (
+                          <button
+                            type="button"
+                            disabled={notifyingOnlineId === selectedAppt.id}
+                            onClick={() => notifyNextOnline(selectedAppt.id)}
+                            title={selectedAppt.nextNotifiedAt ? "Re-notify patient" : "Notify patient they are next"}
+                            className="px-4 py-2.5 rounded-xl text-xs font-bold border border-[#F5C2AF] bg-[#FDF2EE] text-[#D65A2F] hover:bg-[#FAE4DC] transition-colors inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                          >
+                            {notifyingOnlineId === selectedAppt.id ? (
+                              <Loader2 size={14} className="animate-spin" />
+                            ) : (
+                              <Bell size={14} />
+                            )}
+                            <span>{selectedAppt.nextNotifiedAt ? "Re-Notify" : "Notify"}</span>
+                          </button>
                         )}
-                        <span>{selectedAppt.nextNotifiedAt ? "Re-Notify" : "Notify"}</span>
-                      </button>
-                    )}
-                  </div>
+                      </div>
+                    );
+                  })()
                 ) : selectedAppt.status === "completed" ? (
                   <span className="text-xs font-bold text-emerald-600 flex items-center gap-1 mr-1 whitespace-nowrap shrink-0">
                     <CheckCircle2 size={16} /> Consultation Completed
@@ -5830,6 +5846,24 @@ export default function DoctorPortal() {
           }}
         />
       )}
+
+      <OnlineNotifyModal
+        appt={
+          notifyModalOnlineAppt
+            ? {
+                id: notifyModalOnlineAppt.id,
+                patientName: notifyModalOnlineAppt.patient.name,
+                dateLabel: fmtDate(notifyModalOnlineAppt.date),
+              }
+            : null
+        }
+        onClose={() => setNotifyModalOnlineAppt(null)}
+        onSuccess={(apptId, nextNotifiedAt) => {
+          setOnline(prev => prev.map(a => (a.id === apptId ? { ...a, nextNotifiedAt } : a)));
+          setNotifyModalOnlineAppt(null);
+          toast({ title: "Notification sent successfully." });
+        }}
+      />
 
       {/* Generated Digital Prescription Print Modal */}
       {activePrintData && (

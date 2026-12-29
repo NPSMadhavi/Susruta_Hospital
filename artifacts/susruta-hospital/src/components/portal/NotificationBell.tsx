@@ -103,6 +103,38 @@ export function NotificationBell({ onNavigate }: NotificationBellProps) {
     fetchNotifications();
   }, [fetchNotifications]);
 
+  // Allow push notification clicks for general announcements to open notification details
+  useEffect(() => {
+    const handleOpenNotification = (e: Event) => {
+      const detail = (e as CustomEvent<{ notificationId?: number }>).detail;
+      setOpen(false);
+      setAllFilter("all");
+      setShowAllModal(true);
+      fetchNotifications();
+      if (detail?.notificationId) {
+        fetch(`${BASE}/api/patient/notifications/${detail.notificationId}/read`, {
+          method: "PATCH",
+          credentials: "include",
+        })
+          .then((res) => {
+            if (res.ok) {
+              setNotifications((prev) =>
+                prev.map((n) =>
+                  n.id === detail.notificationId
+                    ? { ...n, isRead: true, readAt: n.readAt || new Date().toISOString() }
+                    : n
+                )
+              );
+              setUnreadCount((c) => Math.max(0, c - 1));
+            }
+          })
+          .catch(() => {});
+      }
+    };
+    window.addEventListener("susruta:open-notification", handleOpenNotification);
+    return () => window.removeEventListener("susruta:open-notification", handleOpenNotification);
+  }, [fetchNotifications]);
+
   // Real-time SSE updates for unread count & new notifications (shared with /api/patient/sse)
   useEffect(() => {
     return subscribeSse(`${BASE}/api/patient/sse`, {

@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { db, auditLogsTable } from "@workspace/db";
-import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { requireAdmin } from "../lib/auth";
 import { ensureAuditLogsSchema } from "../lib/audit-logger";
 
@@ -20,7 +20,22 @@ router.get("/", requireAdmin, async (req, res) => {
     const conditions: any[] = [];
 
     if (portal && portal !== "all") {
-      conditions.push(eq(auditLogsTable.portal, portal));
+      if (portal === "Public / System") {
+        conditions.push(
+          inArray(auditLogsTable.portal, [
+            "Landing Page",
+            "System",
+            "Public / System",
+            "Queue Display Portal",
+          ])
+        );
+      } else if (portal === "Admin Portal") {
+        conditions.push(
+          inArray(auditLogsTable.portal, ["Admin Portal", "In-House Admin Portal"])
+        );
+      } else {
+        conditions.push(eq(auditLogsTable.portal, portal));
+      }
     }
 
     if (q) {

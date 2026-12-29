@@ -25,6 +25,7 @@ import { VideoCall, GuestLinkCard, CallDocumentUpload } from "@/components/Video
 import { useActiveCall } from "@/context/ActiveCallContext";
 import PatientProfile from "@/components/portal/PatientProfile";
 import { NotificationBell } from "@/components/portal/NotificationBell";
+import { PatientPushBanner } from "@/components/portal/PatientPushOptIn";
 import { RescheduleModal, type RescheduleTargetItem } from "@/components/portal/RescheduleModal";
 import { normalizeAppointmentStatus } from "@/lib/appointment-status";
 import { MedicalDocumentUploader } from "@/components/MedicalDocumentUploader";
@@ -999,7 +1000,54 @@ export default function PatientDashboard() {
       schedulingType: (item.data as any).schedulingType,
     });
   };
-  const [sidebarTab, setSidebarTab] = useState<"dashboard" | "appointments" | "prescriptions" | "docs" | "profile">("dashboard");
+  const [sidebarTab, setSidebarTab] = useState<"dashboard" | "appointments" | "prescriptions" | "docs" | "profile">(() => {
+    if (typeof window === "undefined") return "dashboard";
+    const tab = new URLSearchParams(window.location.search).get("tab");
+    if (tab === "appointments" || tab === "prescriptions" || tab === "docs" || tab === "profile" || tab === "dashboard") {
+      return tab;
+    }
+    return "dashboard";
+  });
+
+  const applyPushUrlNavigation = useCallback(
+    (rawUrl: string, appts?: typeof allAppointments) => {
+      try {
+        const parsed = new URL(rawUrl, window.location.origin);
+        const tab = parsed.searchParams.get("tab");
+        const reschedule = parsed.searchParams.get("reschedule");
+        const notificationIdStr = parsed.searchParams.get("notificationId");
+        const notificationId = notificationIdStr ? Number(notificationIdStr) : null;
+
+        if (tab === "appointments" || tab === "prescriptions" || tab === "docs" || tab === "profile" || tab === "dashboard") {
+          if (isCallActive) minimizeCall();
+          setViewerState(null);
+          setSidebarTab(tab);
+          setMobileNavOpen(false);
+        }
+
+        if (reschedule && reschedule.startsWith("reschedule:") && appts && appts.length > 0) {
+          const [, targetType, targetIdStr] = reschedule.split(":");
+          const targetId = Number(targetIdStr);
+          const match = appts.find(
+            (a) => a.data.id === targetId && (targetType === "online" ? a.type === "online" : a.type === "physical")
+          );
+          if (match) openReschedule(match);
+        }
+
+        if (notificationId && Number.isFinite(notificationId)) {
+          if (!tab || tab === "dashboard") {
+            window.dispatchEvent(new CustomEvent("susruta:open-notification", { detail: { notificationId } }));
+          } else {
+            fetch(`${BASE}/api/patient/notifications/${notificationId}/read`, {
+              method: "PATCH",
+              credentials: "include",
+            }).catch(() => {});
+          }
+        }
+      } catch {}
+    },
+    [isCallActive, minimizeCall]
+  );
 
   const selectSidebarTab = (tab: typeof sidebarTab) => {
     if (isCallActive) {
@@ -1424,12 +1472,14 @@ export default function PatientDashboard() {
       // 1. Verify patient session first before firing other queries
       const meRes = await apiFetch(`${BASE}/api/patient/me`);
       if (!meRes.ok) {
-        nav("/portal", { replace: true });
+        const nextQuery = window.location.search ? `${window.location.pathname}${window.location.search}` : "";
+        nav(nextQuery ? `/portal?next=${encodeURIComponent(nextQuery)}` : "/portal", { replace: true });
         return;
       }
       const me = await meRes.json().catch(() => null);
       if (!me || !me.id) {
-        nav("/portal", { replace: true });
+        const nextQuery = window.location.search ? `${window.location.pathname}${window.location.search}` : "";
+        nav(nextQuery ? `/portal?next=${encodeURIComponent(nextQuery)}` : "/portal", { replace: true });
         return;
       }
       meLoaded = true;
@@ -1607,6 +1657,21 @@ export default function PatientDashboard() {
     closeMatchingSseConnections("/api/patient/", true);
     queryClient.clear();
     try {
+      if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration("/sw.js");
+        const sub = await reg?.pushManager.getSubscription();
+        if (sub) {
+          await fetch(`${BASE}/api/push/unsubscribe`, {
+            method: "POST",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ endpoint: sub.endpoint }),
+          }).catch(() => {});
+          await sub.unsubscribe().catch(() => {});
+        }
+      }
+    } catch {}
+    try {
       await fetch(`${BASE}/api/patient/logout`, { method: "POST", credentials: "include" });
     } catch (err) {
       console.error("Logout error:", err);
@@ -1682,6 +1747,26 @@ export default function PatientDashboard() {
     ...onlineAppts.map(a => ({ type: "online" as const, date: a.slot.date, data: a })),
     ...physicalAppts.map(a => ({ type: "physical" as const, date: a.date, data: a })),
   ].sort((a, b) => b.date.localeCompare(a.date));
+
+  // Apply push notification click deep-links from initial URL or Service Worker postMessage
+  useEffect(() => {
+    if (loading || !patient?.id) return;
+    if (window.location.search) {
+      applyPushUrlNavigation(window.location.href, allAppointments);
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+  }, [loading, patient?.id, allAppointments, applyPushUrlNavigation]);
+
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+    const handleSwMessage = (event: MessageEvent) => {
+      if (event.data?.type === "SUSRUTA_NOTIFICATION_CLICK" && event.data?.url) {
+        applyPushUrlNavigation(event.data.url, allAppointments);
+      }
+    };
+    navigator.serviceWorker.addEventListener("message", handleSwMessage);
+    return () => navigator.serviceWorker.removeEventListener("message", handleSwMessage);
+  }, [allAppointments, applyPushUrlNavigation]);
 
   const upcomingAppointments = sortUpcomingAppointments(
     allAppointments.filter(a => isUpcoming(a.date, a.data.status))
@@ -2083,6 +2168,8 @@ export default function PatientDashboard() {
             />
           </div>
         )}
+
+        <PatientPushBanner />
 
         {sidebarTab === "dashboard" && (
           <div className="space-y-8 animate-in fade-in duration-200 w-full">

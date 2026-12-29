@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import http from "node:http";
 import { createGuestInviteToken, verifyGuestInviteToken } from "./guest-invite.ts";
-import { isOriginAllowed, csrfProtectionMiddleware, apiRateLimiter } from "./security.ts";
+import { isOriginAllowed, csrfProtectionMiddleware, apiRateLimiter, blockDirectApiNavigationMiddleware } from "./security.ts";
 
 const ROUTES_DIR = path.resolve(import.meta.dirname, "../routes");
 const INDEX_FILE = path.join(ROUTES_DIR, "index.ts");
@@ -207,4 +207,55 @@ test("appointments.ts orders queue-display before /:id and strips uploadToken fr
   const fnBody = src.slice(fnStart, fnEnd);
   assert.equal(fnBody.includes("uploadToken:"), false, "serializeAppt must not expose uploadToken");
   assert.equal(fnBody.includes("uploadUrl:"), false, "serializeAppt must not expose uploadUrl");
+});
+
+test("blockDirectApiNavigationMiddleware blocks browser document navigation even when authenticated", () => {
+  for (const pathItem of ["/medicines", "/patients", "/appointments", "/admin/patients", "/online-appointments"]) {
+    let statusCode = 200;
+    let bodyText = "";
+    let nextCalled = false;
+    const req: any = {
+      method: "GET",
+      path: pathItem,
+      cookies: { admin_session: "valid-token", patient_session: "valid-token" },
+      headers: {
+        "sec-fetch-mode": "navigate",
+        "sec-fetch-dest": "document",
+      },
+    };
+    const res: any = {
+      status(code: number) { statusCode = code; return this; },
+      type() { return this; },
+      send(body: string) { bodyText = body; return this; },
+    };
+    blockDirectApiNavigationMiddleware(req, res, () => { nextCalled = true; });
+    assert.equal(statusCode, 403, `Expected 403 for direct navigation to ${pathItem}`);
+    assert.equal(nextCalled, false);
+    assert.match(bodyText, /not allowed/i);
+  }
+});
+
+test("blockDirectApiNavigationMiddleware allows fetch/XHR, SSE, media, and email verification links", () => {
+  const allowedCases = [
+    { path: "/medicines", headers: { "sec-fetch-mode": "cors", "sec-fetch-dest": "empty" } },
+    { path: "/appointments", headers: { "sec-fetch-mode": "same-origin", "sec-fetch-dest": "empty" } },
+    { path: "/patient/sse", headers: { "sec-fetch-mode": "cors", "sec-fetch-dest": "empty" } },
+    { path: "/storage/objects/qr.png", headers: { "sec-fetch-mode": "no-cors", "sec-fetch-dest": "image" } },
+    { path: "/patient/auth/verify", headers: { "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" } },
+    { path: "/subscribers/unsubscribe", headers: { "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" } },
+  ];
+
+  for (const c of allowedCases) {
+    let statusCode = 200;
+    let nextCalled = false;
+    const req: any = { method: "GET", path: c.path, headers: c.headers };
+    const res: any = {
+      status(code: number) { statusCode = code; return this; },
+      type() { return this; },
+      send() { return this; },
+    };
+    blockDirectApiNavigationMiddleware(req, res, () => { nextCalled = true; });
+    assert.equal(statusCode, 200, `Expected 200/next for ${c.path}`);
+    assert.equal(nextCalled, true, `Expected next() for ${c.path}`);
+  }
 });

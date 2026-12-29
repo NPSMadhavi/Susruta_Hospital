@@ -27,7 +27,8 @@ const AdminPatients = lazy(() => import("./pages/admin/patients"));
 const AdminDonations = lazy(() => import("./pages/admin/donations"));
 const AdminMedicines = lazy(() => import("./pages/admin/medicines"));
 const AdminVisitors = lazy(() => import("./pages/admin/visitors"));
-const AdminWhatsApp = lazy(() => import("./pages/admin/whatsapp"));
+const AdminNotificationsSend = lazy(() => import("./pages/admin/notifications-send"));
+const AdminNotificationsHistory = lazy(() => import("./pages/admin/notifications-history"));
 const PortalLogin = lazy(() => import("./pages/portal/login"));
 const PatientDashboard = lazy(() => import("./pages/portal/dashboard"));
 const PortalBook = lazy(() => import("./pages/portal/book"));
@@ -125,7 +126,8 @@ function Router() {
       <Route path="/admin/medicines" component={AdminMedicines} />
       <Route path="/admin/donations" component={AdminDonations} />
       <Route path="/admin/visitors" component={AdminVisitors} />
-      <Route path="/admin/whatsapp" component={AdminWhatsApp} />
+      <Route path="/admin/notifications" component={AdminNotificationsSend} />
+      <Route path="/admin/notifications/history" component={AdminNotificationsHistory} />
       <Route path="/admin/settings" component={AdminSettings} />
 
       <Route component={NotFound} />

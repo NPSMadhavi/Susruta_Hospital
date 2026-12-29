@@ -105,6 +105,7 @@ export function broadcastAppointmentUpdated(payload: {
   tokenNumber?: number | null;
   sessionName?: string | null;
   schedulingType?: string | null;
+  nextNotifiedAt?: string | null;
 }) {
   broadcast("appointment_updated", payload);
 }

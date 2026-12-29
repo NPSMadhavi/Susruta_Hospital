@@ -8,7 +8,8 @@ import { z } from "zod/v4";
 import { requirePatient } from "../lib/patient-auth";
 import { requireAdmin, verifyAdminSession } from "../lib/auth";
 import { requireDoctor, verifyDoctorSession } from "../lib/doctor-auth";
-import { sendAppointmentAckEmail, sendAppointmentEventEmail, sendAppointmentRescheduleEmail, sendDocumentOrPrescriptionEmail, sendOnlineRescheduleConfirmedEmail, sendOnlineNextNotifyEmail } from "../lib/email";
+import { sendAppointmentAckEmail, sendAppointmentEventEmail, sendAppointmentRescheduleEmail, sendDocumentOrPrescriptionEmail, sendOnlineRescheduleConfirmedEmail, sendOnlineNextNotifyEmail, sendOnlineCustomNotifyEmail } from "../lib/email";
+import { getOpenWaStatus, sendWhatsAppText } from "../lib/openwa-client";
 import type { DocumentFile } from "@workspace/db";
 import { notifyPatientJoinEnabled, notifyPatientSessionEnded, notifyPatientPermissionRequest, notifyPatientAppointmentUpdated, notifyPatientNextUp } from "./patient";
 import { notifyGuestsJoinEnabled, notifyGuestsSessionEnded } from "../lib/guestSse";
@@ -700,6 +701,15 @@ router.post("/admin/:id/next-notify", requireAdminOrDoctor, async (req, res) => 
     });
   }
 
+  const messageType = req.body?.messageType === "custom" ? "custom" : "default";
+  const customMessage = typeof req.body?.customMessage === "string" ? req.body.customMessage.trim() : "";
+  if (messageType === "custom" && !customMessage) {
+    return res.status(400).json({
+      error: "validation_error",
+      message: "Please enter a custom message.",
+    });
+  }
+
   const notifiedAt = new Date();
   const [updated] = await db
     .update(onlineAppointmentsTable)
@@ -711,47 +721,137 @@ router.post("/admin/:id/next-notify", requireAdminOrDoctor, async (req, res) => 
   const doctorName = (siteSettings as any)?.doctorName || "Dr. P. Murali Krishna";
   const notifiedAtIso = (updated.nextNotifiedAt ?? notifiedAt).toISOString();
 
-  // Push real-time notification popup to the respective patient
-  notifyPatientNextUp(patient.id, {
-    apptId: id,
-    doctorName,
-    notifiedAt: notifiedAtIso,
+  broadcastAppointmentUpdated({
+    id,
+    joinEnabled: updated.joinEnabled,
+    status: updated.status,
+    nextNotifiedAt: notifiedAtIso,
   });
-  notifyPatientAppointmentUpdated(patient.id);
 
-  // Persist in-app notification for Patient Portal Notification Bell
-  createPatientNotification({
-    patientId: patient.id,
-    appointmentId: id,
-    appointmentType: "online",
-    notificationType: "APPOINTMENT_NEXT_NOTIFY",
-    title: "You're Next! – Online Consultation",
-    message: `Your online consultation with ${doctorName} is coming up next. Please get ready and stay available.`,
-    relatedEntity: "appointment",
-    navTarget: `appointments:${id}`,
-    dedupeKey: `next_notify:online:${id}:${notifiedAt.getTime()}`,
-  }).catch((err) => console.error("[next-notify] createPatientNotification error:", err));
+  // 1. Patient Portal (real-time popup/SSE + persisted Notification Bell + Web Push)
+  let portalSent = false;
+  try {
+    if (messageType === "default") {
+      notifyPatientNextUp(patient.id, {
+        apptId: id,
+        doctorName,
+        notifiedAt: notifiedAtIso,
+      });
+    }
+    notifyPatientAppointmentUpdated(patient.id);
 
-  // Send email notification
+    const createdNotif = await createPatientNotification({
+      patientId: patient.id,
+      appointmentId: id,
+      appointmentType: "online",
+      notificationType: "APPOINTMENT_NEXT_NOTIFY",
+      title:
+        messageType === "custom"
+          ? "Online Consultation Update"
+          : "You're Next! – Online Consultation",
+      message:
+        messageType === "custom"
+          ? customMessage
+          : `Your online consultation with ${doctorName} is coming up next. Please get ready and stay available.`,
+      relatedEntity: "appointment",
+      navTarget: `appointments:${id}`,
+      dedupeKey: `next_notify:online:${id}:${notifiedAt.getTime()}`,
+    });
+    portalSent = Boolean(createdNotif);
+  } catch (err) {
+    console.error("[next-notify] Patient portal notification failed:", err);
+  }
+
+  // 2. Email delivery
   let emailResult: { ok: boolean; error?: string } = { ok: false };
   if (patient.email && patient.email.includes("@")) {
-    emailResult = await sendOnlineNextNotifyEmail({
-      to: patient.email,
-      patientName: patient.name || "Patient",
-      doctorName,
-      date: slot.date,
-      startTime: slot.startTime,
-      endTime: slot.endTime,
-    });
-    if (!emailResult.ok) {
-      console.error("[next-notify] Email delivery failed:", emailResult.error);
+    try {
+      emailResult =
+        messageType === "custom"
+          ? await sendOnlineCustomNotifyEmail({
+              to: patient.email,
+              patientName: patient.name || "Patient",
+              doctorName,
+              date: slot.date,
+              startTime: slot.startTime,
+              endTime: slot.endTime,
+              customMessage,
+            })
+          : await sendOnlineNextNotifyEmail({
+              to: patient.email,
+              patientName: patient.name || "Patient",
+              doctorName,
+              date: slot.date,
+              startTime: slot.startTime,
+              endTime: slot.endTime,
+            });
+      if (!emailResult.ok) {
+        console.error("[next-notify] Email delivery failed:", emailResult.error);
+      }
+    } catch (err: any) {
+      console.error("[next-notify] Email delivery exception:", err?.message || err);
+    }
+  }
+
+  // 3. WhatsApp delivery via OpenWA Gateway
+  let whatsappResult: { ok: boolean; error?: string } = { ok: false };
+  if (patient.phone && getOpenWaStatus().configured) {
+    try {
+      const formattedDate = new Date(slot.date + "T00:00:00+05:30").toLocaleDateString("en-IN", {
+        timeZone: "Asia/Kolkata",
+        weekday: "short",
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      });
+      const fmtSlotTime = (t: string) => {
+        const [h, m] = t.split(":").map(Number);
+        if (isNaN(h) || isNaN(m)) return t;
+        return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`;
+      };
+      const formattedTime =
+        slot.startTime && slot.endTime
+          ? `${fmtSlotTime(slot.startTime)} – ${fmtSlotTime(slot.endTime)} IST`
+          : "";
+
+      const waLines =
+        messageType === "custom"
+          ? [
+              "*Susruta Hospital – Online Consultation Update*",
+              "",
+              `Dear ${patient.name || "Patient"},`,
+              customMessage,
+              "",
+              `Doctor: ${doctorName}`,
+              `Date: ${formattedDate}`,
+              formattedTime ? `Time: ${formattedTime}` : "",
+            ]
+          : [
+              "*Susruta Hospital – You're Next!*",
+              "",
+              `Dear ${patient.name || "Patient"},`,
+              `Your online consultation with ${doctorName} is coming up next. Please get ready and stay available in the Patient Portal.`,
+              "",
+              `Date: ${formattedDate}`,
+              formattedTime ? `Time: ${formattedTime}` : "",
+            ];
+
+      const waRes = await sendWhatsAppText(patient.phone, waLines.filter(Boolean).join("\n"));
+      whatsappResult = { ok: waRes.ok, error: waRes.error };
+      if (!waRes.ok) {
+        console.error("[next-notify] WhatsApp delivery failed:", waRes.error);
+      }
+    } catch (err: any) {
+      console.error("[next-notify] WhatsApp delivery exception:", err?.message || err);
     }
   }
 
   return res.json({
     ok: true,
     nextNotifiedAt: notifiedAtIso,
+    portalSent,
     emailSent: emailResult.ok,
+    whatsappSent: whatsappResult.ok,
   });
 });
 
@@ -1381,10 +1481,18 @@ router.post("/admin/:id/reset-pending", requireAdmin, async (req, res) => {
   if (!appt) { res.status(404).json({ error: "not_found" }); return; }
 
   await db.update(onlineAppointmentsTable)
-    .set({ status: "pending", joinEnabled: false, joinEnabledAt: null, livekitRoomName: null, guestToken: null })
+    .set({
+      status: "pending",
+      joinEnabled: false,
+      joinEnabledAt: null,
+      livekitRoomName: null,
+      guestToken: null,
+      nextNotifiedAt: null,
+      nextNotifyAckAt: null,
+    })
     .where(eq(onlineAppointmentsTable.id, id));
 
-  broadcastAppointmentUpdated({ id, joinEnabled: false, status: "pending" });
+  broadcastAppointmentUpdated({ id, joinEnabled: false, status: "pending", nextNotifiedAt: null });
 
   res.json({ ok: true });
 });

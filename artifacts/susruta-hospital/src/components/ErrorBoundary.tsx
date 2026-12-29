@@ -1,5 +1,5 @@
 import React, { Component, ErrorInfo, ReactNode } from "react";
-import { AlertTriangle, RefreshCw } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 
 interface Props {
   children: ReactNode;
@@ -17,17 +17,13 @@ export class ErrorBoundary extends Component<Props, State> {
     error: null,
   };
 
-  public static getDerivedStateFromError(error: Error): State {
+  public static getDerivedStateFromError(error: Error): Partial<State> {
     return { hasError: true, error };
   }
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error("Uncaught UI error caught by ErrorBoundary:", { name: error.name, componentStackAvailable: Boolean(errorInfo.componentStack) });
   }
-
-  public handleReset = () => {
-    this.setState({ hasError: false, error: null });
-  };
 
   public render() {
     if (this.state.hasError) {
@@ -36,30 +32,28 @@ export class ErrorBoundary extends Component<Props, State> {
       }
 
       return (
-        <div className="min-h-[400px] flex items-center justify-center p-6">
-          <div className="max-w-md w-full bg-white rounded-2xl border border-red-100 shadow-sm p-6 text-center">
-            <div className="w-12 h-12 rounded-xl bg-red-50 text-red-500 flex items-center justify-center mx-auto mb-4 border border-red-100">
-              <AlertTriangle size={24} />
+        <div className="min-h-screen w-full bg-white flex items-center justify-center px-4 py-10">
+          <div className="max-w-md w-full text-center">
+            <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-full bg-[#D95B2F]/[0.08] flex items-center justify-center mx-auto mb-6">
+              <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-[#D95B2F]/[0.16] flex items-center justify-center">
+                <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#D95B2F] text-white flex items-center justify-center shadow-sm">
+                  <AlertTriangle className="w-7 h-7 sm:w-8 sm:h-8" strokeWidth={2.2} />
+                </div>
+              </div>
             </div>
-            <h3 className="text-lg font-bold text-[#1E293B] mb-2">Something went wrong</h3>
-            <p className="text-xs text-[#64748B] mb-4">
+            <h1 className="text-2xl sm:text-[28px] font-bold text-[#1E293B] tracking-tight mb-2.5">
+              Something went wrong
+            </h1>
+            <p className="text-sm sm:text-[15px] text-[#64748B] leading-relaxed mb-7">
               An unexpected error occurred while rendering this section.
             </p>
-            <div className="flex items-center justify-center gap-3">
-              <button
-                type="button"
-                onClick={this.handleReset}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#D95B2F] hover:bg-[#c04e26] text-white text-xs font-bold transition-colors cursor-pointer"
-              >
-                <RefreshCw size={14} />
-                Try Again
-              </button>
+            <div className="flex items-center justify-center">
               <button
                 type="button"
                 onClick={() => window.location.reload()}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-[#334155] text-xs font-semibold transition-colors cursor-pointer"
+                className="inline-flex items-center justify-center px-6 py-2.5 rounded-full bg-[#F1F5F9] hover:bg-[#E2E8F0] text-[#334155] text-sm font-medium transition-colors cursor-pointer"
               >
-                Reload Page
+                Reload page
               </button>
             </div>
           </div>

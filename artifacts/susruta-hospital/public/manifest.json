@@ -1,0 +1,16 @@
+{
+  "name": "Susruta Hospital",
+  "short_name": "Susruta",
+  "description": "Authentic Ayurvedic Healthcare — Patient Portal & Appointments",
+  "start_url": "/portal/dashboard",
+  "display": "standalone",
+  "background_color": "#faf8f5",
+  "theme_color": "#0d4a2d",
+  "icons": [
+    {
+      "src": "/favicon.png",
+      "sizes": "129x112",
+      "type": "image/png"
+    }
+  ]
+}

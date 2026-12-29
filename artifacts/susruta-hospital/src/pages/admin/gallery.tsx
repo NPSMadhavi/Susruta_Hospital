@@ -157,9 +157,9 @@ export default function AdminGallery() {
         <div className="bg-white rounded-2xl border border-[#E5E0D5] p-6 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h2 className="text-base font-semibold text-[#2C3E2D]">Upload Gallery Images</h2>
+              <h2 className="text-base font-semibold text-[#2C3E2D]">Upload Hospital Images</h2>
               <p className="text-xs text-[#6B7268] mt-0.5">
-                Select one or multiple images to display on the landing page.
+                Select one or multiple images to display on the hospital page.
               </p>
             </div>
 
@@ -208,7 +208,7 @@ export default function AdminGallery() {
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-lg font-semibold text-[#2C3E2D] flex items-center gap-2">
               <ImageIcon size={20} />
-              Landing Page Gallery ({items.length})
+              Hospital Images ({items.length})
             </h2>
           </div>
 
@@ -223,7 +223,7 @@ export default function AdminGallery() {
               className="block py-12 text-center text-[#6B7268] border-2 border-dashed border-[#E5E0D5] rounded-xl cursor-pointer hover:border-[#2E5A36]/50 transition"
             >
               <Upload size={32} className="mx-auto mb-2 opacity-50" />
-              <p className="text-sm font-medium">No gallery images uploaded yet.</p>
+              <p className="text-sm font-medium">No hospital images uploaded yet.</p>
               <p className="text-xs mt-1">
                 Click here or use "Upload Images" above to add multiple images.
               </p>
@@ -238,7 +238,7 @@ export default function AdminGallery() {
                   <div className="relative h-52 bg-[#E8E4DA] overflow-hidden">
                     <img
                       src={item.imageUrl}
-                      alt="Gallery image"
+                      alt="Hospital image"
                       className="w-full h-full object-cover"
                     />
                     {!item.isPublished && (
@@ -250,7 +250,7 @@ export default function AdminGallery() {
                       <button
                         type="button"
                         onClick={() => togglePublished(item)}
-                        title={item.isPublished ? "Hide from landing page" : "Show on landing page"}
+                        title={item.isPublished ? "Hide from hospital images" : "Show on hospital images"}
                         className="p-1.5 rounded-lg bg-white/90 text-[#2C3E2D] hover:bg-white shadow-sm transition"
                       >
                         {item.isPublished ? <Eye size={16} /> : <EyeOff size={16} />}
@@ -282,7 +282,7 @@ export default function AdminGallery() {
               </div>
               <div>
                 <DialogTitle className="text-base font-bold text-[#1F2D22]" style={{ fontFamily: "'DM Sans', sans-serif" }}>
-                  Delete Gallery Image
+                  Delete Hospital Image
                 </DialogTitle>
                 <DialogDescription className="text-xs text-[#6B7268] mt-0.5">
                   This action cannot be undone.
@@ -291,7 +291,7 @@ export default function AdminGallery() {
             </div>
 
             <p className="text-xs text-[#5C665E] leading-relaxed">
-              Are you sure you want to remove this image from the landing page gallery?
+              Are you sure you want to remove this image from the hospital images?
             </p>
 
             <div className="flex items-center justify-end gap-2 pt-1">

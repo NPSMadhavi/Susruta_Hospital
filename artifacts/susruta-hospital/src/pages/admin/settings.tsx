@@ -5,9 +5,8 @@ import {
   Save, Mail, Send, CheckCircle2, AlertCircle, Eye, EyeOff,
   Shield, Globe, Phone, Loader2, Stethoscope, Lock, Pill,
   Upload, QrCode, Video, Hash, Link as LinkIcon, FlaskConical,
-  ToggleLeft, MessageCircle,
+  ToggleLeft,
 } from "lucide-react";
-import { OpenWaTestCard } from "@/components/admin/OpenWaTestCard";
 import { cn } from "@/lib/utils";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -149,13 +148,12 @@ function Card({ title, subtitle, icon: Icon, children }: {
   );
 }
 
-type TabId = "general" | "consultation" | "email" | "whatsapp" | "security" | "payments";
+type TabId = "general" | "consultation" | "email" | "security" | "payments";
 
 const TABS: { id: TabId; label: string; icon: React.ElementType }[] = [
   { id: "general",      label: "General",         icon: Globe },
   { id: "consultation", label: "Consultations",    icon: Video },
   { id: "email",        label: "Email",            icon: Mail },
-  { id: "whatsapp",     label: "WhatsApp",         icon: MessageCircle },
   { id: "security",     label: "Security",         icon: Lock },
   { id: "payments",     label: "Payments",         icon: QrCode },
 ];
@@ -697,13 +695,6 @@ export default function AdminSettings() {
                 ))}
               </div>
             </div>
-          </div>
-        )}
-
-        {/* ── WhatsApp Tab ── */}
-        {activeTab === "whatsapp" && (
-          <div className="space-y-5">
-            <OpenWaTestCard />
           </div>
         )}
 

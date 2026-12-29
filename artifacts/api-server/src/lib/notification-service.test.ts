@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { isValidEmailAddress, NOTIFICATION_EVENT_TYPES } from "./notification-service";
+import { isValidEmailAddress, NOTIFICATION_EVENT_TYPES, resolvePushTargetUrl } from "./notification-service";
 import {
   sendAffectedBlockedDateEmail,
   sendAffectedTimingUpdatedEmail,
@@ -118,5 +118,47 @@ describe("Centralized Notification & Email System Unit Tests", () => {
       consultationType: "online",
     });
     assert.ok(r8.subject.includes("New Prescription Available"));
+  });
+
+  it("resolves push notification click target URLs by category", () => {
+    assert.equal(
+      resolvePushTargetUrl({
+        id: 10,
+        navTarget: "appointments",
+        relatedEntity: "appointment",
+        notificationType: NOTIFICATION_EVENT_TYPES.APPOINTMENT_CONFIRMED,
+      }),
+      "/portal/dashboard?tab=appointments&notificationId=10"
+    );
+
+    assert.equal(
+      resolvePushTargetUrl({
+        id: 11,
+        navTarget: "reschedule:online:42",
+        relatedEntity: "appointment",
+        notificationType: NOTIFICATION_EVENT_TYPES.APPOINTMENT_DATE_BLOCKED,
+      }),
+      "/portal/dashboard?tab=appointments&reschedule=reschedule%3Aonline%3A42&notificationId=11"
+    );
+
+    assert.equal(
+      resolvePushTargetUrl({
+        id: 12,
+        navTarget: "prescriptions",
+        relatedEntity: "prescription",
+        notificationType: NOTIFICATION_EVENT_TYPES.PRESCRIPTION_UPLOADED,
+      }),
+      "/portal/dashboard?tab=prescriptions&notificationId=12"
+    );
+
+    assert.equal(
+      resolvePushTargetUrl({
+        id: 13,
+        navTarget: null,
+        relatedEntity: "announcement",
+        notificationType: "HOSPITAL_ANNOUNCEMENT",
+      }),
+      "/portal/dashboard?tab=dashboard&notificationId=13"
+    );
   });
 });
