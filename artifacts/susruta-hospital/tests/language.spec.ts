@@ -8,6 +8,109 @@ import { test, expect, type Page } from "@playwright/test";
 const telugu: Record<string, string> = JSON.parse(
   readFileSync(new URL("../src/locales/te.json", import.meta.url), "utf8"),
 );
+const english: Record<string, string> = JSON.parse(
+  readFileSync(new URL("../src/locales/en.json", import.meta.url), "utf8"),
+);
+
+for (const language of ["en", "te"] as const) {
+  for (const width of [390, 1440]) {
+    const text = language === "te" ? telugu : english;
+    const label = (key: string, value?: string | number) =>
+      text[key].replace("{{v0}}", String(value ?? ""));
+
+    test(`merged mobile OTP login preserves language and API values: ${language}, ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 1000 });
+      await fixtures(page);
+      await page.addInitScript((lang) => localStorage.setItem("susruta_language", lang), language);
+      let authenticated = false;
+      let sends = 0;
+      let attempts = 0;
+      await page.route("**/api/patient/me", route => route.fulfill({
+        status: authenticated ? 200 : 401,
+        json: authenticated ? patient : { error: "unauthorized" },
+      }));
+      await page.route("**/api/patient/auth/mobile/send-otp", async route => {
+        expect(route.request().postDataJSON()).toMatchObject({
+          phone: "+919876543210", countryCode: "IN", recaptchaToken: "test-only-recaptcha",
+        });
+        sends++;
+        await route.fulfill({ json: { maskedPhone: "+91 ******3210", cooldownSeconds: 1 } });
+      });
+      await page.route("**/api/patient/auth/mobile/verify-otp", async route => {
+        expect(route.request().postDataJSON()).toMatchObject({
+          phone: "+919876543210", countryCode: "IN", otp: "123456", recaptchaToken: "test-only-recaptcha",
+        });
+        attempts++;
+        if (attempts === 1) return route.fulfill({ status: 400, json: {
+          error: "invalid_otp", message: "Incorrect OTP. 3 attempts remaining.",
+        } });
+        authenticated = true;
+        await route.fulfill({ json: patient });
+      });
+      await page.goto("/portal/login");
+      await page.getByRole("radio", { name: label("auth.mobile_number_login"), exact: true }).click();
+      await page.getByPlaceholder(label("auth.mobile_number_placeholder")).fill("9876543210");
+      await page.getByRole("button", { name: label("auth.mobile_send_otp"), exact: true }).click();
+      await expect(page.getByText(label("auth.mobile_otp_sent_to", "+91 ******3210"), { exact: true })).toBeVisible();
+      await page.getByRole("button", { name: label("auth.mobile_resend_otp"), exact: true }).click();
+      expect(sends).toBe(2);
+      await page.getByRole("button", { name: label("auth.mobile_change_number"), exact: true }).click();
+      await expect(page.getByPlaceholder(label("auth.mobile_number_placeholder"))).toHaveValue("9876543210");
+      await page.getByRole("button", { name: label("auth.mobile_send_otp"), exact: true }).click();
+      // Exercise the incoming six-digit paste handler rather than filling state directly.
+      await page.getByRole("textbox", { name: label("auth.mobile_otp_digit", 1), exact: true }).evaluate(input => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData("text", "123456");
+        input.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, clipboardData }));
+      });
+      for (let digit = 1; digit <= 6; digit++)
+        await expect(page.getByRole("textbox", { name: label("auth.mobile_otp_digit", digit), exact: true })).toHaveValue(String(digit));
+      await assertNoOverflow(page);
+      await page.getByRole("button", { name: label("auth.mobile_verify_otp"), exact: true }).click();
+      await expect(page.getByText(label("auth.mobile_otp_attempts_remaining", 3), { exact: true })).toBeVisible();
+      await page.getByRole("button", { name: label("auth.mobile_verify_otp"), exact: true }).click();
+      await expect(page).toHaveURL(/\/portal\/dashboard$/);
+      expect(attempts).toBe(2);
+      expect(await page.evaluate(() => localStorage.getItem("susruta_language"))).toBe(language);
+    });
+
+    test(`incoming weekly hours, doctor note and redesigned 404 translate: ${language}, ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 1000 });
+      await fixtures(page);
+      await page.addInitScript((lang) => localStorage.setItem("susruta_language", lang), language);
+      await page.route("**/api/availability/weekly-schedule", route => route.fulfill({ json: { days: [
+        { date: "2026-12-28", dayName: "Monday", isToday: true, isOpen: true, isBlocked: false,
+          hasCustomTiming: true, timings: ["10:00 AM – 01:30 PM", "05:00 PM – 08:30 PM"], reason: "Staff-authored custom hours" },
+        { date: "2026-12-29", dayName: "Tuesday", isToday: false, isOpen: false, isBlocked: true,
+          hasCustomTiming: false, timings: [], reason: "Staff-authored closure" },
+      ] } }));
+      await page.goto("/");
+      await expect(page.getByRole("heading", { name: label("doctor_note.heading"), exact: true })).toBeAttached();
+      await expect(page.getByText(`“${label("doctor_note.answer_1")}”`, { exact: true })).toBeAttached();
+      await page.getByRole("button", { name: label("public.today_open"), exact: true }).or(
+        page.getByRole("button", { name: label("public.today_closed"), exact: true }),
+      ).click();
+      const schedule = page.getByRole("dialog", { name: label("public.weekly_working_hours"), exact: true });
+      await expect(schedule).toBeVisible();
+      await expect(schedule.getByText(label("public.weekly_open"), { exact: true })).toBeVisible();
+      await expect(schedule.getByText(label("booking.closed"), { exact: true })).toBeVisible();
+      await expect(schedule.getByText("Staff-authored closure", { exact: true })).toBeVisible();
+      const overflow = await schedule.evaluate(el => [...el.querySelectorAll("div")].filter(div =>
+        div.scrollWidth > div.clientWidth + 1 && getComputedStyle(div).overflowX === "hidden",
+      ).map(div => ({ text: div.textContent, width: div.clientWidth, scroll: div.scrollWidth })));
+      expect(overflow).toEqual([]);
+      await assertNoOverflow(page);
+      await page.keyboard.press("Escape");
+      await expect(schedule).toHaveCount(0);
+      await page.goto("/missing-merge-regression-page");
+      await expect(page.getByRole("heading", { name: label("not_found.title"), exact: true })).toBeVisible();
+      await expect(page.getByText(label("not_found.description"), { exact: true })).toBeVisible();
+      await assertNoOverflow(page);
+      await page.getByRole("button", { name: label("not_found.go_back"), exact: true }).click();
+      await expect(page).toHaveURL(/\/$/);
+    });
+  }
+}
 
 async function chooseLanguage(page: Page, language: "en" | "te") {
   await page
@@ -165,7 +268,7 @@ test("Telugu booking retains English API values; notifications, donation and leg
     page.getByText("మీ అపాయింట్‌మెంట్ నిర్ధారించబడింది!", { exact: true }),
   ).toBeVisible();
   await page
-    .getByRole("button", { name: "ముఖ్య పేజీకి వెళ్లండి", exact: true })
+    .getByRole("button", { name: telugu["booking.go_to_dashboard"], exact: true })
     .click();
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page
@@ -550,7 +653,7 @@ test("registration, password recovery and reset keep their original request valu
     ),
   ).toBeVisible();
   await page.goto("/portal");
-  await page.getByRole("button", { name: "ఖాతా తెరవండి", exact: true }).click();
+  await page.getByRole("button", { name: telugu["auth.create_account"], exact: true }).click();
   await page
     .getByPlaceholder("మీ పూర్తి పేరు", { exact: true })
     .fill("Registered Test Patient");
@@ -680,12 +783,12 @@ test("single switcher, full preference lifecycle and isolated staff routes", asy
 
   await page.goto("/portal");
   await expect(
-    page.getByRole("button", { name: "ఖాతా తెరవండి", exact: true }),
+    page.getByRole("button", { name: telugu["auth.create_account"], exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: /language|భాష/ })).toHaveCount(
     0,
   );
-  await page.getByRole("button", { name: "ఖాతా తెరవండి", exact: true }).click();
+  await page.getByRole("button", { name: telugu["auth.create_account"], exact: true }).click();
   await expect(page.locator("input[type=date]")).toBeVisible();
   await page
     .getByRole("button", { name: "లాగిన్ అవ్వండి", exact: true })

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useCallback, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { useGetAdminMe, useAdminLogout } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
-import { Calendar, Clock, MessageSquare, Settings, LogOut, LayoutDashboard, ChevronLeft, Users, Video, UserCheck, UserX, X, Bell, Heart, BriefcaseMedical, Image as ImageIcon, ScrollText } from "lucide-react";
+import { Calendar, Clock, MessageSquare, MessageCircle, Settings, LogOut, LayoutDashboard, ChevronLeft, Users, Video, UserCheck, UserX, X, Bell, Heart, BriefcaseMedical, Image as ImageIcon, ScrollText } from "lucide-react";
 import logoImg from "@assets/logo_1773840200056.png";
 import { useAdminNotifications } from "@/hooks/useAdminNotifications";
 import { subscribeSse, closeMatchingSseConnections } from "@/lib/sse-manager";
@@ -215,6 +215,7 @@ export function AdminLayout({ children }: { children: React.ReactNode; title?: s
     { href: "/admin/subscribers", icon: <Users size={18}/>, label: "Subscribers" },
     { href: "/admin/visitors", icon: <CarbonUserActivity size={18}/>, label: "Visitors" },
     { href: "/admin/audit-logs", icon: <ScrollText size={18}/>, label: "Audit Logs" },
+    { href: "/admin/whatsapp", icon: <MessageCircle size={18}/>, label: "WhatsApp" },
     { href: "/admin/settings", icon: <Settings size={18}/>, label: "Settings" },
   ];
 

@@ -11,6 +11,7 @@ import { ensureNotificationsTables } from "../migrations/ensure_notifications_ta
 import { createPatientNotification } from "./notification-service";
 import { sendAppointmentReminderEmail } from "./email";
 import { logAuditEvent } from "./audit-logger";
+import { sendWhatsAppNotification } from "../services/whatsapp/whatsapp.service";
 
 const MAX_EMAIL_RETRIES = 3;
 const WORKER_INTERVAL_MS = 60_000;
@@ -250,8 +251,12 @@ async function processSingleReminder(reminder: typeof appointmentRemindersTable.
   let isEligible = false;
   let patientEmail: string | null = null;
   let patientName = "Patient";
+  let patientPhone: string | null = null;
   let appointmentDate = "";
+  let rawDate = "";
   let appointmentTimings = "";
+  let tokenNumber: number | null = null;
+  let sessionName: string | null = null;
 
   if (reminder.appointmentType === "offline") {
     const [appt] = await db
@@ -261,13 +266,17 @@ async function processSingleReminder(reminder: typeof appointmentRemindersTable.
 
     if (appt && ["pending", "confirmed", "approved", "rescheduled"].includes(appt.status)) {
       isEligible = true;
+      rawDate = appt.date;
       appointmentDate = formatDateLong(appt.date);
       appointmentTimings = appt.timeSlot || formatTime12h(parseStartTime24h(appt.timeSlot, appt.sessionName));
+      tokenNumber = appt.tokenNumber ?? null;
+      sessionName = appt.sessionName ?? null;
       if (appt.patientId) {
         const [pat] = await db.select().from(patientsTable).where(eq(patientsTable.id, appt.patientId));
         if (pat) {
           patientEmail = pat.email;
           patientName = pat.name;
+          if (!patientPhone) patientPhone = pat.phone ?? null;
         }
       }
     }
@@ -281,14 +290,18 @@ async function processSingleReminder(reminder: typeof appointmentRemindersTable.
       isEligible = true;
       const [slot] = await db.select().from(onlineSlotsTable).where(eq(onlineSlotsTable.id, appt.slotId));
       if (slot) {
+        rawDate = slot.date;
         appointmentDate = formatDateLong(slot.date);
         appointmentTimings = `${formatTime12h(slot.startTime)} – ${formatTime12h(slot.endTime)}`;
       }
+      tokenNumber = appt.tokenNumber ?? null;
+      sessionName = appt.sessionName ?? null;
       if (appt.patientId) {
         const [pat] = await db.select().from(patientsTable).where(eq(patientsTable.id, appt.patientId));
         if (pat) {
           patientEmail = pat.email;
           patientName = pat.name;
+          if (!patientPhone) patientPhone = pat.phone ?? null;
         }
       }
     }
@@ -361,6 +374,26 @@ async function processSingleReminder(reminder: typeof appointmentRemindersTable.
     } else {
       emailStatus = "skipped";
     }
+  }
+
+  // 3. WhatsApp Reminder (24H and 2H)
+  if (interval === "24H" || interval === "2H") {
+    sendWhatsAppNotification({
+      event: interval === "24H" ? "APPOINTMENT_REMINDER_24H" : "APPOINTMENT_REMINDER_2H",
+      patientId: reminder.patientId,
+      recipientPhone: patientPhone,
+      appointmentId: reminder.appointmentId,
+      appointmentType: consultationType,
+      dedupeKey: `wa:${reminder.idempotencyKey}`,
+      data: {
+        patientName,
+        date: rawDate || appointmentDate,
+        timeSlot: appointmentTimings,
+        schedulingType,
+        tokenNumber,
+        sessionName,
+      },
+    }).catch(() => {});
   }
 
   const emailFailed = emailStatus === "failed";

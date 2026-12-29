@@ -38,6 +38,26 @@ export const patientApi = {
       recaptchaToken || body.recaptchaToken
     ),
 
+  sendMobileLoginOtp: (
+    body: { phone: string; countryCode?: string; recaptchaToken?: string },
+    recaptchaToken?: string
+  ) =>
+    req(
+      "/auth/mobile/send-otp",
+      { method: "POST", body: JSON.stringify({ ...body, recaptchaToken: recaptchaToken || body.recaptchaToken }) },
+      recaptchaToken || body.recaptchaToken
+    ),
+
+  verifyMobileLoginOtp: (
+    body: { phone: string; countryCode?: string; otp: string; recaptchaToken?: string },
+    recaptchaToken?: string
+  ) =>
+    req(
+      "/auth/mobile/verify-otp",
+      { method: "POST", body: JSON.stringify({ ...body, recaptchaToken: recaptchaToken || body.recaptchaToken }) },
+      recaptchaToken || body.recaptchaToken
+    ),
+
   reactivate: (
     body: { email: string; password: string; recaptchaToken?: string },
     recaptchaToken?: string

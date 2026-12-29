@@ -277,6 +277,110 @@ router.get("/slots", async (req, res) => {
   res.json(allSlots.map((t) => ({ time: t, available: !bookedSlots.has(t) })));
 });
 
+// ── WEEKLY SCHEDULE (PUBLIC WORKING HOURS DROPDOWN) ─────────
+router.get("/weekly-schedule", async (_req, res) => {
+  await ensureCustomDayTimingsTable();
+  const now = new Date();
+  const todayStr = now.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  const todayMidnight = new Date(`${todayStr}T12:00:00+05:30`);
+  const dayOfWeek = todayMidnight.getDay(); // 0=Sun..6=Sat
+  const mondayOffset = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+
+  const weekDates: string[] = [];
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(todayMidnight.getTime() + (mondayOffset + i) * 86_400_000);
+    weekDates.push(d.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }));
+  }
+
+  const [settings] = await db.select().from(siteSettingsTable).limit(1);
+  const customRows = await db
+    .select()
+    .from(customDayTimingsTable)
+    .where(and(inArray(customDayTimingsTable.date, weekDates), eq(customDayTimingsTable.deleteColumn, 0)));
+  const blockedRows = await db
+    .select()
+    .from(blockedDatesTable)
+    .where(and(inArray(blockedDatesTable.date, weekDates), eq(blockedDatesTable.deleteColumn, 0)));
+
+  const customByDate = new Map(customRows.map((r) => [r.date, r]));
+  const blockedByDate = new Map(blockedRows.map((r) => [r.date, r]));
+
+  const isToken = settings?.offlineSchedulingType === "TOKEN_BASED";
+  const defMEnabled = isToken ? settings?.tokenMorningEnabled !== false : settings?.timeMorningEnabled !== false;
+  const defMStart = (isToken ? settings?.tokenMorningStart : settings?.timeMorningStart) || "10:00 AM";
+  const defMEnd = (isToken ? settings?.tokenMorningEnd : settings?.timeMorningEnd) || "01:30 PM";
+  const defEEnabled = isToken ? settings?.tokenEveningEnabled !== false : settings?.timeEveningEnabled !== false;
+  const defEStart = (isToken ? settings?.tokenEveningStart : settings?.timeEveningStart) || "06:00 PM";
+  const defEEnd = (isToken ? settings?.tokenEveningEnd : settings?.timeEveningEnd) || "10:00 PM";
+
+  const dayNames = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+  const days = weekDates.map((dateStr, idx) => {
+    const dayName = dayNames[idx];
+    const isSunday = idx === 6;
+    const blocked = blockedByDate.get(dateStr);
+    const custom = customByDate.get(dateStr);
+
+    if (blocked) {
+      return {
+        date: dateStr,
+        dayName,
+        isToday: dateStr === todayStr,
+        isOpen: false,
+        isBlocked: true,
+        hasCustomTiming: false,
+        timings: isSunday ? ["10:00 AM – 01:00 PM"] : [],
+        reason: blocked.reason?.trim() || null,
+      };
+    }
+
+    if (custom) {
+      const timings: string[] = [];
+      if (custom.morningEnabled) timings.push(`${custom.morningStart} – ${custom.morningEnd}`);
+      if (custom.eveningEnabled) timings.push(`${custom.eveningStart} – ${custom.eveningEnd}`);
+      return {
+        date: dateStr,
+        dayName,
+        isToday: dateStr === todayStr,
+        isOpen: timings.length > 0,
+        isBlocked: false,
+        hasCustomTiming: true,
+        timings,
+        reason: custom.note?.trim() || null,
+      };
+    }
+
+    if (isSunday) {
+      return {
+        date: dateStr,
+        dayName,
+        isToday: dateStr === todayStr,
+        isOpen: true,
+        isBlocked: false,
+        hasCustomTiming: false,
+        timings: ["10:00 AM – 01:00 PM"],
+        reason: null,
+      };
+    }
+
+    const timings: string[] = [];
+    if (defMEnabled) timings.push(`${defMStart} – ${defMEnd}`);
+    if (defEEnabled) timings.push(`${defEStart} – ${defEEnd}`);
+    return {
+      date: dateStr,
+      dayName,
+      isToday: dateStr === todayStr,
+      isOpen: timings.length > 0,
+      isBlocked: false,
+      hasCustomTiming: false,
+      timings,
+      reason: null,
+    };
+  });
+
+  res.json({ today: todayStr, days });
+});
+
 // ── CUSTOM DAY TIMINGS ──────────────────────────────────────
 router.get("/custom-timings", async (_req, res) => {
   await ensureCustomDayTimingsTable();

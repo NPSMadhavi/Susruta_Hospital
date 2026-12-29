@@ -63,7 +63,7 @@ test("excluded portals keep the original English locale despite a Telugu prefere
 
 test("visible feedback updates when the shared language changes without remounting", () => {
   const visible = patientText("Dashboard");
-  assert.equal(visible, "ముఖ్య పేజీ");
+  assert.equal(visible, "ప్రధాన పేజీ");
   useLanguage.setState({ lang: "en" });
   assert.equal(patientText(visible), "Dashboard");
   useLanguage.setState({ lang: "te" });
@@ -141,4 +141,23 @@ test("known API codes and validation templates translate only feedback; unknown 
     "An unrecognized server message.",
   );
   assert.equal(patientText("Test Patient"), "Test Patient");
+});
+
+test("mobile OTP feedback preserves cooldowns and remaining attempts in both languages", () => {
+  const messages = [
+    "Please wait 27 seconds before requesting another OTP.",
+    "Incorrect OTP. 3 attempts remaining.",
+    "Incorrect OTP. 1 attempt remaining.",
+  ];
+  useLanguage.setState({ lang: "te" });
+  for (const [index, message] of messages.entries()) {
+    const translated = patientError({ error: "invalid_otp", message });
+    assert.notEqual(translated, message);
+    assert.match(translated, new RegExp(["27", "3", "1"][index]));
+    assert.match(translated, /[\u0C00-\u0C7F]/);
+  }
+  useLanguage.setState({ lang: "en" });
+  for (const message of messages)
+    assert.equal(patientError({ error: "invalid_otp", message }), message);
+  useLanguage.setState({ lang: "te" });
 });

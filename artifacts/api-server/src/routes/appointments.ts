@@ -10,6 +10,7 @@ import { verifyPatientSession } from "../lib/patient-auth";
 import { sendAppointmentAckEmail, sendAppointmentEventEmail, sendAppointmentRescheduleEmail, sendDocumentOrPrescriptionEmail, sendOnlineRescheduleConfirmedEmail, sendPaymentEventEmail } from "../lib/email";
 import { findOrRegisterPatient, findExistingPatientByPhoneOrEmail, batchFindPatientsByPhoneOrEmail, registerNewPatientWithNextId } from "../lib/patient-id";
 import { logAuditEvent } from "../lib/audit-logger";
+import { sendWhatsAppNotification } from "../services/whatsapp/whatsapp.service";
 import { createPatientNotification, dispatchPatientEvent, NOTIFICATION_EVENT_TYPES } from "../lib/notification-service";
 import { scheduleAppointmentReminders, cancelAppointmentReminders, rescheduleAppointmentReminders } from "../lib/appointment-reminders";
 import { notifyPatientAppointmentUpdated, getFrontendUrl } from "./patient";
@@ -1968,6 +1969,40 @@ router.post("/", verifyRecaptcha("appointment_booking"), async (req, res) => {
       dedupeKey: `appt_booked:offline:${appointment.id}`,
     }).catch(() => {});
 
+    sendWhatsAppNotification({
+      event: "APPOINTMENT_BOOKED",
+      patientId: appointment.patientId,
+      recipientPhone: appointment.patientPhone,
+      appointmentId: appointment.id,
+      appointmentType: "offline",
+      dedupeKey: `wa:appt_booked:offline:${appointment.id}`,
+      data: {
+        patientName: appointment.patientName,
+        date: appointment.date,
+        timeSlot: appointment.timeSlot,
+        schedulingType: appointment.schedulingType,
+        sessionName: appointment.sessionName,
+        tokenNumber: appointment.tokenNumber,
+      },
+    }).catch(() => {});
+
+    if (appointment.schedulingType === "TOKEN_BASED" && appointment.tokenNumber) {
+      sendWhatsAppNotification({
+        event: "TOKEN_ASSIGNED",
+        patientId: appointment.patientId,
+        recipientPhone: appointment.patientPhone,
+        appointmentId: appointment.id,
+        appointmentType: "offline",
+        dedupeKey: `wa:token_assigned:offline:${appointment.id}:${appointment.tokenNumber}`,
+        data: {
+          patientName: appointment.patientName,
+          date: appointment.date,
+          sessionName: appointment.sessionName,
+          tokenNumber: appointment.tokenNumber,
+        },
+      }).catch(() => {});
+    }
+
     scheduleAppointmentReminders({
       patientId: appointment.patientId,
       appointmentId: appointment.id,
@@ -2605,6 +2640,23 @@ router.patch("/:id", requireAdmin, async (req, res) => {
           }),
       }).catch(() => {});
 
+      sendWhatsAppNotification({
+        event: "APPOINTMENT_CONFIRMED",
+        patientId: updated.patientId,
+        recipientPhone: updated.patientPhone,
+        appointmentId: updated.id,
+        appointmentType: "offline",
+        dedupeKey: `wa:appt_confirmed:offline:${updated.id}:${updated.date}:${updated.timeSlot}`,
+        data: {
+          patientName: updated.patientName,
+          date: updated.date,
+          timeSlot: updated.timeSlot,
+          schedulingType: updated.schedulingType,
+          sessionName: updated.sessionName,
+          tokenNumber: updated.tokenNumber,
+        },
+      }).catch(() => {});
+
       if (updates.date || updates.timeSlot) {
         rescheduleAppointmentReminders({
           patientId: updated.patientId,
@@ -2640,6 +2692,22 @@ router.patch("/:id", requireAdmin, async (req, res) => {
             statusLabel: "Cancelled",
           }),
       }).catch(() => {});
+      sendWhatsAppNotification({
+        event: "APPOINTMENT_CANCELLED",
+        patientId: updated.patientId,
+        recipientPhone: updated.patientPhone,
+        appointmentId: updated.id,
+        appointmentType: "offline",
+        dedupeKey: `wa:appt_cancelled:offline:${updated.id}`,
+        data: {
+          patientName: updated.patientName,
+          date: updated.date,
+          timeSlot: updated.timeSlot,
+          schedulingType: updated.schedulingType,
+          sessionName: updated.sessionName,
+          tokenNumber: updated.tokenNumber,
+        },
+      }).catch(() => {});
     } else if ((parsed.data.status as string) === "completed") {
       cancelAppointmentReminders("offline", updated.id, "consultation_completed").catch(() => {});
       createPatientNotification({
@@ -2652,6 +2720,15 @@ router.patch("/:id", requireAdmin, async (req, res) => {
         relatedEntity: "appointment",
         navTarget: `appointments:${updated.id}`,
         dedupeKey: `appt_completed:offline:${updated.id}`,
+      }).catch(() => {});
+      sendWhatsAppNotification({
+        event: "CONSULTATION_COMPLETED",
+        patientId: updated.patientId,
+        recipientPhone: updated.patientPhone,
+        appointmentId: updated.id,
+        appointmentType: "offline",
+        dedupeKey: `wa:appt_completed:offline:${updated.id}`,
+        data: { patientName: updated.patientName },
       }).catch(() => {});
     } else if ((parsed.data.status as string) === "in_progress") {
       createPatientNotification({
@@ -2911,6 +2988,20 @@ router.patch("/:id/pay", requireAdmin, async (req, res) => {
             paymentMode: String(mode).toUpperCase(),
             amount: typeof amount === "number" ? amount : undefined,
           }),
+      }).catch(() => {});
+      sendWhatsAppNotification({
+        event: "PAYMENT_SUCCESS",
+        patientId: serialized.patientId,
+        recipientPhone: serialized.patientPhone,
+        appointmentId: id,
+        appointmentType: "offline",
+        dedupeKey: `wa:payment_success:offline:${id}`,
+        data: {
+          patientName: serialized.patientName,
+          date: serialized.date,
+          timeSlot: serialized.timeSlot,
+          amount: typeof amount === "number" ? amount : undefined,
+        },
       }).catch(() => {});
     }
     res.json(serialized);
@@ -3250,6 +3341,26 @@ router.patch("/:id/reschedule", requireAdmin, async (req, res) => {
           previousDate: existingAppt.date,
           previousTimeSlot: existingAppt.timeSlot,
         }),
+    }).catch(() => {});
+    sendWhatsAppNotification({
+      event: "APPOINTMENT_RESCHEDULED",
+      patientId: updated.patientId,
+      recipientPhone: updated.patientPhone,
+      appointmentId: updated.id,
+      appointmentType: "offline",
+      dedupeKey: `wa:appt_resched:offline:${updated.id}:${updated.date}:${updated.timeSlot}:${updated.tokenNumber ?? ""}`,
+      data: {
+        patientName: updated.patientName,
+        previousDate: existingAppt.date,
+        previousTimeSlot: existingAppt.timeSlot,
+        previousSessionName: existingAppt.sessionName,
+        previousTokenNumber: existingAppt.tokenNumber,
+        date: updated.date,
+        timeSlot: updated.timeSlot,
+        schedulingType: updated.schedulingType,
+        sessionName: updated.sessionName,
+        tokenNumber: updated.tokenNumber,
+      },
     }).catch(() => {});
   }
   broadcastInHouseQueueUpdated({ id: updated.id, status: updated.status });

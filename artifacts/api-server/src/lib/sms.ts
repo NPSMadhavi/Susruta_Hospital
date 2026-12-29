@@ -13,6 +13,20 @@ export interface SendSmsOtpOptions {
   otp: string;   // 6-digit OTP
 }
 
+export type OtpDeliveryChannel = "whatsapp" | "sms" | "dev_console";
+
+export interface OtpDeliveryResult {
+  success: boolean;
+  channel?: OtpDeliveryChannel;
+  provider?: string;
+  error?: string;
+}
+
+export function isWhatsAppOtpConfigured(): boolean {
+  // Placeholder for planned WhatsApp OTP integration (e.g. Meta Cloud API / BSP)
+  return false;
+}
+
 export function isSmsConfigured(): boolean {
   return !!(
     process.env.FAST2SMS_API_KEY?.trim() ||
@@ -25,7 +39,7 @@ export function isSmsConfigured(): boolean {
 
 export async function sendMobileOtp({ phone, otp }: SendSmsOtpOptions): Promise<{ success: boolean; provider?: string; error?: string }> {
   const digits = phone.replace(/\D/g, "").slice(-10);
-  const fullIndianNumber = `+91${digits}`;
+  const e164Phone = phone.trim().startsWith("+") ? phone.trim() : `+91${digits}`;
 
   // 1. Fast2SMS (India OTP route)
   if (process.env.FAST2SMS_API_KEY?.trim()) {
@@ -107,7 +121,7 @@ export async function sendMobileOtp({ phone, otp }: SendSmsOtpOptions): Promise<
           "Content-Type": "application/x-www-form-urlencoded",
         },
         body: new URLSearchParams({
-          To: fullIndianNumber,
+          To: e164Phone,
           From: process.env.TWILIO_FROM_PHONE.trim(),
           Body: `Your Susruta Hospital phone verification code is: ${otp}. Valid for 10 minutes.`,
         }),
@@ -144,5 +158,43 @@ export async function sendMobileOtp({ phone, otp }: SendSmsOtpOptions): Promise<
   return {
     success: false,
     error: "sms_not_configured",
+  };
+}
+
+/**
+ * Channel-agnostic OTP delivery helper for mobile login.
+ * Designed to support the planned WhatsApp OTP integration while
+ * reusing existing SMS providers when configured.
+ */
+export async function deliverMobileLoginOtp({
+  phone,
+  otp,
+}: SendSmsOtpOptions): Promise<OtpDeliveryResult> {
+  // Future: route through WhatsApp OTP provider when configured
+  // if (isWhatsAppOtpConfigured()) { return sendWhatsAppOtp({ phone, otp }); }
+
+  const smsResult = await sendMobileOtp({ phone, otp });
+  if (smsResult.success) {
+    return {
+      success: true,
+      channel: "sms",
+      provider: smsResult.provider,
+    };
+  }
+
+  if (smsResult.error === "sms_not_configured" && process.env.NODE_ENV !== "production") {
+    console.info(`[DEV OTP] Mobile login OTP for ${phone}: ${otp}`);
+    return {
+      success: true,
+      channel: "dev_console",
+      provider: "dev_console",
+    };
+  }
+
+  return {
+    success: false,
+    channel: "sms",
+    provider: smsResult.provider,
+    error: smsResult.error || "otp_delivery_failed",
   };
 }

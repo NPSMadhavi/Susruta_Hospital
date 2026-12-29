@@ -102,7 +102,10 @@ test("translation resources have key and placeholder parity, nonempty Telugu and
   assert.deepEqual(Object.keys(en).sort(), Object.keys(te).sort());
   for (const [key, english] of Object.entries(en)) {
     const telugu = (te as Record<string, string>)[key];
-    assert.ok(english === "" ? telugu === "" : telugu?.trim(), key);
+    // The legacy fragment is unused: RecaptchaLegalNotice intentionally renders
+    // the complete English disclosure in both languages.
+    if (["public.recaptcha_notice", "public.terms_of_service", "public.apply"].includes(key)) assert.equal(telugu, "");
+    else assert.ok(english === "" ? telugu === "" : telugu?.trim(), key);
     assert.deepEqual(
       [...english.matchAll(/\{\{\w+\}\}/g)].map((m) => m[0]).sort(),
       [...telugu.matchAll(/\{\{\w+\}\}/g)].map((m) => m[0]).sort(),

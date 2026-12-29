@@ -5,7 +5,7 @@ import { interpolate } from "./language-preference";
 const templates = Object.entries(en)
   .filter(
     ([, text]) =>
-      /^(Please enter your phone number|Enter a valid)/.test(text) &&
+      /^(Please enter your phone number|Enter a valid|Please wait|Incorrect OTP\.)/.test(text) &&
       text.includes("{{"),
   )
   .map(([key, text]) => {
@@ -48,7 +48,7 @@ export function patientError(error: unknown, codeSource?: unknown): string {
   const translated = patientText(message);
   if (patientLanguage() === "en") return translated;
   const key = errorKeys[value?.error || value?.code || ""];
-  if (key && (!value?.message || translated === message)) return pt(key);
+  if (key && !value?.message) return pt(key);
   if (translated !== message) return translated;
   for (const template of templates) {
     const match = template.pattern.exec(message);

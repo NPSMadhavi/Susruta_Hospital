@@ -23,6 +23,8 @@ export const patientsTable = pgTable("patients", {
   verificationReminderPendingTokenId: integer("verification_reminder_pending_token_id"),
   verificationReminderDispatchStartedAt: timestamp("verification_reminder_dispatch_started_at"),
   deleteColumn: integer("delete_column").notNull().default(0),
+  whatsappOptIn: boolean("whatsapp_opt_in").notNull().default(true),
+  whatsappConsentUpdatedAt: timestamp("whatsapp_consent_updated_at"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 

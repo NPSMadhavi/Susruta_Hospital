@@ -22,6 +22,7 @@ import { invalidateCachedPrescriptionPdf } from "../lib/prescription-service";
 import { createPatientNotification, dispatchPatientEvent, NOTIFICATION_EVENT_TYPES } from "../lib/notification-service";
 import { scheduleAppointmentReminders, cancelAppointmentReminders } from "../lib/appointment-reminders";
 import { formatToken } from "../lib/token-utils";
+import { sendWhatsAppNotification } from "../services/whatsapp/whatsapp.service";
 
 function fmtTime(t: string) {
   const [h, m] = t.split(":").map(Number);
@@ -536,6 +537,23 @@ router.post("/", requirePatient, async (req: any, res) => {
     relatedEntity: "appointment",
     navTarget: `appointments:${appt.id}`,
     dedupeKey: `appt_booked:online:${appt.id}`,
+  }).catch(() => {});
+
+  sendWhatsAppNotification({
+    event: "APPOINTMENT_BOOKED",
+    patientId: patient.id,
+    recipientPhone: patient.phone,
+    appointmentId: appt.id,
+    appointmentType: "online",
+    dedupeKey: `wa:appt_booked:online:${appt.id}`,
+    data: {
+      patientName: patient.name,
+      date: slot.date,
+      timeSlot: `${fmtTime(slot.startTime)} – ${fmtTime(slot.endTime)}`,
+      schedulingType: appt.schedulingType || "SLOT_BASED",
+      sessionName: appt.sessionName,
+      tokenNumber: appt.tokenNumber,
+    },
   }).catch(() => {});
 
   scheduleAppointmentReminders({
@@ -1933,6 +1951,15 @@ router.patch("/doctor/:id/notes", requireDoctor, async (req, res) => {
             consultationType: "online",
           }),
       }).catch(() => {});
+      sendWhatsAppNotification({
+        event: "PRESCRIPTION_AVAILABLE",
+        patientId: appt.patientId,
+        recipientPhone: patientRow?.phone,
+        appointmentId: id,
+        appointmentType: "online",
+        dedupeKey: `wa:rx_uploaded:online:${id}:${updated.id}:${updated.updatedAt.getTime()}`,
+        data: { patientName: patientRow?.name || "Patient" },
+      }).catch(() => {});
     }
     res.json({ id: updated.id, photoObjectPath: updated.photoObjectPath, notes: updated.notes, updatedAt: updated.updatedAt.toISOString() });
   } else {
@@ -1963,6 +1990,15 @@ router.patch("/doctor/:id/notes", requireDoctor, async (req, res) => {
             date: slotRow?.date,
             consultationType: "online",
           }),
+      }).catch(() => {});
+      sendWhatsAppNotification({
+        event: "PRESCRIPTION_GENERATED",
+        patientId: appt.patientId,
+        recipientPhone: patientRow?.phone,
+        appointmentId: id,
+        appointmentType: "online",
+        dedupeKey: `wa:rx_created:online:${id}:${created.id}`,
+        data: { patientName: patientRow?.name || "Patient" },
       }).catch(() => {});
     }
     res.status(201).json({ id: created.id, photoObjectPath: created.photoObjectPath, notes: created.notes, updatedAt: created.updatedAt.toISOString() });

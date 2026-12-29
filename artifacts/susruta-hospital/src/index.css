@@ -19,6 +19,16 @@ html[data-patient-language='te'] :where(p, label, button, a, th, td) {
 }
 html[data-patient-language='te'] :where(h1, h2, h3, h4) { line-height: 1.4 !important; }
 html[data-patient-language='te'] :where(nav a, aside button, aside span) { white-space: normal; }
+/* Telugu time labels need a separate row within the compact weekly popup. */
+html[data-patient-language='te'] .patient-weekly-hours-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+html[data-patient-language='te'] .patient-weekly-hours-row > :nth-child(2) {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  text-align: left;
+  white-space: normal;
+}
 html[data-patient-language='te'] .patient-appointment-actions {
   min-width: 0;
   max-width: 100%;

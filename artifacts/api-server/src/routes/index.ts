@@ -21,6 +21,7 @@ import visitorsRouter from "./visitors";
 import inhouseAdminRouter from "./inhouse-admin";
 import galleryRouter from "./gallery";
 import auditLogsRouter from "./audit-logs";
+import openwaRouter, { adminWhatsappRouter } from "./openwa";
 
 const router: IRouter = Router();
 
@@ -31,6 +32,8 @@ router.use("/availability", availabilityRouter);
 router.use("/testimonials", testimonialsRouter);
 router.use("/gallery", galleryRouter);
 router.use("/admin/audit-logs", auditLogsRouter);
+router.use("/admin/whatsapp", adminWhatsappRouter);
+router.use("/openwa", openwaRouter);
 router.use("/admin", adminRouter);
 router.use("/donations", adminRouter);
 router.use("/account-deletion-requests", adminRouter);
