@@ -9,7 +9,7 @@
     "portal.view_all": "అన్నీ చూడండి",
     "portal.view": "చూడండి",
     "portal.download": "డౌన్‌లోడ్",
-    "public.medical_disclaimer": "వైద్య గమనిక",
+    "public.medical_disclaimer": "",
     "public.no_countries_found": "దేశాలు దొరకలేదు",
     "public.auto_detected_from_your_location": "మీ ప్రాంతం ఆధారంగా గుర్తించబడింది",
     "public.close_dialog": "డైలాగ్ మూసివేయండి",
@@ -152,7 +152,7 @@
     "public.december": "డిసెంబర్"
   },
   "legalLinks": {
-    "auth.terms_conditions": "నియమ నిబంధనలు",
-    "auth.privacy_policy": "గోప్యతా విధానం"
+    "auth.terms_conditions": "",
+    "auth.privacy_policy": ""
   }
 }

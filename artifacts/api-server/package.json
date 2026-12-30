@@ -10,7 +10,7 @@
     "test": "tsx --test src/lib/verification.test.ts src/lib/recaptcha.test.ts src/lib/cancellation-period.test.ts src/lib/account-system.test.ts src/lib/prescription-medicine-resolver.test.ts src/lib/visitor-tracking.test.ts src/lib/reschedule-workflow.test.ts src/lib/dual-scheduling.test.ts src/lib/online-dual-scheduling.test.ts src/lib/inhouse-queue-workflow.test.ts"
   },
   "dependencies": {
-    "@google-cloud/storage": "^7.19.0",
+    "@google-cloud/storage": "^8.4.0",
     "@types/bcryptjs": "^3.0.0",
     "@types/multer": "^2.1.0",
     "@workspace/api-zod": "*",
@@ -22,25 +22,25 @@
     "drizzle-orm": "^0.45.1",
     "express": "^5",
     "google-auth-library": "^10.6.2",
-    "jspdf": "^2.5.2",
+    "jspdf": "^4.2.1",
     "libphonenumber-js": "^1.13.11",
     "livekit-server-sdk": "^2.15.1",
     "multer": "^2.1.1",
-    "nodemailer": "^8.0.2",
+    "nodemailer": "^11.4.1",
     "passport": "^0.7.0",
     "passport-google-oauth20": "^2.0.0",
-    "xlsx": "^0.18.5",
-    "zod": "3.25.76"
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/cookie-parser": "^1.4.10",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
-    "@types/node": "^25.3.3",
+    "@types/node": "^24.19.5",
     "@types/nodemailer": "^7.0.11",
     "@types/passport": "^1.0.17",
     "@types/passport-google-oauth20": "^2.0.17",
-    "esbuild": "^0.27.3",
+    "esbuild": "^0.28.2",
     "tsx": "^4.21.0"
   }
 }

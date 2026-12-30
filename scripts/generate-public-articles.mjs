@@ -22,6 +22,12 @@ const messages = new Map([
   ...Object.entries(articleEn).map(([key, text]) => [text, articleTe[key]]),
 ]);
 const missing = new Set();
+// Legal/policy sections are intentionally maintained in English only and excluded from Telugu article validation.
+const EXCLUDED_PUBLIC_SECTIONS = new Set([
+  "Medical Disclaimer",
+  "Privacy Policy",
+  "Terms & Conditions",
+]);
 const checkOnly = process.argv.includes("--check");
 const walk = (dir) =>
   fs
@@ -40,6 +46,7 @@ const fontStyle = `<style data-article-language>@font-face{font-family:'Noto San
 function translation(text) {
   const normalized = text.replace(/\s+/g, " ").trim();
   if (!/[a-zA-Z]{2}/.test(normalized) || normalized.includes("@")) return text;
+  if (EXCLUDED_PUBLIC_SECTIONS.has(normalized)) return text;
   const translated = messages.get(normalized);
   if (!translated?.trim()) {
     missing.add(normalized);

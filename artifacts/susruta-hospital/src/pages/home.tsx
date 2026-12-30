@@ -447,6 +447,7 @@ function HeroSection({ lang }: { lang: "en" | "te" }) {
                 hover:bg-[#c84f28]
                 hover:-translate-y-0.5
                 transition-all
+                cursor-pointer
               "
               style={{
                 fontWeight: 600,
@@ -3157,7 +3158,7 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
             "
           >
             <div
-              className="text-[#D95B2F] text-[13px] md:text-[14px] lg:text-[15px] uppercase mb-5"
+              className="text-[#D95B2F] text-[14px] md:text-[15px] lg:text-[16px] uppercase mb-5"
               style={{
                 fontWeight: 700,
                 lineHeight: "17.28px",
@@ -3169,8 +3170,9 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
               className="
                 text-[#F5F2E9]
                 font-semibold
-                text-[27px]
-                md:text-[44px]
+                text-[20px]
+                md:text-[40px]
+                lg:text-[44px]
                 max-w-[850px]
                 mb-3
               "
@@ -3185,7 +3187,7 @@ function ContactSection({ lang }: { lang: "en" | "te" }) {
             <p
               className="
                 text-[#C8D0CA]
-                text-[18px]
+                text-[14px]
                 md:text-[20px]
                 mb-7
               "

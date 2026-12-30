@@ -11,10 +11,10 @@
   },
   "dependencies": {
     "libphonenumber-js": "^1.12.25",
-    "zod": "3.25.76"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^25.3.3",
+    "@types/node": "^24.19.5",
     "tsx": "^4.21.0"
   }
 }
