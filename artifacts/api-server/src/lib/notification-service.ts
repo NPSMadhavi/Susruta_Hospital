@@ -1,7 +1,15 @@
-import { db, notificationDeliveriesTable, patientNotificationsTable, patientsTable } from "@workspace/db";
+import {
+  db,
+  notificationDeliveriesTable,
+  patientNotificationsTable,
+  patientsTable,
+  pushSubscriptionsTable,
+} from "@workspace/db";
 import { and, asc, desc, eq, gt, lt, sql } from "drizzle-orm";
 import { ensureNotificationsTables } from "../migrations/ensure_notifications_tables";
+import { ensurePushNotificationsTables } from "../migrations/ensure_push_notifications_tables";
 import { broadcastPatientNotification } from "./appointmentSse";
+import { getWebPushStatus, sendWebPushNotification } from "./web-push-service";
 import {
   sendAffectedBlockedDateEmail,
   sendAffectedTimingUpdatedEmail,
@@ -76,6 +84,99 @@ export async function getPatientUnreadCount(patientId: number): Promise<number> 
   return count ?? 0;
 }
 
+export function resolvePushTargetUrl(opts: {
+  id?: number | null;
+  navTarget?: string | null;
+  relatedEntity?: string | null;
+  notificationType?: string | null;
+}): string {
+  const nav = (opts.navTarget || "").trim();
+  const entity = (opts.relatedEntity || "").trim().toLowerCase();
+  const typeUpper = (opts.notificationType || "").trim().toUpperCase();
+  const notifParam = opts.id ? `&notificationId=${opts.id}` : "";
+
+  if (
+    nav.startsWith("prescriptions") ||
+    entity === "prescription" ||
+    typeUpper.includes("PRESCRIPTION") ||
+    typeUpper.includes("DOCUMENT")
+  ) {
+    return `/portal/dashboard?tab=prescriptions${notifParam}`;
+  }
+
+  if (nav.startsWith("reschedule:")) {
+    return `/portal/dashboard?tab=appointments&reschedule=${encodeURIComponent(nav)}${notifParam}`;
+  }
+
+  if (
+    nav.startsWith("appointments") ||
+    entity === "appointment" ||
+    entity === "queue" ||
+    entity === "payment" ||
+    typeUpper.includes("APPOINTMENT") ||
+    typeUpper.includes("REMINDER") ||
+    typeUpper.includes("CONSULTATION") ||
+    typeUpper.includes("PAYMENT")
+  ) {
+    return `/portal/dashboard?tab=appointments${notifParam}`;
+  }
+
+  return `/portal/dashboard?tab=dashboard${notifParam}`;
+}
+
+export async function deliverWebPushForPatientNotification(notification: {
+  id: number;
+  patientId: number;
+  title: string;
+  message: string;
+  navTarget?: string | null;
+  relatedEntity?: string | null;
+  notificationType?: string | null;
+}): Promise<void> {
+  if (!getWebPushStatus().configured) return;
+
+  try {
+    await ensurePushNotificationsTables();
+    const subs = await db
+      .select()
+      .from(pushSubscriptionsTable)
+      .where(
+        and(
+          eq(pushSubscriptionsTable.patientId, notification.patientId),
+          eq(pushSubscriptionsTable.isActive, true)
+        )
+      );
+
+    if (subs.length === 0) return;
+
+    const url = resolvePushTargetUrl(notification);
+    const body = notification.message.replace(/\s+/g, " ").trim().slice(0, 180);
+
+    await Promise.allSettled(
+      subs.map((sub) =>
+        sendWebPushNotification(
+          {
+            id: sub.id,
+            endpoint: sub.endpoint,
+            p256dh: sub.p256dh,
+            auth: sub.auth,
+          },
+          {
+            title: notification.title,
+            body,
+            url,
+            icon: "/logo.png",
+            tag: `susruta-notif-${notification.id}`,
+          },
+          10000
+        )
+      )
+    );
+  } catch (err) {
+    console.warn("[notification-service] Web Push delivery failed:", err);
+  }
+}
+
 export async function createPatientNotification(input: CreateNotificationInput) {
   await ensureNotificationsTables();
 
@@ -118,6 +219,8 @@ export async function createPatientNotification(input: CreateNotificationInput) 
     },
     unreadCount,
   });
+
+  await deliverWebPushForPatientNotification(created);
 
   return created;
 }

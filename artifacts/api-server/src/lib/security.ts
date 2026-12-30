@@ -175,3 +175,38 @@ export function apiRateLimiter(req: Request, res: Response, next: NextFunction):
 
   next();
 }
+
+const BROWSER_NAVIGABLE_API_PATHS = new Set([
+  "/patient/auth/verify",
+  "/subscribers/unsubscribe",
+]);
+
+/**
+ * Blocks direct browser address-bar / document navigation to API endpoints
+ * using Fetch Metadata headers (`Sec-Fetch-Mode: navigate`, `Sec-Fetch-Dest: document`),
+ * while allowing normal fetch/XHR/EventSource and embedded media requests.
+ */
+export function blockDirectApiNavigationMiddleware(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): void {
+  const cleanPath = (req.path || "").replace(/\/+$/, "") || "/";
+  if (BROWSER_NAVIGABLE_API_PATHS.has(cleanPath)) {
+    next();
+    return;
+  }
+
+  const fetchMode = String(req.headers["sec-fetch-mode"] || "").toLowerCase().trim();
+  const fetchDest = String(req.headers["sec-fetch-dest"] || "").toLowerCase().trim();
+
+  if (fetchMode === "navigate" || fetchDest === "document") {
+    res
+      .status(403)
+      .type("text/plain")
+      .send("Direct browser access to API endpoints is not allowed.");
+    return;
+  }
+
+  next();
+}

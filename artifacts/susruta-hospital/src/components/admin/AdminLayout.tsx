@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useCallback, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { useGetAdminMe, useAdminLogout } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
-import { Calendar, Clock, MessageSquare, MessageCircle, Settings, LogOut, LayoutDashboard, ChevronLeft, Users, Video, UserCheck, UserX, X, Bell, Heart, BriefcaseMedical, Image as ImageIcon, ScrollText } from "lucide-react";
+import { Calendar, Clock, MessageSquare, Settings, LogOut, LayoutDashboard, ChevronLeft, Users, Video, UserCheck, UserX, X, Bell, Heart, BriefcaseMedical, Image as ImageIcon, ScrollText } from "lucide-react";
+import { AdminNotificationBell } from "@/components/admin/AdminNotificationBell";
 import logoImg from "@assets/logo_1773840200056.png";
 import { useAdminNotifications } from "@/hooks/useAdminNotifications";
 import { subscribeSse, closeMatchingSseConnections } from "@/lib/sse-manager";
@@ -211,11 +212,11 @@ export function AdminLayout({ children }: { children: React.ReactNode; title?: s
     { href: "/admin/medicines", icon: <BriefcaseMedical size={18}/>, label: "Medicines" },
     { href: "/admin/donations", icon: <Heart size={18}/>, label: "Donations", count: donationCount },
     { href: "/admin/testimonials", icon: <MessageSquare size={18}/>, label: "Testimonials" },
-    { href: "/admin/gallery", icon: <ImageIcon size={18}/>, label: "Gallery" },
+    { href: "/admin/gallery", icon: <ImageIcon size={18}/>, label: "Hospital Gallery" },
     { href: "/admin/subscribers", icon: <Users size={18}/>, label: "Subscribers" },
     { href: "/admin/visitors", icon: <CarbonUserActivity size={18}/>, label: "Visitors" },
     { href: "/admin/audit-logs", icon: <ScrollText size={18}/>, label: "Audit Logs" },
-    { href: "/admin/whatsapp", icon: <MessageCircle size={18}/>, label: "WhatsApp" },
+    { href: "/admin/notifications", icon: <Bell size={18}/>, label: "Notifications" },
     { href: "/admin/settings", icon: <Settings size={18}/>, label: "Settings" },
   ];
 
@@ -288,15 +289,18 @@ export function AdminLayout({ children }: { children: React.ReactNode; title?: s
 
       {/* Main Content */}
       <main className="flex-1 flex flex-col h-screen overflow-hidden">
+        {/* Desktop Top Header with Notification Bell */}
+        <header className="hidden md:flex items-center justify-end bg-white border-b border-[#EDEFEB] px-8 py-3 shrink-0">
+          <div className="flex items-center gap-3">
+            <AdminNotificationBell />
+          </div>
+        </header>
+
         {/* Mobile Header */}
         <header className="md:hidden bg-white border-b border-[#EDEFEB] text-[#42493E] px-4 py-3 flex justify-between items-center shrink-0">
           <img src={logoImg} alt="Susruta Hospital" className="h-7 w-auto object-contain" />
           <div className="flex items-center gap-2">
-            {permission !== "granted" && (
-              <button onClick={requestPermission} className="p-1.5 text-amber-600 hover:text-amber-700" title="Enable notifications">
-                <Bell size={18} />
-              </button>
-            )}
+            <AdminNotificationBell />
             <Button variant="ghost" size="sm" className="text-[#D95B2F] hover:bg-[#D95B2F]/10 font-bold" onClick={handleLogout}>
               <LogOut size={16} className="mr-1.5" /> Logout
             </Button>

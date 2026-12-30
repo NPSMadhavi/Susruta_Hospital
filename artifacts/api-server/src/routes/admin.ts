@@ -10,6 +10,11 @@ import { randomBytes } from "crypto";
 import bcrypt from "bcryptjs";
 import { z } from "zod/v4";
 import { createAdminSession, deleteAdminSession, requireAdmin } from "../lib/auth";
+import {
+  listAdminNotifications,
+  markAdminNotificationRead,
+  markAllAdminNotificationsRead,
+} from "../lib/admin-notification-center";
 import { ensureSiteSettingsAndInhouseSchema } from "../migrations/ensure_site_settings_and_inhouse_schema";
 import { deleteAllInHouseAdminSessions } from "../lib/inhouse-admin-auth";
 import { sendMagicLink, sendPasswordResetEmail, testSmtpConnection, sendDonationThankYou, sendAccountDeletionConfirmationEmail, type SmtpConfig } from "../lib/email";
@@ -1698,6 +1703,43 @@ router.get("/visitors/stats", requireAdmin, async (_req, res) => {
   } catch (err: any) {
     console.error("⚠️ [AdminVisitorStats] Error fetching visitor stats:", err.message);
     res.status(500).json({ error: "stats_unavailable" });
+  }
+});
+
+// ── Admin Notification Center ─────────────────────────────────
+router.get("/notifications", requireAdmin, async (_req, res) => {
+  try {
+    const data = await listAdminNotifications("admin", 30);
+    res.json(data);
+  } catch (err: any) {
+    res.status(500).json({ error: "notifications_error", message: err?.message || "Failed to load notifications." });
+  }
+});
+
+router.patch("/notifications/read-all", requireAdmin, async (_req, res) => {
+  try {
+    await markAllAdminNotificationsRead("admin");
+    res.json({ success: true });
+  } catch (err: any) {
+    res.status(500).json({ error: "notifications_error", message: err?.message || "Failed to mark all as read." });
+  }
+});
+
+router.patch("/notifications/:id/read", requireAdmin, async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    res.status(400).json({ error: "invalid_id", message: "Invalid notification ID." });
+    return;
+  }
+  try {
+    const updated = await markAdminNotificationRead(id, "admin");
+    if (!updated) {
+      res.status(404).json({ error: "not_found", message: "Notification not found." });
+      return;
+    }
+    res.json({ success: true, notification: updated });
+  } catch (err: any) {
+    res.status(500).json({ error: "notifications_error", message: err?.message || "Failed to mark as read." });
   }
 });
 

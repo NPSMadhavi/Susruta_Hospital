@@ -22,6 +22,7 @@ import inhouseAdminRouter from "./inhouse-admin";
 import galleryRouter from "./gallery";
 import auditLogsRouter from "./audit-logs";
 import openwaRouter, { adminWhatsappRouter } from "./openwa";
+import adminPushBroadcastRouter, { pushRouter } from "./push-notifications";
 
 const router: IRouter = Router();
 
@@ -33,6 +34,8 @@ router.use("/testimonials", testimonialsRouter);
 router.use("/gallery", galleryRouter);
 router.use("/admin/audit-logs", auditLogsRouter);
 router.use("/admin/whatsapp", adminWhatsappRouter);
+router.use("/admin/push-notifications", adminPushBroadcastRouter);
+router.use("/push", pushRouter);
 router.use("/openwa", openwaRouter);
 router.use("/admin", adminRouter);
 router.use("/donations", adminRouter);

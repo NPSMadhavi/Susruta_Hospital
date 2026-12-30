@@ -25,6 +25,7 @@ import { format, parseISO } from "date-fns";
 import { cn } from "@/lib/utils";
 import { todayIST, fmtTimestamp, fmtTimeIST, isAppointmentDatePassed, getDefaultOfflineSession } from "@/lib/ist";
 import { AdminPagination } from "@/components/admin/AdminPagination";
+import { OnlineNotifyModal } from "@/components/OnlineNotifyModal";
 import { playAppointmentChime } from "@/lib/sound";
 import { formatToken } from "@/lib/token-utils";
 import { compareAppointmentsByStatusAndDate, compareRescheduledPriority } from "@/lib/appointment-sort";
@@ -194,6 +195,24 @@ export function isOfflineTokenAppt(appt: Appt): boolean {
 
 export function isOfflineTimeAppt(appt: Appt): boolean {
   return !isOfflineTokenAppt(appt);
+}
+
+function getOnlineTokenNumber(appt: OnlineAppt): number {
+  if (typeof appt.tokenNumber === "number" && !isNaN(appt.tokenNumber)) return appt.tokenNumber;
+  if (appt.token) {
+    const parsed = parseInt(appt.token.replace(/\D/g, ""), 10);
+    if (!isNaN(parsed)) return parsed;
+  }
+  return 999999;
+}
+
+function getOnlineSessionRank(appt: OnlineAppt): number {
+  const sess = appt.sessionName?.toLowerCase();
+  if (sess === "evening") return 1;
+  if (sess === "morning") return 0;
+  const start = appt.slot?.startTime || "";
+  if (start >= "16:00") return 1;
+  return 0;
 }
 
 export function isOnlineTokenAppt(appt: OnlineAppt): boolean {
@@ -3001,6 +3020,7 @@ export default function AdminAppointments() {
                 ...(payload.joinEnabled !== undefined ? { joinEnabled: payload.joinEnabled } : {}),
                 ...(payload.status !== undefined ? { status: payload.status } : {}),
                 ...(payload.patientJoinedAt !== undefined ? { patientJoinedAt: payload.patientJoinedAt } : {}),
+                ...(payload.nextNotifiedAt !== undefined ? { nextNotifiedAt: payload.nextNotifiedAt } : {}),
               };
             }));
             if (payload.status) {
@@ -3072,38 +3092,18 @@ export default function AdminAppointments() {
       await fetch(`${BASE}/api/online-appointments/admin/${id}/reset-pending`, {
         method: "POST", credentials: "include",
       });
-      setOnlineAppts(prev => prev.map(a => a.id === id ? { ...a, status: "pending", joinEnabled: false, patientJoinedAt: null } : a));
+      setOnlineAppts(prev => prev.map(a => a.id === id ? { ...a, status: "pending", joinEnabled: false, patientJoinedAt: null, nextNotifiedAt: null } : a));
     } catch { setOnlineErr("Reset to pending failed. Please try again."); }
   }
 
-  const [notifyingId, setNotifyingId] = useState<number | null>(null);
+  const [notifyingId] = useState<number | null>(null);
+  const [notifyModalAppt, setNotifyModalAppt] = useState<OnlineAppt | null>(null);
 
-  async function nextNotify(id: number) {
-    if (notifyingId === id) return;
-    setNotifyingId(id);
+  function openNextNotifyModal(id: number) {
+    const target = onlineAppts.find(a => a.id === id) || null;
+    if (!target) return;
+    setNotifyModalAppt(target);
     setOnlineErr("");
-    try {
-      const res = await fetch(`${BASE}/api/online-appointments/admin/${id}/next-notify`, {
-        method: "POST",
-        credentials: "include",
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data?.message || "Failed to notify patient.");
-      }
-      setOnlineAppts(prev =>
-        prev.map(a =>
-          a.id === id
-            ? { ...a, nextNotifiedAt: data.nextNotifiedAt || new Date().toISOString() }
-            : a
-        )
-      );
-      toast({ title: "Patient notified successfully." });
-    } catch (err: any) {
-      setOnlineErr(err?.message || "Failed to notify patient. Please try again.");
-    } finally {
-      setNotifyingId(null);
-    }
   }
 
   async function markDone(id: number) {
@@ -3315,10 +3315,21 @@ export default function AdminAppointments() {
 
   const sortedOnlineAppts = useMemo(() => {
     return [...onlineAppts].sort((a, b) => {
-      const tA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-      const tB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
-      if (tA !== tB) return tA - tB;
-      return a.id - b.id;
+      const dateA = a.slot?.date || "";
+      const dateB = b.slot?.date || "";
+      if (dateA !== dateB) return dateB.localeCompare(dateA);
+
+      if (isOnlineTokenAppt(a) && isOnlineTokenAppt(b)) {
+        const numA = getOnlineTokenNumber(a);
+        const numB = getOnlineTokenNumber(b);
+        if (numA !== numB) return numA - numB;
+      }
+
+      const startA = a.slot?.startTime || "";
+      const startB = b.slot?.startTime || "";
+      if (startA !== startB) return startA.localeCompare(startB);
+
+      return b.id - a.id;
     });
   }, [onlineAppts]);
 
@@ -3333,7 +3344,37 @@ export default function AdminAppointments() {
     if (onlineDateFilter) {
       list = list.filter(a => a.slot?.date === onlineDateFilter);
     }
-    return filter === "all" ? list : list.filter(a => matchesStatusFilter(a.status, filter));
+    const statusFiltered = filter === "all" ? list : list.filter(a => matchesStatusFilter(a.status, filter));
+    return [...statusFiltered].sort((a, b) => {
+      const reschedTop = compareRescheduledPriority(a, b);
+      if (reschedTop !== 0) return reschedTop;
+
+      const primary = compareAppointmentsByStatusAndDate(a.status, a.slot?.date, b.status, b.slot?.date);
+      if (primary !== 0) return primary;
+
+      const sessDiff = getOnlineSessionRank(a) - getOnlineSessionRank(b);
+      if (sessDiff !== 0) return sessDiff;
+
+      const priority =
+        Number(b.rescheduleChosen === "priority") -
+        Number(a.rescheduleChosen === "priority");
+      if (priority !== 0) return priority;
+
+      if (isOnlineTokenAppt(a) && isOnlineTokenAppt(b)) {
+        const tokDiff = getOnlineTokenNumber(a) - getOnlineTokenNumber(b);
+        if (tokDiff !== 0) return tokDiff;
+      }
+
+      const startA = a.slot?.startTime || "";
+      const startB = b.slot?.startTime || "";
+      if (startA !== startB) return startA.localeCompare(startB);
+
+      const endA = a.slot?.endTime || "";
+      const endB = b.slot?.endTime || "";
+      if (endA !== endB) return endA.localeCompare(endB);
+
+      return a.id - b.id;
+    });
   }, [typeFilteredOnline, filter, onlineDateFilter]);
 
   const pendingOfflineForBulk = useMemo(() => {
@@ -3744,7 +3785,7 @@ export default function AdminAppointments() {
               onAppointmentsVisible={markOnlineSeen}
               onJoinToggle={toggleJoin}
               onRenotify={renotify}
-              onNextNotify={nextNotify}
+              onNextNotify={openNextNotifyModal}
               notifyingId={notifyingId}
               onJoinCall={appt => setAdminCall({ apptId: appt.id, patientName: appt.patient.name })}
               onPrescriptionClick={appt => setUploadModalAppt(appt)}
@@ -4158,6 +4199,25 @@ export default function AdminAppointments() {
           }
         }
       `}</style>
+    <OnlineNotifyModal
+      appt={
+        notifyModalAppt
+          ? {
+              id: notifyModalAppt.id,
+              patientName: notifyModalAppt.patient.name,
+              dateLabel: fmt(notifyModalAppt.slot.date),
+            }
+          : null
+      }
+      onClose={() => setNotifyModalAppt(null)}
+      onSuccess={(apptId, nextNotifiedAt) => {
+        setOnlineAppts(prev =>
+          prev.map(a => (a.id === apptId ? { ...a, nextNotifiedAt } : a))
+        );
+        setNotifyModalAppt(null);
+        toast({ title: "Notification sent successfully." });
+      }}
+    />
     </AdminLayout>
   );
 }

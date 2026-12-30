@@ -11,6 +11,10 @@ import { sendAppointmentAckEmail, sendAppointmentEventEmail, sendAppointmentResc
 import { findOrRegisterPatient, findExistingPatientByPhoneOrEmail, batchFindPatientsByPhoneOrEmail, registerNewPatientWithNextId } from "../lib/patient-id";
 import { logAuditEvent } from "../lib/audit-logger";
 import { sendWhatsAppNotification } from "../services/whatsapp/whatsapp.service";
+import {
+  createAdminNotification,
+  registerAdminNotificationBroadcaster,
+} from "../lib/admin-notification-center";
 import { createPatientNotification, dispatchPatientEvent, NOTIFICATION_EVENT_TYPES } from "../lib/notification-service";
 import { scheduleAppointmentReminders, cancelAppointmentReminders, rescheduleAppointmentReminders } from "../lib/appointment-reminders";
 import { notifyPatientAppointmentUpdated, getFrontendUrl } from "./patient";
@@ -308,11 +312,26 @@ export async function promoteNextInSessionQueue(
 // ── SSE Notification Clients ──────────────────────────────────
 const sseClients = new Set<Response>();
 
+registerAdminNotificationBroadcaster((payload: object) => {
+  const msg = JSON.stringify(payload);
+  for (const client of sseClients) {
+    try { client.write(`data: ${msg}\n\n`); } catch { sseClients.delete(client); }
+  }
+});
+
 export function notifyNewAppointment(appt: any) {
   const payload = JSON.stringify({ type: "new_appointment", appointment: appt });
   for (const client of sseClients) {
     try { client.write(`data: ${payload}\n\n`); } catch { sseClients.delete(client); }
   }
+  createAdminNotification({
+    title: "New Offline Appointment",
+    description: `${appt?.patientName || "A patient"} booked an offline appointment${appt?.date ? ` for ${appt.date}` : ""}.`,
+    category: "appointment",
+    referenceLabel: null,
+    navTarget: "/admin/appointments",
+    dedupeKey: appt?.id ? `admin_new_offline:${appt.id}` : null,
+  }).catch(() => {});
 }
 
 export function notifyAdminCallEnded(apptId: number, patientName?: string) {
@@ -320,6 +339,16 @@ export function notifyAdminCallEnded(apptId: number, patientName?: string) {
   for (const client of sseClients) {
     try { client.write(`data: ${payload}\n\n`); } catch { sseClients.delete(client); }
   }
+  createAdminNotification({
+    title: "Video Consultation Ended",
+    description: patientName
+      ? `${patientName}'s consultation call ended. Review & upload prescription.`
+      : "A consultation video call ended.",
+    category: "appointment",
+    referenceLabel: `Online #${apptId}`,
+    navTarget: "/admin/appointments",
+    dedupeKey: `admin_call_ended:${apptId}:${Math.floor(Date.now() / 10_000)}`,
+  }).catch(() => {});
 }
 
 export function notifyAdminDirectCallUpdated(payload: { id: number; status: string; patientJoined?: boolean }) {
@@ -334,6 +363,15 @@ export function notifyAdminNewOnlineAppointment(data: any) {
   for (const client of sseClients) {
     try { client.write(`data: ${msg}\n\n`); } catch { sseClients.delete(client); }
   }
+  const apptId = data?.id ?? data?.appointment?.id;
+  createAdminNotification({
+    title: "New Online Appointment",
+    description: `${data?.patient?.name || "A patient"} booked an online appointment${data?.date ? ` for ${data.date}` : ""}.`,
+    category: "appointment",
+    referenceLabel: null,
+    navTarget: "/admin/appointments",
+    dedupeKey: apptId ? `admin_new_online:${apptId}` : null,
+  }).catch(() => {});
 }
 
 export function notifyAdminNewDonation(donation: any) {
@@ -341,6 +379,15 @@ export function notifyAdminNewDonation(donation: any) {
   for (const client of sseClients) {
     try { client.write(`data: ${msg}\n\n`); } catch { sseClients.delete(client); }
   }
+  const amountText = donation?.amount ? ` of ₹${donation.amount}` : "";
+  createAdminNotification({
+    title: "Donation / Payment Received",
+    description: `${donation?.patientName || "A donor"} submitted a payment${amountText}.`,
+    category: "payment",
+    referenceLabel: donation?.id ? `Donation #${donation.id}` : null,
+    navTarget: "/admin/donations",
+    dedupeKey: donation?.id ? `admin_donation:${donation.id}` : null,
+  }).catch(() => {});
 }
 
 export function notifyAdminNewAccountDeletionRequest(deletionRequest: any) {
@@ -348,6 +395,14 @@ export function notifyAdminNewAccountDeletionRequest(deletionRequest: any) {
   for (const client of sseClients) {
     try { client.write(`data: ${msg}\n\n`); } catch { sseClients.delete(client); }
   }
+  createAdminNotification({
+    title: "Account Deletion Requested",
+    description: `${deletionRequest?.patientName || "A patient"} requested account deletion (15-day grace period).`,
+    category: "system",
+    referenceLabel: deletionRequest?.id ? `Req #${deletionRequest.id}` : null,
+    navTarget: "/admin/account-delete-requests",
+    dedupeKey: deletionRequest?.id ? `admin_del_req:${deletionRequest.id}` : null,
+  }).catch(() => {});
 }
 
 export function notifyAdminAccountDeletionRequestCancelled(deletionRequest: any) {
@@ -355,12 +410,39 @@ export function notifyAdminAccountDeletionRequestCancelled(deletionRequest: any)
   for (const client of sseClients) {
     try { client.write(`data: ${msg}\n\n`); } catch { sseClients.delete(client); }
   }
+  createAdminNotification({
+    title: "Deletion Request Cancelled",
+    description: `${deletionRequest?.patientName || "A patient"} cancelled their account deletion request.`,
+    category: "system",
+    referenceLabel: deletionRequest?.id ? `Req #${deletionRequest.id}` : null,
+    navTarget: "/admin/account-delete-requests",
+    dedupeKey: deletionRequest?.id ? `admin_del_cancel:${deletionRequest.id}` : null,
+  }).catch(() => {});
 }
 
 export function notifyAdminAppointmentUpdated(payload: { id: number; status?: string; paymentStatus?: string; type?: string }) {
   const msg = JSON.stringify({ type: "appointment_updated", ...payload });
   for (const client of sseClients) {
     try { client.write(`data: ${msg}\n\n`); } catch { sseClients.delete(client); }
+  }
+  if (payload.status === "cancelled" || payload.status === "rescheduled") {
+    createAdminNotification({
+      title: payload.status === "cancelled" ? "Appointment Cancelled" : "Appointment Rescheduled",
+      description: `${payload.type === "online" ? "Online" : "Offline"} appointment was ${payload.status}.`,
+      category: "appointment",
+      referenceLabel: null,
+      navTarget: "/admin/appointments",
+      dedupeKey: `admin_appt_${payload.status}:${payload.id}:${Math.floor(Date.now() / 5_000)}`,
+    }).catch(() => {});
+  } else if (payload.paymentStatus === "paid" || payload.paymentStatus === "failed") {
+    createAdminNotification({
+      title: payload.paymentStatus === "paid" ? "Payment Received" : "Payment Failed",
+      description: `Payment ${payload.paymentStatus} for appointment #${payload.id}.`,
+      category: "payment",
+      referenceLabel: `Appt #${payload.id}`,
+      navTarget: "/admin/appointments",
+      dedupeKey: `admin_pay_${payload.paymentStatus}:${payload.id}:${Math.floor(Date.now() / 5_000)}`,
+    }).catch(() => {});
   }
 }
 
