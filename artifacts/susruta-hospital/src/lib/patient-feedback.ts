@@ -1,5 +1,5 @@
 import { patientLanguage, patientText, pt } from "./patient-i18n";
-import en from "../locales/en.json";
+import { en } from "../locales";
 import { interpolate } from "./language-preference";
 
 const templates = Object.entries(en)

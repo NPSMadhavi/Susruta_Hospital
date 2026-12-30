@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse, serialize } from "parse5";
+import { readCatalog, readArticles } from "../artifacts/susruta-hospital/src/locales/catalog-node.js";
 
 const workspace = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -9,12 +10,8 @@ const workspace = path.resolve(
 );
 const root = path.join(workspace, "artifacts/susruta-hospital");
 const publicDir = path.join(root, "public");
-const read = (file) =>
-  JSON.parse(fs.readFileSync(path.join(root, "src/locales", file), "utf8"));
-const en = read("en.json"),
-  te = read("te.json");
-const articleEn = read("articles/en.json"),
-  articleTe = read("articles/te.json");
+const en = readCatalog("en"), te = readCatalog("te");
+const articleEn = readArticles("en"), articleTe = readArticles("te");
 if (
   Object.keys(articleEn).sort().join("|") !==
   Object.keys(articleTe).sort().join("|")

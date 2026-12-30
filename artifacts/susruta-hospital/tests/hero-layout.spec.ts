@@ -1,9 +1,9 @@
 import { test, expect, type Page } from "@playwright/test";
-import { readFileSync } from "node:fs";
+import { readCatalog } from "../src/locales/catalog-node.js";
 
 const translations = {
-  en: JSON.parse(readFileSync(new URL("../src/locales/en.json", import.meta.url), "utf8")),
-  te: JSON.parse(readFileSync(new URL("../src/locales/te.json", import.meta.url), "utf8")),
+  en: readCatalog("en"),
+  te: readCatalog("te"),
 };
 
 async function openHero(page: Page, language: "en" | "te") {

@@ -3,7 +3,7 @@ import { isPatientRoute, interpolate } from "./language-preference";
 import type { TranslationValues } from "./language-preference";
 import { t } from "./i18n";
 import sourceKeys from "../locales/source-keys.json";
-import teluguMessages from "../locales/te.json";
+import { te as teluguMessages } from "../locales";
 import { format, type FormatOptions } from "date-fns";
 import { te as teluguLocale } from "date-fns/locale";
 

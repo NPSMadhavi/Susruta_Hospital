@@ -1,9 +1,9 @@
 import { test, expect, type Page } from "@playwright/test";
-import { readFileSync } from "node:fs";
+import { readCatalog } from "../src/locales/catalog-node.js";
 
 const dictionaries = {
-  en: JSON.parse(readFileSync(new URL("../src/locales/en.json", import.meta.url), "utf8")),
-  te: JSON.parse(readFileSync(new URL("../src/locales/te.json", import.meta.url), "utf8")),
+  en: readCatalog("en"),
+  te: readCatalog("te"),
 };
 const patient = { id: 4242, patientCode: "PT042", name: "Donation Test Patient", email: "donor@example.test",
   phone: "+919876543210", emailVerified: true, createdAt: "2026-01-01T00:00:00Z" };

@@ -11,11 +11,11 @@ import {
   interpolate,
 } from "./language-preference";
 import { t } from "./i18n";
-import en from "../locales/en.json";
-import te from "../locales/te.json";
+import { en, te } from "../locales";
 import sourceKeys from "../locales/source-keys.json";
-import articleEn from "../locales/articles/en.json";
-import articleTe from "../locales/articles/te.json";
+import { readArticles } from "../locales/catalog-node.js";
+const articleEn = readArticles("en");
+const articleTe = readArticles("te");
 
 test("first visit, unsupported preference and unavailable storage default to English", () => {
   for (const value of [null, "", "fr", "TE"])

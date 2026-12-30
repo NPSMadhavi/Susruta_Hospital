@@ -1,0 +1,16 @@
+{
+  "labels": {
+    "portal.profile": "Profile",
+    "portal.patient_portal": "PATIENT PORTAL",
+    "portal.toggle_menu": "Toggle menu",
+    "portal.mobile_portal_navigation": "Mobile portal navigation",
+    "portal.portal_navigation": "Portal navigation",
+    "portal.logout": "LOGOUT",
+    "portal.welcome_back": "Welcome back,",
+    "portal.patient_id": "Patient ID:",
+    "portal.total_visits": "Total Visits",
+    "portal.my_upcoming": "My upcoming",
+    "portal.recent": "Recent",
+    "portal.issued": "Issued"
+  }
+}

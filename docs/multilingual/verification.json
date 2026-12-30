@@ -1,0 +1,83 @@
+{
+  "safeUnitTests": {
+    "passed": 44,
+    "failed": 0
+  },
+  "browser": {
+    "startTime": "2026-12-28T06:16:57.169Z",
+    "duration": 286646.694,
+    "expected": 24,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  },
+  "mainResourceKeys": 1318,
+  "articleResourceKeys": 780,
+  "publicArticlePairs": 12,
+  "sourceIsolationVerified": true,
+  "productionFrontendBuild": "passed",
+  "deployed": false,
+  "databaseIncident": {
+    "localDatabase": true,
+    "testFixtureAppointmentIds": [
+      207,
+      208
+    ],
+    "cleanupApproved": false,
+    "backendTokenSequenceTest": "failed; not modified or rerun"
+  },
+  "languageMenuScrollStability": {
+    "nonModal": true,
+    "cases": 6,
+    "languages": [
+      "en",
+      "te"
+    ],
+    "devices": [
+      "desktop",
+      "mobile",
+      "tablet"
+    ],
+    "desktopClosedBodyWidth": 1425,
+    "desktopOpenedBodyWidth": 1425,
+    "nativeScrollbarWidth": 15,
+    "bodyMarginRight": "0px"
+  },
+  "latestHeroTypographyCheck": {
+    "fontSizes": {
+      "phone": "32–36px",
+      "tablet": "44px",
+      "desktop": "54px"
+    },
+    "widths": [
+      320,
+      390,
+      768,
+      1024,
+      1280,
+      1440,
+      1906
+    ],
+    "passed": 7,
+    "desktopRun": {
+      "startTime": "2026-12-28T06:33:38.891Z",
+      "duration": 38621.29,
+      "expected": 2,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0
+    },
+    "remainingViewportRun": {
+      "startTime": "2026-12-28T06:34:42.371Z",
+      "duration": 85247.578,
+      "expected": 5,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0
+    },
+    "stableCarouselLayout": true,
+    "englishTypographyUnchanged": true,
+    "frontendTypes": "passed",
+    "productionFrontendBuild": "passed"
+  }
+}

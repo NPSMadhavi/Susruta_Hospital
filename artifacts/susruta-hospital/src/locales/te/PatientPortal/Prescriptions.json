@@ -1,0 +1,17 @@
+{
+  "labels": {
+    "portal.view_prescription": "మందుల చీటీ చూడండి",
+    "portal.prescriptions": "మందుల చీటీలు",
+    "portal.prescription": "మందుల చీటీ —",
+    "portal.prescribed_by_dr_p_murali_krishna": "డా. పి. మురళీకృష్ణ ఇచ్చిన మందుల చీటీ",
+    "portal.no_prescriptions_found": "మందుల చీటీలు లేవు",
+    "portal.prescriptions_will_appear_here_after_your_consultations": "కన్సల్టేషన్ల తర్వాత మీ మందుల చీటీలు ఇక్కడ కనిపిస్తాయి.",
+    "portal.recent_prescriptions_pages": "ఇటీవలి మందుల చీటీల పేజీలు",
+    "portal.search_prescriptions_by_title_date_or_doctor": "పేరు, తేదీ లేదా డాక్టర్ పేరుతో మందుల చీటీలు వెతకండి",
+    "portal.no_prescriptions_available": "మందుల చీటీలు లేవు",
+    "portal.no_prescriptions_match_your_search": "మీరు వెతికిన మందుల చీటీలు దొరకలేదు.",
+    "portal.prescription_document": "మందుల చీటీ పత్రం",
+    "portal.digital_prescription": "డిజిటల్ మందుల చీటీ",
+    "portal.prescriptions_pages": "మందుల చీటీల పేజీలు"
+  }
+}

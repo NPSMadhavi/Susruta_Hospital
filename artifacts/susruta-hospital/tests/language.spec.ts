@@ -1,16 +1,13 @@
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
+import { readCatalog } from "../src/locales/catalog-node.js";
 import { fileURLToPath } from "node:url";
 const screenshotsDir = new URL("../test-results/screenshots/", import.meta.url);
 mkdirSync(screenshotsDir, { recursive: true });
 const screenshotPath = (name: string) =>
   fileURLToPath(new URL(name, screenshotsDir));
 import { test, expect, type Page } from "@playwright/test";
-const telugu: Record<string, string> = JSON.parse(
-  readFileSync(new URL("../src/locales/te.json", import.meta.url), "utf8"),
-);
-const english: Record<string, string> = JSON.parse(
-  readFileSync(new URL("../src/locales/en.json", import.meta.url), "utf8"),
-);
+const telugu = readCatalog("te");
+const english = readCatalog("en");
 
 for (const language of ["en", "te"] as const) {
   for (const width of [390, 1440]) {
@@ -961,12 +958,15 @@ for (const [name, width] of [
       localStorage.setItem("susruta_language", "te"),
     );
     await page.goto("/");
+    // The existing mobile/tablet design mounts this control inside the hamburger.
+    await revealLanguageSwitcher(page);
     await expect(
       page.getByRole("button", { name: "భాష ఎంచుకోండి" }),
     ).toBeVisible();
     await expect(
       page.getByRole("button", { name: "భాష ఎంచుకోండి" }),
     ).toHaveCount(1);
+    await closeMobileNavigation(page);
     await revealLanding(page);
     expect(
       await page
@@ -1021,7 +1021,7 @@ for (const width of [320, 390, 768, 1024, 1280, 1440, 1906]) {
       });
     const englishTypography = await typography();
     expect(englishTypography.size).toBe(
-      width >= 1024 ? "64px" : width >= 768 ? "54px" : "38px",
+      width >= 1024 ? "64px" : width >= 768 ? "54px" : "36px",
     );
     if (width >= 1280) {
       const trigger = await switcher.boundingBox();

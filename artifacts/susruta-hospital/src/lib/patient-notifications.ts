@@ -1,4 +1,4 @@
-import en from "../locales/en.json";
+import { en } from "../locales";
 import { interpolate } from "./language-preference";
 import { patientLanguage, patientTime, pt } from "./patient-i18n";
 import sourceKeys from "../locales/source-keys.json";

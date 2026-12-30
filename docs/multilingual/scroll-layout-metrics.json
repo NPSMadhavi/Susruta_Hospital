@@ -1,0 +1,3472 @@
+[
+  {
+    "test": "language.spec.ts / language dropdown scroll stability / desktop / en: opening and closing leaves page, scrollbar and navbar unchanged",
+    "snapshots": [
+      {
+        "phase": "closed-0",
+        "viewportWidth": 1440,
+        "clientWidth": 1425,
+        "scrollbarWidth": 15,
+        "scrollWidth": 1425,
+        "bodyWidth": 1425,
+        "scrollX": 0,
+        "scrollY": 0,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 1425,
+          "right": 1425
+        },
+        "logo": {
+          "x": 52,
+          "y": 17.5,
+          "width": 355.765625,
+          "right": 407.765625
+        },
+        "trigger": {
+          "x": 1069.703125,
+          "y": 15.5,
+          "width": 136,
+          "right": 1205.703125
+        },
+        "booking": [
+          {
+            "x": 1211.703125,
+            "y": 16.25,
+            "width": 161.296875,
+            "right": 1373
+          }
+        ]
+      },
+      {
+        "phase": "opened-0-escape",
+        "viewportWidth": 1440,
+        "clientWidth": 1425,
+        "scrollbarWidth": 15,
+        "scrollWidth": 1425,
+        "bodyWidth": 1425,
+        "scrollX": 0,
+        "scrollY": 0,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 1425,
+          "right": 1425
+        },
+        "logo": {
+          "x": 52,
+          "y": 17.5,
+          "width": 355.765625,
+          "right": 407.765625
+        },
+        "trigger": {
+          "x": 1069.703125,
+          "y": 15.5,
+          "width": 136,
+          "right": 1205.703125
+        },
+        "booking": [
+          {
+            "x": 1211.703125,
+            "y": 16.25,
+            "width": 161.296875,
+            "right": 1373
+          }
+        ]
+      },
+      {
+        "phase": "opened-0-trigger",
+        "viewportWidth": 1440,
+        "clientWidth": 1425,
+        "scrollbarWidth": 15,
+        "scrollWidth": 1425,
+        "bodyWidth": 1425,
+        "scrollX": 0,
+        "scrollY": 0,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 1425,
+          "right": 1425
+        },
+        "logo": {
+          "x": 52,
+          "y": 17.5,
+          "width": 355.765625,
+          "right": 407.765625
+        },
+        "trigger": {
+          "x": 1069.703125,
+          "y": 15.5,
+          "width": 136,
+          "right": 1205.703125
+        },
+        "booking": [
+          {
+            "x": 1211.703125,
+            "y": 16.25,
+            "width": 161.296875,
+            "right": 1373
+          }
+        ]
+      },
+      {
+        "phase": "opened-0-outside",
+        "viewportWidth": 1440,
+        "clientWidth": 1425,
+        "scrollbarWidth": 15,
+        "scrollWidth": 1425,
+        "bodyWidth": 1425,
+        "scrollX": 0,
+        "scrollY": 0,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 1425,
+          "right": 1425
+        },
+        "logo": {
+          "x": 52,
+          "y": 17.5,
+          "width": 355.765625,
+          "right": 407.765625
+        },
+        "trigger": {
+          "x": 1069.703125,
+          "y": 15.5,
+          "width": 136,
+          "right": 1205.703125
+        },
+        "booking": [
+          {
+            "x": 1211.703125,
+            "y": 16.25,
+            "width": 161.296875,
+            "right": 1373
+          }
+        ]
+      },
+      {
+        "phase": "opened-0-selection",
+        "viewportWidth": 1440,
+        "clientWidth": 1425,
+        "scrollbarWidth": 15,
+        "scrollWidth": 1425,
+        "bodyWidth": 1425,
+        "scrollX": 0,
+        "scrollY": 0,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 1425,
+          "right": 1425
+        },
+        "logo": {
+          "x": 52,
+          "y": 17.5,
+          "width": 355.765625,
+          "right": 407.765625
+        },
+        "trigger": {
+          "x": 1069.703125,
+          "y": 15.5,
+          "width": 136,
+          "right": 1205.703125
+        },
+        "booking": [
+          {
+            "x": 1211.703125,
+            "y": 16.25,
+            "width": 161.296875,
+            "right": 1373
+          }
+        ]
+      },
+      {
+        "phase": "closed-480",
+        "viewportWidth": 1440,
+        "clientWidth": 1425,
+        "scrollbarWidth": 15,
+        "scrollWidth": 1425,
+        "bodyWidth": 1425,
+        "scrollX": 0,
+        "scrollY": 480,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 1425,
+          "right": 1425
+        },
+        "logo": {
+          "x": 52,
+          "y": 17.5,
+          "width": 355.765625,
+          "right": 407.765625
+        },
+        "trigger": {
+          "x": 1069.703125,
+          "y": 15.5,
+          "width": 136,
+          "right": 1205.703125
+        },
+        "booking": [
+          {
+            "x": 1211.703125,
+            "y": 16.25,
+            "width": 161.296875,
+            "right": 1373
+          }
+        ]
+      },
+      {
+        "phase": "opened-480-escape",
+        "viewportWidth": 1440,
+        "clientWidth": 1425,
+        "scrollbarWidth": 15,
+        "scrollWidth": 1425,
+        "bodyWidth": 1425,
+        "scrollX": 0,
+        "scrollY": 480,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 1425,
+          "right": 1425
+        },
+        "logo": {
+          "x": 52,
+          "y": 17.5,
+          "width": 355.765625,
+          "right": 407.765625
+        },
+        "trigger": {
+          "x": 1069.703125,
+          "y": 15.5,
+          "width": 136,
+          "right": 1205.703125
+        },
+        "booking": [
+          {
+            "x": 1211.703125,
+            "y": 16.25,
+            "width": 161.296875,
+            "right": 1373
+          }
+        ]
+      },
+      {
+        "phase": "opened-480-trigger",
+        "viewportWidth": 1440,
+        "clientWidth": 1425,
+        "scrollbarWidth": 15,
+        "scrollWidth": 1425,
+        "bodyWidth": 1425,
+        "scrollX": 0,
+        "scrollY": 480,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 1425,
+          "right": 1425
+        },
+        "logo": {
+          "x": 52,
+          "y": 17.5,
+          "width": 355.765625,
+          "right": 407.765625
+        },
+        "trigger": {
+          "x": 1069.703125,
+          "y": 15.5,
+          "width": 136,
+          "right": 1205.703125
+        },
+        "booking": [
+          {
+            "x": 1211.703125,
+            "y": 16.25,
+            "width": 161.296875,
+            "right": 1373
+          }
+        ]
+      },
+      {
+        "phase": "opened-480-outside",
+        "viewportWidth": 1440,
+        "clientWidth": 1425,
+        "scrollbarWidth": 15,
+        "scrollWidth": 1425,
+        "bodyWidth": 1425,
+        "scrollX": 0,
+        "scrollY": 480,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 1425,
+          "right": 1425
+        },
+        "logo": {
+          "x": 52,
+          "y": 17.5,
+          "width": 355.765625,
+          "right": 407.765625
+        },
+        "trigger": {
+          "x": 1069.703125,
+          "y": 15.5,
+          "width": 136,
+          "right": 1205.703125
+        },
+        "booking": [
+          {
+            "x": 1211.703125,
+            "y": 16.25,
+            "width": 161.296875,
+            "right": 1373
+          }
+        ]
+      },
+      {
+        "phase": "opened-480-selection",
+        "viewportWidth": 1440,
+        "clientWidth": 1425,
+        "scrollbarWidth": 15,
+        "scrollWidth": 1425,
+        "bodyWidth": 1425,
+        "scrollX": 0,
+        "scrollY": 480,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 1425,
+          "right": 1425
+        },
+        "logo": {
+          "x": 52,
+          "y": 17.5,
+          "width": 355.765625,
+          "right": 407.765625
+        },
+        "trigger": {
+          "x": 1069.703125,
+          "y": 15.5,
+          "width": 136,
+          "right": 1205.703125
+        },
+        "booking": [
+          {
+            "x": 1211.703125,
+            "y": 16.25,
+            "width": 161.296875,
+            "right": 1373
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "test": "language.spec.ts / language dropdown scroll stability / desktop / te: opening and closing leaves page, scrollbar and navbar unchanged",
+    "snapshots": [
+      {
+        "phase": "closed-0",
+        "viewportWidth": 1440,
+        "clientWidth": 1425,
+        "scrollbarWidth": 15,
+        "scrollWidth": 1425,
+        "bodyWidth": 1425,
+        "scrollX": 0,
+        "scrollY": 0,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 1425,
+          "right": 1425
+        },
+        "logo": {
+          "x": 52,
+          "y": 17.5,
+          "width": 355.765625,
+          "right": 407.765625
+        },
+        "trigger": {
+          "x": 999.5,
+          "y": 15.5,
+          "width": 136,
+          "right": 1135.5
+        },
+        "booking": [
+          {
+            "x": 1141.5,
+            "y": 15.125,
+            "width": 231.5,
+            "right": 1373
+          }
+        ]
+      },
+      {
+        "phase": "opened-0-escape",
+        "viewportWidth": 1440,
+        "clientWidth": 1425,
+        "scrollbarWidth": 15,
+        "scrollWidth": 1425,
+        "bodyWidth": 1425,
+        "scrollX": 0,
+        "scrollY": 0,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 1425,
+          "right": 1425
+        },
+        "logo": {
+          "x": 52,
+          "y": 17.5,
+          "width": 355.765625,
+          "right": 407.765625
+        },
+        "trigger": {
+          "x": 999.5,
+          "y": 15.5,
+          "width": 136,
+          "right": 1135.5
+        },
+        "booking": [
+          {
+            "x": 1141.5,
+            "y": 15.125,
+            "width": 231.5,
+            "right": 1373
+          }
+        ]
+      },
+      {
+        "phase": "opened-0-trigger",
+        "viewportWidth": 1440,
+        "clientWidth": 1425,
+        "scrollbarWidth": 15,
+        "scrollWidth": 1425,
+        "bodyWidth": 1425,
+        "scrollX": 0,
+        "scrollY": 0,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 1425,
+          "right": 1425
+        },
+        "logo": {
+          "x": 52,
+          "y": 17.5,
+          "width": 355.765625,
+          "right": 407.765625
+        },
+        "trigger": {
+          "x": 999.5,
+          "y": 15.5,
+          "width": 136,
+          "right": 1135.5
+        },
+        "booking": [
+          {
+            "x": 1141.5,
+            "y": 15.125,
+            "width": 231.5,
+            "right": 1373
+          }
+        ]
+      },
+      {
+        "phase": "opened-0-outside",
+        "viewportWidth": 1440,
+        "clientWidth": 1425,
+        "scrollbarWidth": 15,
+        "scrollWidth": 1425,
+        "bodyWidth": 1425,
+        "scrollX": 0,
+        "scrollY": 0,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 1425,
+          "right": 1425
+        },
+        "logo": {
+          "x": 52,
+          "y": 17.5,
+          "width": 355.765625,
+          "right": 407.765625
+        },
+        "trigger": {
+          "x": 999.5,
+          "y": 15.5,
+          "width": 136,
+          "right": 1135.5
+        },
+        "booking": [
+          {
+            "x": 1141.5,
+            "y": 15.125,
+            "width": 231.5,
+            "right": 1373
+          }
+        ]
+      },
+      {
+        "phase": "opened-0-selection",
+        "viewportWidth": 1440,
+        "clientWidth": 1425,
+        "scrollbarWidth": 15,
+        "scrollWidth": 1425,
+        "bodyWidth": 1425,
+        "scrollX": 0,
+        "scrollY": 0,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 1425,
+          "right": 1425
+        },
+        "logo": {
+          "x": 52,
+          "y": 17.5,
+          "width": 355.765625,
+          "right": 407.765625
+        },
+        "trigger": {
+          "x": 999.5,
+          "y": 15.5,
+          "width": 136,
+          "right": 1135.5
+        },
+        "booking": [
+          {
+            "x": 1141.5,
+            "y": 15.125,
+            "width": 231.5,
+            "right": 1373
+          }
+        ]
+      },
+      {
+        "phase": "closed-480",
+        "viewportWidth": 1440,
+        "clientWidth": 1425,
+        "scrollbarWidth": 15,
+        "scrollWidth": 1425,
+        "bodyWidth": 1425,
+        "scrollX": 0,
+        "scrollY": 480,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 1425,
+          "right": 1425
+        },
+        "logo": {
+          "x": 52,
+          "y": 17.5,
+          "width": 355.765625,
+          "right": 407.765625
+        },
+        "trigger": {
+          "x": 999.5,
+          "y": 15.5,
+          "width": 136,
+          "right": 1135.5
+        },
+        "booking": [
+          {
+            "x": 1141.5,
+            "y": 15.125,
+            "width": 231.5,
+            "right": 1373
+          }
+        ]
+      },
+      {
+        "phase": "opened-480-escape",
+        "viewportWidth": 1440,
+        "clientWidth": 1425,
+        "scrollbarWidth": 15,
+        "scrollWidth": 1425,
+        "bodyWidth": 1425,
+        "scrollX": 0,
+        "scrollY": 480,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 1425,
+          "right": 1425
+        },
+        "logo": {
+          "x": 52,
+          "y": 17.5,
+          "width": 355.765625,
+          "right": 407.765625
+        },
+        "trigger": {
+          "x": 999.5,
+          "y": 15.5,
+          "width": 136,
+          "right": 1135.5
+        },
+        "booking": [
+          {
+            "x": 1141.5,
+            "y": 15.125,
+            "width": 231.5,
+            "right": 1373
+          }
+        ]
+      },
+      {
+        "phase": "opened-480-trigger",
+        "viewportWidth": 1440,
+        "clientWidth": 1425,
+        "scrollbarWidth": 15,
+        "scrollWidth": 1425,
+        "bodyWidth": 1425,
+        "scrollX": 0,
+        "scrollY": 480,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 1425,
+          "right": 1425
+        },
+        "logo": {
+          "x": 52,
+          "y": 17.5,
+          "width": 355.765625,
+          "right": 407.765625
+        },
+        "trigger": {
+          "x": 999.5,
+          "y": 15.5,
+          "width": 136,
+          "right": 1135.5
+        },
+        "booking": [
+          {
+            "x": 1141.5,
+            "y": 15.125,
+            "width": 231.5,
+            "right": 1373
+          }
+        ]
+      },
+      {
+        "phase": "opened-480-outside",
+        "viewportWidth": 1440,
+        "clientWidth": 1425,
+        "scrollbarWidth": 15,
+        "scrollWidth": 1425,
+        "bodyWidth": 1425,
+        "scrollX": 0,
+        "scrollY": 480,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 1425,
+          "right": 1425
+        },
+        "logo": {
+          "x": 52,
+          "y": 17.5,
+          "width": 355.765625,
+          "right": 407.765625
+        },
+        "trigger": {
+          "x": 999.5,
+          "y": 15.5,
+          "width": 136,
+          "right": 1135.5
+        },
+        "booking": [
+          {
+            "x": 1141.5,
+            "y": 15.125,
+            "width": 231.5,
+            "right": 1373
+          }
+        ]
+      },
+      {
+        "phase": "opened-480-selection",
+        "viewportWidth": 1440,
+        "clientWidth": 1425,
+        "scrollbarWidth": 15,
+        "scrollWidth": 1425,
+        "bodyWidth": 1425,
+        "scrollX": 0,
+        "scrollY": 480,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 1425,
+          "right": 1425
+        },
+        "logo": {
+          "x": 52,
+          "y": 17.5,
+          "width": 355.765625,
+          "right": 407.765625
+        },
+        "trigger": {
+          "x": 999.5,
+          "y": 15.5,
+          "width": 136,
+          "right": 1135.5
+        },
+        "booking": [
+          {
+            "x": 1141.5,
+            "y": 15.125,
+            "width": 231.5,
+            "right": 1373
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "test": "language.spec.ts / language dropdown scroll stability / mobile / en: opening and closing leaves page, scrollbar and navbar unchanged",
+    "snapshots": [
+      {
+        "phase": "closed-0",
+        "viewportWidth": 390,
+        "clientWidth": 390,
+        "scrollbarWidth": 0,
+        "scrollWidth": 390,
+        "bodyWidth": 390,
+        "scrollX": 0,
+        "scrollY": 0,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 390,
+          "right": 390
+        },
+        "logo": {
+          "x": 12,
+          "y": 19.5,
+          "width": 185,
+          "right": 197
+        },
+        "trigger": {
+          "x": 206,
+          "y": 17.5,
+          "width": 124,
+          "right": 330
+        },
+        "booking": []
+      },
+      {
+        "phase": "opened-0-escape",
+        "viewportWidth": 390,
+        "clientWidth": 390,
+        "scrollbarWidth": 0,
+        "scrollWidth": 390,
+        "bodyWidth": 390,
+        "scrollX": 0,
+        "scrollY": 0,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 390,
+          "right": 390
+        },
+        "logo": {
+          "x": 12,
+          "y": 19.5,
+          "width": 185,
+          "right": 197
+        },
+        "trigger": {
+          "x": 206,
+          "y": 17.5,
+          "width": 124,
+          "right": 330
+        },
+        "booking": []
+      },
+      {
+        "phase": "opened-0-trigger",
+        "viewportWidth": 390,
+        "clientWidth": 390,
+        "scrollbarWidth": 0,
+        "scrollWidth": 390,
+        "bodyWidth": 390,
+        "scrollX": 0,
+        "scrollY": 0,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 390,
+          "right": 390
+        },
+        "logo": {
+          "x": 12,
+          "y": 19.5,
+          "width": 185,
+          "right": 197
+        },
+        "trigger": {
+          "x": 206,
+          "y": 17.5,
+          "width": 124,
+          "right": 330
+        },
+        "booking": []
+      },
+      {
+        "phase": "opened-0-outside",
+        "viewportWidth": 390,
+        "clientWidth": 390,
+        "scrollbarWidth": 0,
+        "scrollWidth": 390,
+        "bodyWidth": 390,
+        "scrollX": 0,
+        "scrollY": 0,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 390,
+          "right": 390
+        },
+        "logo": {
+          "x": 12,
+          "y": 19.5,
+          "width": 185,
+          "right": 197
+        },
+        "trigger": {
+          "x": 206,
+          "y": 17.5,
+          "width": 124,
+          "right": 330
+        },
+        "booking": []
+      },
+      {
+        "phase": "opened-0-selection",
+        "viewportWidth": 390,
+        "clientWidth": 390,
+        "scrollbarWidth": 0,
+        "scrollWidth": 390,
+        "bodyWidth": 390,
+        "scrollX": 0,
+        "scrollY": 0,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 390,
+          "right": 390
+        },
+        "logo": {
+          "x": 12,
+          "y": 19.5,
+          "width": 185,
+          "right": 197
+        },
+        "trigger": {
+          "x": 206,
+          "y": 17.5,
+          "width": 124,
+          "right": 330
+        },
+        "booking": []
+      },
+      {
+        "phase": "closed-480",
+        "viewportWidth": 390,
+        "clientWidth": 390,
+        "scrollbarWidth": 0,
+        "scrollWidth": 390,
+        "bodyWidth": 390,
+        "scrollX": 0,
+        "scrollY": 480,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 390,
+          "right": 390
+        },
+        "logo": {
+          "x": 12,
+          "y": 19.5,
+          "width": 185,
+          "right": 197
+        },
+        "trigger": {
+          "x": 206,
+          "y": 17.5,
+          "width": 124,
+          "right": 330
+        },
+        "booking": []
+      },
+      {
+        "phase": "opened-480-escape",
+        "viewportWidth": 390,
+        "clientWidth": 390,
+        "scrollbarWidth": 0,
+        "scrollWidth": 390,
+        "bodyWidth": 390,
+        "scrollX": 0,
+        "scrollY": 480,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 390,
+          "right": 390
+        },
+        "logo": {
+          "x": 12,
+          "y": 19.5,
+          "width": 185,
+          "right": 197
+        },
+        "trigger": {
+          "x": 206,
+          "y": 17.5,
+          "width": 124,
+          "right": 330
+        },
+        "booking": []
+      },
+      {
+        "phase": "opened-480-trigger",
+        "viewportWidth": 390,
+        "clientWidth": 390,
+        "scrollbarWidth": 0,
+        "scrollWidth": 390,
+        "bodyWidth": 390,
+        "scrollX": 0,
+        "scrollY": 480,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 390,
+          "right": 390
+        },
+        "logo": {
+          "x": 12,
+          "y": 19.5,
+          "width": 185,
+          "right": 197
+        },
+        "trigger": {
+          "x": 206,
+          "y": 17.5,
+          "width": 124,
+          "right": 330
+        },
+        "booking": []
+      },
+      {
+        "phase": "opened-480-outside",
+        "viewportWidth": 390,
+        "clientWidth": 390,
+        "scrollbarWidth": 0,
+        "scrollWidth": 390,
+        "bodyWidth": 390,
+        "scrollX": 0,
+        "scrollY": 480,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 390,
+          "right": 390
+        },
+        "logo": {
+          "x": 12,
+          "y": 19.5,
+          "width": 185,
+          "right": 197
+        },
+        "trigger": {
+          "x": 206,
+          "y": 17.5,
+          "width": 124,
+          "right": 330
+        },
+        "booking": []
+      },
+      {
+        "phase": "opened-480-selection",
+        "viewportWidth": 390,
+        "clientWidth": 390,
+        "scrollbarWidth": 0,
+        "scrollWidth": 390,
+        "bodyWidth": 390,
+        "scrollX": 0,
+        "scrollY": 480,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 390,
+          "right": 390
+        },
+        "logo": {
+          "x": 12,
+          "y": 19.5,
+          "width": 185,
+          "right": 197
+        },
+        "trigger": {
+          "x": 206,
+          "y": 17.5,
+          "width": 124,
+          "right": 330
+        },
+        "booking": []
+      }
+    ]
+  },
+  {
+    "test": "language.spec.ts / language dropdown scroll stability / mobile / te: opening and closing leaves page, scrollbar and navbar unchanged",
+    "snapshots": [
+      {
+        "phase": "closed-0",
+        "viewportWidth": 390,
+        "clientWidth": 390,
+        "scrollbarWidth": 0,
+        "scrollWidth": 390,
+        "bodyWidth": 390,
+        "scrollX": 0,
+        "scrollY": 0,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 390,
+          "right": 390
+        },
+        "logo": {
+          "x": 12,
+          "y": 19.5,
+          "width": 185,
+          "right": 197
+        },
+        "trigger": {
+          "x": 206,
+          "y": 17.5,
+          "width": 124,
+          "right": 330
+        },
+        "booking": []
+      },
+      {
+        "phase": "opened-0-escape",
+        "viewportWidth": 390,
+        "clientWidth": 390,
+        "scrollbarWidth": 0,
+        "scrollWidth": 390,
+        "bodyWidth": 390,
+        "scrollX": 0,
+        "scrollY": 0,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 390,
+          "right": 390
+        },
+        "logo": {
+          "x": 12,
+          "y": 19.5,
+          "width": 185,
+          "right": 197
+        },
+        "trigger": {
+          "x": 206,
+          "y": 17.5,
+          "width": 124,
+          "right": 330
+        },
+        "booking": []
+      },
+      {
+        "phase": "opened-0-trigger",
+        "viewportWidth": 390,
+        "clientWidth": 390,
+        "scrollbarWidth": 0,
+        "scrollWidth": 390,
+        "bodyWidth": 390,
+        "scrollX": 0,
+        "scrollY": 0,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 390,
+          "right": 390
+        },
+        "logo": {
+          "x": 12,
+          "y": 19.5,
+          "width": 185,
+          "right": 197
+        },
+        "trigger": {
+          "x": 206,
+          "y": 17.5,
+          "width": 124,
+          "right": 330
+        },
+        "booking": []
+      },
+      {
+        "phase": "opened-0-outside",
+        "viewportWidth": 390,
+        "clientWidth": 390,
+        "scrollbarWidth": 0,
+        "scrollWidth": 390,
+        "bodyWidth": 390,
+        "scrollX": 0,
+        "scrollY": 0,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 390,
+          "right": 390
+        },
+        "logo": {
+          "x": 12,
+          "y": 19.5,
+          "width": 185,
+          "right": 197
+        },
+        "trigger": {
+          "x": 206,
+          "y": 17.5,
+          "width": 124,
+          "right": 330
+        },
+        "booking": []
+      },
+      {
+        "phase": "opened-0-selection",
+        "viewportWidth": 390,
+        "clientWidth": 390,
+        "scrollbarWidth": 0,
+        "scrollWidth": 390,
+        "bodyWidth": 390,
+        "scrollX": 0,
+        "scrollY": 0,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 390,
+          "right": 390
+        },
+        "logo": {
+          "x": 12,
+          "y": 19.5,
+          "width": 185,
+          "right": 197
+        },
+        "trigger": {
+          "x": 206,
+          "y": 17.5,
+          "width": 124,
+          "right": 330
+        },
+        "booking": []
+      },
+      {
+        "phase": "closed-480",
+        "viewportWidth": 390,
+        "clientWidth": 390,
+        "scrollbarWidth": 0,
+        "scrollWidth": 390,
+        "bodyWidth": 390,
+        "scrollX": 0,
+        "scrollY": 480,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 390,
+          "right": 390
+        },
+        "logo": {
+          "x": 12,
+          "y": 19.5,
+          "width": 185,
+          "right": 197
+        },
+        "trigger": {
+          "x": 206,
+          "y": 17.5,
+          "width": 124,
+          "right": 330
+        },
+        "booking": []
+      },
+      {
+        "phase": "opened-480-escape",
+        "viewportWidth": 390,
+        "clientWidth": 390,
+        "scrollbarWidth": 0,
+        "scrollWidth": 390,
+        "bodyWidth": 390,
+        "scrollX": 0,
+        "scrollY": 480,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 390,
+          "right": 390
+        },
+        "logo": {
+          "x": 12,
+          "y": 19.5,
+          "width": 185,
+          "right": 197
+        },
+        "trigger": {
+          "x": 206,
+          "y": 17.5,
+          "width": 124,
+          "right": 330
+        },
+        "booking": []
+      },
+      {
+        "phase": "opened-480-trigger",
+        "viewportWidth": 390,
+        "clientWidth": 390,
+        "scrollbarWidth": 0,
+        "scrollWidth": 390,
+        "bodyWidth": 390,
+        "scrollX": 0,
+        "scrollY": 480,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 390,
+          "right": 390
+        },
+        "logo": {
+          "x": 12,
+          "y": 19.5,
+          "width": 185,
+          "right": 197
+        },
+        "trigger": {
+          "x": 206,
+          "y": 17.5,
+          "width": 124,
+          "right": 330
+        },
+        "booking": []
+      },
+      {
+        "phase": "opened-480-outside",
+        "viewportWidth": 390,
+        "clientWidth": 390,
+        "scrollbarWidth": 0,
+        "scrollWidth": 390,
+        "bodyWidth": 390,
+        "scrollX": 0,
+        "scrollY": 480,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 390,
+          "right": 390
+        },
+        "logo": {
+          "x": 12,
+          "y": 19.5,
+          "width": 185,
+          "right": 197
+        },
+        "trigger": {
+          "x": 206,
+          "y": 17.5,
+          "width": 124,
+          "right": 330
+        },
+        "booking": []
+      },
+      {
+        "phase": "opened-480-selection",
+        "viewportWidth": 390,
+        "clientWidth": 390,
+        "scrollbarWidth": 0,
+        "scrollWidth": 390,
+        "bodyWidth": 390,
+        "scrollX": 0,
+        "scrollY": 480,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 390,
+          "right": 390
+        },
+        "logo": {
+          "x": 12,
+          "y": 19.5,
+          "width": 185,
+          "right": 197
+        },
+        "trigger": {
+          "x": 206,
+          "y": 17.5,
+          "width": 124,
+          "right": 330
+        },
+        "booking": []
+      }
+    ]
+  },
+  {
+    "test": "language.spec.ts / language dropdown scroll stability / tablet / en: opening and closing leaves page, scrollbar and navbar unchanged",
+    "snapshots": [
+      {
+        "phase": "closed-0",
+        "viewportWidth": 768,
+        "clientWidth": 768,
+        "scrollbarWidth": 0,
+        "scrollWidth": 768,
+        "bodyWidth": 768,
+        "scrollX": 0,
+        "scrollY": 0,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 768,
+          "right": 768
+        },
+        "logo": {
+          "x": 32,
+          "y": 17.5,
+          "width": 199.671875,
+          "right": 231.671875
+        },
+        "trigger": {
+          "x": 552,
+          "y": 15.5,
+          "width": 136,
+          "right": 688
+        },
+        "booking": []
+      },
+      {
+        "phase": "opened-0-escape",
+        "viewportWidth": 768,
+        "clientWidth": 768,
+        "scrollbarWidth": 0,
+        "scrollWidth": 768,
+        "bodyWidth": 768,
+        "scrollX": 0,
+        "scrollY": 0,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 768,
+          "right": 768
+        },
+        "logo": {
+          "x": 32,
+          "y": 17.5,
+          "width": 199.671875,
+          "right": 231.671875
+        },
+        "trigger": {
+          "x": 552,
+          "y": 15.5,
+          "width": 136,
+          "right": 688
+        },
+        "booking": []
+      },
+      {
+        "phase": "opened-0-trigger",
+        "viewportWidth": 768,
+        "clientWidth": 768,
+        "scrollbarWidth": 0,
+        "scrollWidth": 768,
+        "bodyWidth": 768,
+        "scrollX": 0,
+        "scrollY": 0,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 768,
+          "right": 768
+        },
+        "logo": {
+          "x": 32,
+          "y": 17.5,
+          "width": 199.671875,
+          "right": 231.671875
+        },
+        "trigger": {
+          "x": 552,
+          "y": 15.5,
+          "width": 136,
+          "right": 688
+        },
+        "booking": []
+      },
+      {
+        "phase": "opened-0-outside",
+        "viewportWidth": 768,
+        "clientWidth": 768,
+        "scrollbarWidth": 0,
+        "scrollWidth": 768,
+        "bodyWidth": 768,
+        "scrollX": 0,
+        "scrollY": 0,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 768,
+          "right": 768
+        },
+        "logo": {
+          "x": 32,
+          "y": 17.5,
+          "width": 199.671875,
+          "right": 231.671875
+        },
+        "trigger": {
+          "x": 552,
+          "y": 15.5,
+          "width": 136,
+          "right": 688
+        },
+        "booking": []
+      },
+      {
+        "phase": "opened-0-selection",
+        "viewportWidth": 768,
+        "clientWidth": 768,
+        "scrollbarWidth": 0,
+        "scrollWidth": 768,
+        "bodyWidth": 768,
+        "scrollX": 0,
+        "scrollY": 0,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 768,
+          "right": 768
+        },
+        "logo": {
+          "x": 32,
+          "y": 17.5,
+          "width": 199.671875,
+          "right": 231.671875
+        },
+        "trigger": {
+          "x": 552,
+          "y": 15.5,
+          "width": 136,
+          "right": 688
+        },
+        "booking": []
+      },
+      {
+        "phase": "closed-480",
+        "viewportWidth": 768,
+        "clientWidth": 768,
+        "scrollbarWidth": 0,
+        "scrollWidth": 768,
+        "bodyWidth": 768,
+        "scrollX": 0,
+        "scrollY": 480,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 768,
+          "right": 768
+        },
+        "logo": {
+          "x": 32,
+          "y": 17.5,
+          "width": 199.671875,
+          "right": 231.671875
+        },
+        "trigger": {
+          "x": 552,
+          "y": 15.5,
+          "width": 136,
+          "right": 688
+        },
+        "booking": []
+      },
+      {
+        "phase": "opened-480-escape",
+        "viewportWidth": 768,
+        "clientWidth": 768,
+        "scrollbarWidth": 0,
+        "scrollWidth": 768,
+        "bodyWidth": 768,
+        "scrollX": 0,
+        "scrollY": 480,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 768,
+          "right": 768
+        },
+        "logo": {
+          "x": 32,
+          "y": 17.5,
+          "width": 199.671875,
+          "right": 231.671875
+        },
+        "trigger": {
+          "x": 552,
+          "y": 15.5,
+          "width": 136,
+          "right": 688
+        },
+        "booking": []
+      },
+      {
+        "phase": "opened-480-trigger",
+        "viewportWidth": 768,
+        "clientWidth": 768,
+        "scrollbarWidth": 0,
+        "scrollWidth": 768,
+        "bodyWidth": 768,
+        "scrollX": 0,
+        "scrollY": 480,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 768,
+          "right": 768
+        },
+        "logo": {
+          "x": 32,
+          "y": 17.5,
+          "width": 199.671875,
+          "right": 231.671875
+        },
+        "trigger": {
+          "x": 552,
+          "y": 15.5,
+          "width": 136,
+          "right": 688
+        },
+        "booking": []
+      },
+      {
+        "phase": "opened-480-outside",
+        "viewportWidth": 768,
+        "clientWidth": 768,
+        "scrollbarWidth": 0,
+        "scrollWidth": 768,
+        "bodyWidth": 768,
+        "scrollX": 0,
+        "scrollY": 480,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 768,
+          "right": 768
+        },
+        "logo": {
+          "x": 32,
+          "y": 17.5,
+          "width": 199.671875,
+          "right": 231.671875
+        },
+        "trigger": {
+          "x": 552,
+          "y": 15.5,
+          "width": 136,
+          "right": 688
+        },
+        "booking": []
+      },
+      {
+        "phase": "opened-480-selection",
+        "viewportWidth": 768,
+        "clientWidth": 768,
+        "scrollbarWidth": 0,
+        "scrollWidth": 768,
+        "bodyWidth": 768,
+        "scrollX": 0,
+        "scrollY": 480,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 768,
+          "right": 768
+        },
+        "logo": {
+          "x": 32,
+          "y": 17.5,
+          "width": 199.671875,
+          "right": 231.671875
+        },
+        "trigger": {
+          "x": 552,
+          "y": 15.5,
+          "width": 136,
+          "right": 688
+        },
+        "booking": []
+      }
+    ]
+  },
+  {
+    "test": "language.spec.ts / language dropdown scroll stability / tablet / te: opening and closing leaves page, scrollbar and navbar unchanged",
+    "snapshots": [
+      {
+        "phase": "closed-0",
+        "viewportWidth": 768,
+        "clientWidth": 768,
+        "scrollbarWidth": 0,
+        "scrollWidth": 768,
+        "bodyWidth": 768,
+        "scrollX": 0,
+        "scrollY": 0,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 768,
+          "right": 768
+        },
+        "logo": {
+          "x": 32,
+          "y": 17.5,
+          "width": 199.671875,
+          "right": 231.671875
+        },
+        "trigger": {
+          "x": 552,
+          "y": 15.5,
+          "width": 136,
+          "right": 688
+        },
+        "booking": []
+      },
+      {
+        "phase": "opened-0-escape",
+        "viewportWidth": 768,
+        "clientWidth": 768,
+        "scrollbarWidth": 0,
+        "scrollWidth": 768,
+        "bodyWidth": 768,
+        "scrollX": 0,
+        "scrollY": 0,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 768,
+          "right": 768
+        },
+        "logo": {
+          "x": 32,
+          "y": 17.5,
+          "width": 199.671875,
+          "right": 231.671875
+        },
+        "trigger": {
+          "x": 552,
+          "y": 15.5,
+          "width": 136,
+          "right": 688
+        },
+        "booking": []
+      },
+      {
+        "phase": "opened-0-trigger",
+        "viewportWidth": 768,
+        "clientWidth": 768,
+        "scrollbarWidth": 0,
+        "scrollWidth": 768,
+        "bodyWidth": 768,
+        "scrollX": 0,
+        "scrollY": 0,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 768,
+          "right": 768
+        },
+        "logo": {
+          "x": 32,
+          "y": 17.5,
+          "width": 199.671875,
+          "right": 231.671875
+        },
+        "trigger": {
+          "x": 552,
+          "y": 15.5,
+          "width": 136,
+          "right": 688
+        },
+        "booking": []
+      },
+      {
+        "phase": "opened-0-outside",
+        "viewportWidth": 768,
+        "clientWidth": 768,
+        "scrollbarWidth": 0,
+        "scrollWidth": 768,
+        "bodyWidth": 768,
+        "scrollX": 0,
+        "scrollY": 0,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 768,
+          "right": 768
+        },
+        "logo": {
+          "x": 32,
+          "y": 17.5,
+          "width": 199.671875,
+          "right": 231.671875
+        },
+        "trigger": {
+          "x": 552,
+          "y": 15.5,
+          "width": 136,
+          "right": 688
+        },
+        "booking": []
+      },
+      {
+        "phase": "opened-0-selection",
+        "viewportWidth": 768,
+        "clientWidth": 768,
+        "scrollbarWidth": 0,
+        "scrollWidth": 768,
+        "bodyWidth": 768,
+        "scrollX": 0,
+        "scrollY": 0,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 768,
+          "right": 768
+        },
+        "logo": {
+          "x": 32,
+          "y": 17.5,
+          "width": 199.671875,
+          "right": 231.671875
+        },
+        "trigger": {
+          "x": 552,
+          "y": 15.5,
+          "width": 136,
+          "right": 688
+        },
+        "booking": []
+      },
+      {
+        "phase": "closed-480",
+        "viewportWidth": 768,
+        "clientWidth": 768,
+        "scrollbarWidth": 0,
+        "scrollWidth": 768,
+        "bodyWidth": 768,
+        "scrollX": 0,
+        "scrollY": 480,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 768,
+          "right": 768
+        },
+        "logo": {
+          "x": 32,
+          "y": 17.5,
+          "width": 199.671875,
+          "right": 231.671875
+        },
+        "trigger": {
+          "x": 552,
+          "y": 15.5,
+          "width": 136,
+          "right": 688
+        },
+        "booking": []
+      },
+      {
+        "phase": "opened-480-escape",
+        "viewportWidth": 768,
+        "clientWidth": 768,
+        "scrollbarWidth": 0,
+        "scrollWidth": 768,
+        "bodyWidth": 768,
+        "scrollX": 0,
+        "scrollY": 480,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 768,
+          "right": 768
+        },
+        "logo": {
+          "x": 32,
+          "y": 17.5,
+          "width": 199.671875,
+          "right": 231.671875
+        },
+        "trigger": {
+          "x": 552,
+          "y": 15.5,
+          "width": 136,
+          "right": 688
+        },
+        "booking": []
+      },
+      {
+        "phase": "opened-480-trigger",
+        "viewportWidth": 768,
+        "clientWidth": 768,
+        "scrollbarWidth": 0,
+        "scrollWidth": 768,
+        "bodyWidth": 768,
+        "scrollX": 0,
+        "scrollY": 480,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 768,
+          "right": 768
+        },
+        "logo": {
+          "x": 32,
+          "y": 17.5,
+          "width": 199.671875,
+          "right": 231.671875
+        },
+        "trigger": {
+          "x": 552,
+          "y": 15.5,
+          "width": 136,
+          "right": 688
+        },
+        "booking": []
+      },
+      {
+        "phase": "opened-480-outside",
+        "viewportWidth": 768,
+        "clientWidth": 768,
+        "scrollbarWidth": 0,
+        "scrollWidth": 768,
+        "bodyWidth": 768,
+        "scrollX": 0,
+        "scrollY": 480,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 768,
+          "right": 768
+        },
+        "logo": {
+          "x": 32,
+          "y": 17.5,
+          "width": 199.671875,
+          "right": 231.671875
+        },
+        "trigger": {
+          "x": 552,
+          "y": 15.5,
+          "width": 136,
+          "right": 688
+        },
+        "booking": []
+      },
+      {
+        "phase": "opened-480-selection",
+        "viewportWidth": 768,
+        "clientWidth": 768,
+        "scrollbarWidth": 0,
+        "scrollWidth": 768,
+        "bodyWidth": 768,
+        "scrollX": 0,
+        "scrollY": 480,
+        "root": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "body": {
+          "overflowX": "hidden",
+          "overflowY": "auto",
+          "paddingLeft": "0px",
+          "paddingRight": "0px",
+          "marginLeft": "0px",
+          "marginRight": "0px",
+          "pointerEvents": "auto",
+          "inlineStyle": null,
+          "scrollLock": null,
+          "modalLock": null,
+          "scrollbarCompensation": ""
+        },
+        "header": {
+          "x": 0,
+          "y": 0,
+          "width": 768,
+          "right": 768
+        },
+        "logo": {
+          "x": 32,
+          "y": 17.5,
+          "width": 199.671875,
+          "right": 231.671875
+        },
+        "trigger": {
+          "x": 552,
+          "y": 15.5,
+          "width": 136,
+          "right": 688
+        },
+        "booking": []
+      }
+    ]
+  }
+]

@@ -1,0 +1,234 @@
+[
+  {
+    "width": 150,
+    "language": "en",
+    "height": 32,
+    "left": 1482.0625,
+    "right": 1632.0625,
+    "top": 339.5,
+    "bottom": 371.5,
+    "textBounds": [
+      {
+        "left": 1538.90625,
+        "right": 1594.21875,
+        "top": 348.5,
+        "bottom": 362.5
+      }
+    ],
+    "labelScrollWidth": 55,
+    "labelClientWidth": 55,
+    "parentRight": 1865,
+    "pageWidth": 1906,
+    "scrollWidth": 1906
+  },
+  {
+    "width": 178.453125,
+    "language": "te",
+    "height": 33.796875,
+    "left": 1482.0625,
+    "right": 1660.515625,
+    "top": 361.6875,
+    "bottom": 395.484375,
+    "textBounds": [
+      {
+        "left": 1512.0625,
+        "right": 1649.515625,
+        "top": 369.6875,
+        "bottom": 385.6875
+      }
+    ],
+    "labelScrollWidth": 137,
+    "labelClientWidth": 137,
+    "parentRight": 1865,
+    "pageWidth": 1906,
+    "scrollWidth": 1906
+  },
+  {
+    "width": 150,
+    "language": "en",
+    "height": 32,
+    "left": 840.765625,
+    "right": 990.765625,
+    "top": 331.5,
+    "bottom": 363.5,
+    "textBounds": [
+      {
+        "left": 897.609375,
+        "right": 952.921875,
+        "top": 340.5,
+        "bottom": 354.5
+      }
+    ],
+    "labelScrollWidth": 55,
+    "labelClientWidth": 55,
+    "parentRight": 1036,
+    "pageWidth": 1024,
+    "scrollWidth": 1024
+  },
+  {
+    "width": 177.234375,
+    "language": "te",
+    "height": 53.59375,
+    "left": 813.765625,
+    "right": 991,
+    "top": 353.6875,
+    "bottom": 407.28125,
+    "textBounds": [
+      {
+        "left": 866.828125,
+        "right": 956.9375,
+        "top": 361.6875,
+        "bottom": 377.6875
+      },
+      {
+        "left": 889.90625,
+        "right": 933.84375,
+        "top": 381.484375,
+        "bottom": 397.484375
+      }
+    ],
+    "labelScrollWidth": 136,
+    "labelClientWidth": 136,
+    "parentRight": 1009,
+    "pageWidth": 1024,
+    "scrollWidth": 1024
+  },
+  {
+    "width": 150,
+    "language": "en",
+    "height": 32,
+    "left": 539.765625,
+    "right": 689.765625,
+    "top": 383.5,
+    "bottom": 415.5,
+    "textBounds": [
+      {
+        "left": 596.609375,
+        "right": 651.921875,
+        "top": 392.5,
+        "bottom": 406.5
+      }
+    ],
+    "labelScrollWidth": 55,
+    "labelClientWidth": 55,
+    "parentRight": 735,
+    "pageWidth": 768,
+    "scrollWidth": 768
+  },
+  {
+    "width": 177.234375,
+    "language": "te",
+    "height": 53.59375,
+    "left": 539.765625,
+    "right": 717,
+    "top": 411.6875,
+    "bottom": 465.28125,
+    "textBounds": [
+      {
+        "left": 592.828125,
+        "right": 682.9375,
+        "top": 419.6875,
+        "bottom": 435.6875
+      },
+      {
+        "left": 615.90625,
+        "right": 659.84375,
+        "top": 439.484375,
+        "bottom": 455.484375
+      }
+    ],
+    "labelScrollWidth": 136,
+    "labelClientWidth": 136,
+    "parentRight": 735,
+    "pageWidth": 768,
+    "scrollWidth": 768
+  },
+  {
+    "width": 150,
+    "language": "en",
+    "height": 32,
+    "left": 53,
+    "right": 203,
+    "top": 488,
+    "bottom": 520,
+    "textBounds": [
+      {
+        "left": 109.84375,
+        "right": 165.15625,
+        "top": 497,
+        "bottom": 511
+      }
+    ],
+    "labelScrollWidth": 55,
+    "labelClientWidth": 55,
+    "parentRight": 359,
+    "pageWidth": 390,
+    "scrollWidth": 390
+  },
+  {
+    "width": 178.453125,
+    "language": "te",
+    "height": 33.796875,
+    "left": 53.078125,
+    "right": 231.53125,
+    "top": 516.828125,
+    "bottom": 550.625,
+    "textBounds": [
+      {
+        "left": 83.078125,
+        "right": 220.53125,
+        "top": 524.828125,
+        "bottom": 540.828125
+      }
+    ],
+    "labelScrollWidth": 137,
+    "labelClientWidth": 137,
+    "parentRight": 359,
+    "pageWidth": 390,
+    "scrollWidth": 390
+  },
+  {
+    "width": 150,
+    "language": "en",
+    "height": 32,
+    "left": 31,
+    "right": 181,
+    "top": 488,
+    "bottom": 520,
+    "textBounds": [
+      {
+        "left": 87.84375,
+        "right": 143.15625,
+        "top": 497,
+        "bottom": 511
+      }
+    ],
+    "labelScrollWidth": 55,
+    "labelClientWidth": 55,
+    "parentRight": 289,
+    "pageWidth": 320,
+    "scrollWidth": 320
+  },
+  {
+    "width": 178.453125,
+    "language": "te",
+    "height": 33.796875,
+    "left": 31,
+    "right": 209.453125,
+    "top": 539.921875,
+    "bottom": 573.71875,
+    "textBounds": [
+      {
+        "left": 61,
+        "right": 198.453125,
+        "top": 547.921875,
+        "bottom": 563.921875
+      }
+    ],
+    "labelScrollWidth": 137,
+    "labelClientWidth": 137,
+    "parentRight": 289,
+    "pageWidth": 320,
+    "scrollWidth": 320
+  }
+]

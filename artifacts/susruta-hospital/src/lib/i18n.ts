@@ -1,5 +1,4 @@
-import en from "../locales/en.json";
-import te from "../locales/te.json";
+import { en, te } from "../locales";
 import { interpolate, type TranslationValues } from "./language-preference";
 export function t(
   key: string,

@@ -1,0 +1,17 @@
+{
+  "labels": {
+    "portal.view_prescription": "View Prescription",
+    "portal.prescriptions": "Prescriptions",
+    "portal.prescription": "Prescription —",
+    "portal.prescribed_by_dr_p_murali_krishna": "Prescribed by Dr. P. Murali Krishna",
+    "portal.no_prescriptions_found": "No prescriptions found",
+    "portal.prescriptions_will_appear_here_after_your_consultations": "Prescriptions will appear here after your consultations.",
+    "portal.recent_prescriptions_pages": "Recent prescriptions pages",
+    "portal.search_prescriptions_by_title_date_or_doctor": "Search prescriptions by title, date or doctor",
+    "portal.no_prescriptions_available": "No prescriptions available",
+    "portal.no_prescriptions_match_your_search": "No prescriptions match your search.",
+    "portal.prescription_document": "Prescription Document",
+    "portal.digital_prescription": "Digital Prescription",
+    "portal.prescriptions_pages": "Prescriptions pages"
+  }
+}

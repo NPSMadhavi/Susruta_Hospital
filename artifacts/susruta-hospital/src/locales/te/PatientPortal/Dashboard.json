@@ -1,0 +1,16 @@
+{
+  "labels": {
+    "portal.profile": "నా వివరాలు",
+    "portal.patient_portal": "పేషెంట్ పోర్టల్",
+    "portal.toggle_menu": "మెనూ తెరవండి లేదా మూసివేయండి",
+    "portal.mobile_portal_navigation": "మొబైల్ పోర్టల్ మెనూ",
+    "portal.portal_navigation": "పోర్టల్ మెనూ",
+    "portal.logout": "లాగ్ అవుట్",
+    "portal.welcome_back": "స్వాగతం,",
+    "portal.patient_id": "పేషెంట్ ఐడీ:",
+    "portal.total_visits": "మొత్తం సందర్శనలు",
+    "portal.my_upcoming": "రాబోయే నా",
+    "portal.recent": "ఇటీవలి",
+    "portal.issued": "ఇచ్చిన తేదీ"
+  }
+}
