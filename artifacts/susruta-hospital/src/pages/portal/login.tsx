@@ -100,6 +100,11 @@ export default function PortalLogin() {
   const [postalLookupLoading, setPostalLookupLoading] = useState(false);
   const [postalSuggestions, setPostalSuggestions] = useState<Array<{ countryCode: string; country: string; state: string; city: string; label: string }>>([]);
   const [postalStatusMsg, setPostalStatusMsg] = useState("");
+  const [postalDropdownOpen, setPostalDropdownOpen] = useState(false);
+  const postalContainerRef = React.useRef<HTMLDivElement>(null);
+  const postalDebounceRef = React.useRef<number | null>(null);
+  const [passwordError, setPasswordError] = useState("");
+  const [confirmPasswordError, setConfirmPasswordError] = useState("");
 
   const allCountries = useMemo(() => Country.getAllCountries(), []);
   const countryOptions = useMemo(
@@ -138,17 +143,37 @@ export default function PortalLogin() {
     }));
   }, [selectedLocationCountryObj, selectedStateObj]);
 
+  useEffect(() => {
+    function handleOutsideClick(e: MouseEvent) {
+      if (postalContainerRef.current && !postalContainerRef.current.contains(e.target as Node)) {
+        setPostalDropdownOpen(false);
+      }
+    }
+    if (postalDropdownOpen) {
+      document.addEventListener("mousedown", handleOutsideClick);
+      return () => document.removeEventListener("mousedown", handleOutsideClick);
+    }
+    return undefined;
+  }, [postalDropdownOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (postalDebounceRef.current) window.clearTimeout(postalDebounceRef.current);
+    };
+  }, []);
+
   async function runPostalLookup(rawCode: string, explicitIso?: string) {
     const code = rawCode.trim();
-    if (code.length < 4) {
+    if (!/^\d{6}$/.test(code)) {
       setPostalSuggestions([]);
       setPostalStatusMsg("");
+      setPostalDropdownOpen(false);
       return;
     }
     setPostalLookupLoading(true);
     setPostalStatusMsg("");
     try {
-      const iso = explicitIso || selectedLocationCountryObj?.isoCode || (/^\d{6}$/.test(code) ? "IN" : undefined);
+      const iso = explicitIso || selectedLocationCountryObj?.isoCode || "IN";
       const res = await patientApi.postalLookup(code, iso);
       if (res.found && res.suggestions.length > 0) {
         setPostalSuggestions(res.suggestions);
@@ -161,6 +186,7 @@ export default function PortalLogin() {
             state: first.state || f.state,
             city: first.city || f.city,
           }));
+          setPostalDropdownOpen(false);
           setPostalStatusMsg(pt("auth.postal_autofilled"));
         } else {
           const first = res.suggestions[0];
@@ -170,14 +196,17 @@ export default function PortalLogin() {
             countryCode: first.countryCode || f.countryCode,
             state: first.state || f.state,
           }));
+          setPostalDropdownOpen(true);
           setPostalStatusMsg(pt("auth.postal_multiple_cities"));
         }
       } else {
         setPostalSuggestions([]);
+        setPostalDropdownOpen(false);
         setPostalStatusMsg(pt("auth.postal_no_match"));
       }
     } catch {
       setPostalSuggestions([]);
+      setPostalDropdownOpen(false);
       setPostalStatusMsg(pt("auth.postal_lookup_unavailable"));
     } finally {
       setPostalLookupLoading(false);
@@ -215,6 +244,7 @@ export default function PortalLogin() {
     const err = params.get("error");
     if (err === "expired_token") setError(pt("auth.this_verification_link_has_expired_please_sign_in_and_request_a_new_one"));
     else if (err === "invalid_token") setError(pt("auth.this_verification_link_is_invalid"));
+    else if (err === "already_used_token") setError("This verification link has already been used. Please sign in or request a new verification email.");
     const deact = params.get("deactivated");
     if (deact === "true" || deact === "1") setSuccess(pt("auth.your_account_has_been_deactivated_you_can_sign_in_and_reactivate_it_anytime"));
   }, [search]);
@@ -433,6 +463,8 @@ export default function PortalLogin() {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
+    setPasswordError("");
+    setConfirmPasswordError("");
     if (mode === "register") {
       if (!form.dateOfBirth) {
         setError(pt("auth.please_select_your_date_of_birth"));
@@ -461,8 +493,14 @@ export default function PortalLogin() {
         return;
       }
       const passwordValidation = validatePatientPassword(form.password);
-      if (!passwordValidation.valid) { setError(passwordValidation.message); return; }
-      if (form.password !== form.confirmPassword) { setError(pt("auth.passwords_do_not_match")); return; }
+      if (!passwordValidation.valid) {
+        setPasswordError(passwordValidation.message);
+        return;
+      }
+      if (form.password !== form.confirmPassword) {
+        setConfirmPasswordError(pt("auth.passwords_do_not_match"));
+        return;
+      }
       if (!agreeDisclaimer) { setError(pt("auth.please_read_and_accept_the_privacy_medical_data_disclaimer_to_continue")); return; }
       if (!agreeTerms) { setError(pt("auth.please_accept_the_terms_conditions_and_privacy_policy_to_continue")); return; }
 
@@ -859,46 +897,52 @@ export default function PortalLogin() {
                           </div>
                         </div>
 
-                        {/* PIN Code / ZIP Code (Optional) */}
-                        <div>
+                        {/* PIN Code / ZIP Code (Optional — auto-lookup on 6-digit Indian PIN) */}
+                        <div ref={postalContainerRef} className="relative">
                           <label className="block text-sm font-medium text-foreground/80 mb-1.5">
                             {pt("auth.postal_code")} <span className="text-xs font-normal text-muted-foreground">{pt("auth.postal_code_optional_hint")}</span>
                           </label>
-                          <div className="flex gap-2">
+                          <div className="relative">
+                            <MapPin size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
                             <input
                               type="text"
                               value={form.postalCode ?? ""}
+                              onFocus={() => {
+                                if (postalSuggestions.length > 1) setPostalDropdownOpen(true);
+                              }}
                               onChange={(e) => {
                                 const val = e.target.value;
                                 setForm((f) => ({ ...f, postalCode: val }));
-                                if (/^\d{6}$/.test(val.trim()) && (selectedLocationCountryObj?.isoCode === "IN" || !form.country)) {
-                                  runPostalLookup(val, "IN");
+                                if (postalDebounceRef.current) {
+                                  window.clearTimeout(postalDebounceRef.current);
+                                  postalDebounceRef.current = null;
+                                }
+                                const trimmed = val.trim();
+                                if (/^\d{6}$/.test(trimmed)) {
+                                  postalDebounceRef.current = window.setTimeout(() => {
+                                    runPostalLookup(trimmed, "IN");
+                                  }, 350);
+                                } else {
+                                  setPostalLookupLoading(false);
+                                  setPostalSuggestions([]);
+                                  setPostalStatusMsg("");
+                                  setPostalDropdownOpen(false);
                                 }
                               }}
-                              onBlur={(e) => {
-                                if (e.target.value.trim().length >= 4 && postalSuggestions.length === 0) {
-                                  runPostalLookup(e.target.value);
-                                }
+                              onKeyDown={(e) => {
+                                if (e.key === "Escape") setPostalDropdownOpen(false);
                               }}
                               placeholder={pt("profile.postal_code_placeholder")}
-                              className="flex-1 px-3.5 py-2.5 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all"
+                              className="w-full pl-9 pr-10 py-2.5 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all"
                               style={inputStyle}
                             />
-                            <button
-                              type="button"
-                              disabled={postalLookupLoading || (form.postalCode ?? "").trim().length < 4}
-                              onClick={() => runPostalLookup(form.postalCode ?? "")}
-                              className="px-3.5 py-2.5 rounded-xl border border-border bg-white hover:bg-muted/40 text-xs font-semibold text-foreground disabled:opacity-50 cursor-pointer shrink-0 inline-flex items-center gap-1.5"
-                            >
-                              {postalLookupLoading ? <Loader2 size={13} className="animate-spin" /> : null}
-                              {pt("auth.lookup")}
-                            </button>
+                            {postalLookupLoading && (
+                              <Loader2 size={15} className="animate-spin text-[#D95B2F] absolute right-3.5 top-1/2 -translate-y-1/2" />
+                            )}
                           </div>
-                          {postalStatusMsg && (
-                            <p className="mt-1 text-xs text-muted-foreground">{postalStatusMsg}</p>
-                          )}
-                          {postalSuggestions.length > 1 && (
-                            <div className="mt-2 flex flex-wrap gap-1.5">
+
+                          {postalDropdownOpen && postalSuggestions.length > 0 && (
+                            <div className="absolute left-0 right-0 z-50 mt-1.5 rounded-xl border border-border bg-white shadow-xl max-h-56 overflow-y-auto py-1">
                               {postalSuggestions.map((s, idx) => (
                                 <button
                                   key={`${s.label}-${idx}`}
@@ -907,17 +951,24 @@ export default function PortalLogin() {
                                     setForm((f) => ({
                                       ...f,
                                       country: s.country || f.country,
+                                      countryCode: s.countryCode || f.countryCode,
                                       state: s.state || f.state,
                                       city: s.city || f.city,
                                     }));
-                                    setPostalSuggestions([]);
+                                    setPostalDropdownOpen(false);
+                                    setPostalStatusMsg(pt("auth.postal_autofilled"));
                                   }}
-                                  className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-medium cursor-pointer"
+                                  className="w-full text-left px-3.5 py-2 text-xs font-medium text-foreground hover:bg-[#FFF2EC] hover:text-[#D95B2F] transition-colors cursor-pointer flex items-center gap-2"
                                 >
-                                  {s.label}
+                                  <MapPin size={13} className="text-[#D95B2F] shrink-0" />
+                                  <span className="truncate">{s.label}</span>
                                 </button>
                               ))}
                             </div>
+                          )}
+
+                          {postalStatusMsg && (
+                            <p className="mt-1 text-xs text-muted-foreground">{postalStatusMsg}</p>
                           )}
                         </div>
 
@@ -1153,7 +1204,19 @@ export default function PortalLogin() {
                     <div className="relative">
                       <Lock size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
                       <input
-                        type={showPw ? "text" : "password"} required value={form.password ?? ""} onChange={set("password")}
+                        type={showPw ? "text" : "password"}
+                        required
+                        value={form.password ?? ""}
+                        onChange={(e) => {
+                          const nextPw = e.target.value;
+                          setForm((f) => ({ ...f, password: nextPw }));
+                          if (passwordError && validatePatientPassword(nextPw).valid) {
+                            setPasswordError("");
+                          }
+                          if (confirmPasswordError && nextPw === form.confirmPassword) {
+                            setConfirmPasswordError("");
+                          }
+                        }}
                         placeholder={mode === "register" ? pt("auth.create_a_password_min_6_chars") : pt("auth.your_password")}
                         autoComplete={mode === "login" ? "current-password" : "new-password"}
                         className={`${inputCls} pr-10`}
@@ -1165,7 +1228,11 @@ export default function PortalLogin() {
                         {showPw ? <EyeOff size={15} /> : <Eye size={15} />}
                       </button>
                     </div>
-                    {mode === "register" && <PasswordRequirementsGuide password={form.password} />}
+                    {mode === "register" && passwordError ? (
+                      <p className="mt-2 text-xs text-red-600">{patientText(passwordError)}</p>
+                    ) : (
+                      mode === "register" && <PasswordRequirementsGuide password={form.password} />
+                    )}
                   </div>
                   </>
                   )}
@@ -1183,7 +1250,16 @@ export default function PortalLogin() {
                           <div className="relative">
                             <Lock size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
                             <input
-                              type={showConfirmPw ? "text" : "password"} required value={form.confirmPassword ?? ""} onChange={set("confirmPassword")}
+                              type={showConfirmPw ? "text" : "password"}
+                              required
+                              value={form.confirmPassword ?? ""}
+                              onChange={(e) => {
+                                const nextConfirm = e.target.value;
+                                setForm((f) => ({ ...f, confirmPassword: nextConfirm }));
+                                if (confirmPasswordError && nextConfirm === form.password) {
+                                  setConfirmPasswordError("");
+                                }
+                              }}
                               placeholder={pt("auth.re_enter_your_password")}
                               autoComplete="new-password"
                               className={`${inputCls} pr-10`}
@@ -1195,6 +1271,9 @@ export default function PortalLogin() {
                               {showConfirmPw ? <EyeOff size={15} /> : <Eye size={15} />}
                             </button>
                           </div>
+                          {confirmPasswordError && (
+                            <p className="mt-2 text-xs text-red-600">{patientText(confirmPasswordError)}</p>
+                          )}
                         </div>
                       </motion.div>
                     )}

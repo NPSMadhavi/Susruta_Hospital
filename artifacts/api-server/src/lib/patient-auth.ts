@@ -51,7 +51,7 @@ export async function requirePatient(req: Request, res: Response, next: NextFunc
   try {
     const patient = await verifyPatientSession(token);
     if (!patient) {
-      res.clearCookie("patient_session");
+      res.clearCookie("patient_session", { path: "/" });
       res.status(401).json({ error: "unauthorized", message: "Session expired" });
       return;
     }

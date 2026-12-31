@@ -1241,12 +1241,15 @@ export default function PatientDashboard() {
     return () => window.removeEventListener("pageshow", handlePageShow);
   }, [nav]);
 
+  const queryClient = useQueryClient();
+  const prevPatientIdRef = useRef<number | null>(null);
+
   const loadData = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     let meLoaded = false;
     try {
       // 1. Verify patient session first before firing other queries
-      const meRes = await apiFetch(`${BASE}/api/patient/me`);
+      const meRes = await apiFetch(`${BASE}/api/patient/me`, { cache: "no-store" });
       if (!meRes.ok) {
         const nextQuery = window.location.search ? `${window.location.pathname}${window.location.search}` : "";
         nav(nextQuery ? `/portal?next=${encodeURIComponent(nextQuery)}` : "/portal", { replace: true });
@@ -1258,6 +1261,14 @@ export default function PatientDashboard() {
         nav(nextQuery ? `/portal?next=${encodeURIComponent(nextQuery)}` : "/portal", { replace: true });
         return;
       }
+      if (prevPatientIdRef.current !== null && prevPatientIdRef.current !== me.id) {
+        queryClient.clear();
+        setOnlineAppts([]);
+        setPhysicalAppts([]);
+        setPatientDocs([]);
+        setDirectCall(null);
+      }
+      prevPatientIdRef.current = me.id;
       meLoaded = true;
       setPatient(me);
       setLoadError("");
@@ -1330,7 +1341,7 @@ export default function PatientDashboard() {
     } finally {
       setLoading(false);
     }
-  }, [endCall, nav]);
+  }, [endCall, nav, queryClient]);
 
   useEffect(() => { loadData(); }, [loadData]);
 
@@ -1426,8 +1437,6 @@ export default function PatientDashboard() {
       clearInterval(pollInterval);
     };
   }, [patient?.id, loadData]);
-
-  const queryClient = useQueryClient();
 
   async function logout() {
     closeMatchingSseConnections("/api/patient/", true);

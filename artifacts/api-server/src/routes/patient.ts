@@ -185,8 +185,25 @@ function cookieOpts() {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax" as const,
+    path: "/",
     maxAge: 30 * 24 * 60 * 60 * 1000,
   };
+}
+
+function setNoStoreHeaders(res: Response) {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  res.setHeader("Pragma", "no-cache");
+  res.setHeader("Expires", "0");
+}
+
+async function replacePatientSessionCookie(req: any, res: Response, patientId: number): Promise<string> {
+  const previousToken = req.cookies?.patient_session;
+  if (previousToken && typeof previousToken === "string") {
+    await deletePatientSession(previousToken).catch(() => {});
+  }
+  const sessionToken = await createPatientSession(patientId);
+  res.cookie("patient_session", sessionToken, cookieOpts());
+  return sessionToken;
 }
 
 function serializePatient(p: any) {
@@ -378,9 +395,9 @@ router.post("/auth/register", verifyRecaptcha("patient_register"), async (req, r
   const verifyUrl = `${getFrontendUrl(req)}/api/patient/auth/verify?token=${token}`;
   sendMagicLink({ to: email, name, verifyUrl, isNewAccount: true }).catch(() => {});
 
-  // Log them in right away
-  const sessionToken = await createPatientSession(patient.id);
-  res.cookie("patient_session", sessionToken, cookieOpts());
+  // Log them in right away (replacing any previous browser session)
+  await replacePatientSessionCookie(req, res, patient.id);
+  setNoStoreHeaders(res);
   res.status(201).json(serializePatient(patient));
 });
 
@@ -422,8 +439,8 @@ router.post("/auth/login", verifyRecaptcha("patient_login"), async (req, res) =>
     return;
   }
 
-  const sessionToken = await createPatientSession(patient.id);
-  res.cookie("patient_session", sessionToken, cookieOpts());
+  await replacePatientSessionCookie(req, res, patient.id);
+  setNoStoreHeaders(res);
   res.json(serializePatient(patient));
 });
 
@@ -455,8 +472,8 @@ router.post("/auth/reactivate", verifyRecaptcha("patient_login"), async (req, re
     patient.deleteColumn = 0;
   }
 
-  const sessionToken = await createPatientSession(patient.id);
-  res.cookie("patient_session", sessionToken, cookieOpts());
+  await replacePatientSessionCookie(req, res, patient.id);
+  setNoStoreHeaders(res);
   res.json({
     success: true,
     message: "Your account has been reactivated successfully.",
@@ -727,8 +744,8 @@ router.post("/auth/mobile/verify-otp", verifyRecaptcha("patient_mobile_verify_ot
 
   await db.update(patientOtpsTable).set({ verified: true }).where(eq(patientOtpsTable.id, record.id));
 
-  const sessionToken = await createPatientSession(patient.id);
-  res.cookie("patient_session", sessionToken, cookieOpts());
+  await replacePatientSessionCookie(req, res, patient.id);
+  setNoStoreHeaders(res);
   res.json(serializePatient(patient));
 });
 
@@ -739,9 +756,13 @@ router.get("/auth/google/status", (_req, res) => {
 
 // ── Verify Email Token (GET — redirect) ────────────────────────
 router.get("/auth/verify", async (req, res) => {
+  setNoStoreHeaders(res);
   const frontendUrl = getFrontendUrl(req);
-  const token = req.query.token as string | undefined;
-  if (!token) { res.redirect(`${frontendUrl}/portal?error=invalid_token`); return; }
+  const token = typeof req.query.token === "string" ? req.query.token.trim() : "";
+  if (!token) {
+    res.redirect(`${frontendUrl}/portal?error=invalid_token`);
+    return;
+  }
 
   const row = await db.transaction(async (tx) => {
     const [consumedToken] = await tx.update(loginTokensTable)
@@ -760,38 +781,39 @@ router.get("/auth/verify", async (req, res) => {
       .set({ emailVerified: true })
       .where(and(
         eq(patientsTable.id, consumedToken.patientId),
+        eq(patientsTable.deleteColumn, 0),
         sql`lower(trim(${patientsTable.email})) = ${normalizeVerificationEmail(consumedToken.verificationEmail)}`,
       ))
       .returning({ id: patientsTable.id });
 
-    return verifiedPatient ? consumedToken : null;
+    if (!verifiedPatient) return null;
+    return consumedToken;
   });
+
   if (!row) {
-    const [existingToken] = await db.select().from(loginTokensTable).where(eq(loginTokensTable.token, token));
-    if (existingToken) {
-      const [existingPatient] = await db.select().from(patientsTable).where(and(eq(patientsTable.id, existingToken.patientId), eq(patientsTable.deleteColumn, 0)));
-      if (existingPatient?.emailVerified) {
-        const sessionToken = await createPatientSession(existingPatient.id);
-        res.cookie("patient_session", sessionToken, cookieOpts());
-        res.redirect(`${frontendUrl}/portal/dashboard?verified=true`);
-        return;
-      }
+    const [existingToken] = await db.select({
+      used: loginTokensTable.used,
+      nextUrl: loginTokensTable.nextUrl,
+    }).from(loginTokensTable).where(eq(loginTokensTable.token, token));
+
+    if (existingToken && existingToken.used && existingToken.nextUrl !== "__password_reset__") {
+      res.redirect(`${frontendUrl}/portal?error=already_used_token`);
+      return;
     }
     res.redirect(`${frontendUrl}/portal?error=expired_token`);
     return;
   }
 
-  const sessionToken = await createPatientSession(row.patientId);
-  res.cookie("patient_session", sessionToken, cookieOpts());
-  const targetPath = row.nextUrl || "/portal/dashboard?verified=true";
-  const redirectUrl = targetPath.startsWith("http")
-    ? targetPath
-    : `${frontendUrl}${targetPath.startsWith("/") ? "" : "/"}${targetPath}`;
+  // Strictly replace any existing browser session with a fresh session for row.patientId
+  await replacePatientSessionCookie(req, res, row.patientId);
+  const targetPath = row.nextUrl && row.nextUrl.startsWith("/portal") ? row.nextUrl : "/portal/dashboard?verified=true";
+  const redirectUrl = `${frontendUrl}${targetPath}`;
   res.redirect(redirectUrl);
 });
 
 // ── Resend Verification Email ─────────────────────────────────
 router.post("/auth/resend-verification", requirePatient, async (req: any, res) => {
+  setNoStoreHeaders(res);
   const patient = req.patient;
   if (!patient.email) {
     res.status(400).json({ error: "no_email", message: "No email address found for this account. Please update your profile with an email address." });
@@ -802,15 +824,20 @@ router.post("/auth/resend-verification", requirePatient, async (req: any, res) =
     return;
   }
 
-  // Invalidate old tokens
-  await db.update(loginTokensTable).set({ used: true }).where(eq(loginTokensTable.patientId, patient.id));
+  // Invalidate old verification tokens for this exact patient only
+  await db.update(loginTokensTable)
+    .set({ used: true })
+    .where(and(
+      eq(loginTokensTable.patientId, patient.id),
+      ne(loginTokensTable.nextUrl, "__password_reset__"),
+    ));
 
   const token = randomBytes(48).toString("hex");
   const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
   await db.insert(loginTokensTable).values({
     token,
     patientId: patient.id,
-    nextUrl: "/portal/dashboard",
+    nextUrl: "/portal/dashboard?verified=true",
     verificationEmail: normalizeVerificationEmail(patient.email),
     expiresAt,
     used: false,
@@ -946,6 +973,7 @@ router.post("/auth/reset-password", verifyRecaptcha("patient_reset_password"), a
 
 // ── Me ─────────────────────────────────────────────────────────
 router.get("/me", async (req, res) => {
+  setNoStoreHeaders(res);
   const token = req.cookies?.patient_session;
   if (!token) {
     res.json(null);
@@ -953,7 +981,7 @@ router.get("/me", async (req, res) => {
   }
   const patient = await verifyPatientSession(token);
   if (!patient) {
-    res.clearCookie("patient_session");
+    res.clearCookie("patient_session", { path: "/" });
     res.json(null);
     return;
   }
