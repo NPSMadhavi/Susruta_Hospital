@@ -161,3 +161,55 @@ test("mobile OTP feedback preserves cooldowns and remaining attempts in both lan
     assert.equal(patientError({ error: "invalid_otp", message }), message);
   useLanguage.setState({ lang: "te" });
 });
+
+test("schedule update, timing update, booking, and reminder notifications translate titles and descriptions", () => {
+  useLanguage.setState({ lang: "te" });
+  const cases = [
+    {
+      notificationType: "CONSULTATION_TIMING_UPDATED",
+      title: "Consultation Timing Updated",
+      message:
+        "Susruta Hospital has updated its consultation timings for 24 December 2026 (Previous: 10:00 AM - 1:30 PM; Updated: 11:00 AM - 2:00 PM). Please check the latest available consultation schedule before booking your appointment.",
+    },
+    {
+      notificationType: "APPOINTMENT_DATE_BLOCKED",
+      title: "Appointment Schedule Update",
+      message:
+        "Susruta Hospital has blocked appointments for 24 December 2026, 25 December 2026 due to a schedule update. Please check the available appointment dates before booking your consultation.",
+    },
+    {
+      notificationType: "APPOINTMENT_SESSION_BLOCKED",
+      title: "Consultation Session Blocked",
+      message:
+        "Susruta Hospital has blocked the Morning consultation session (10:00 AM - 1:30 PM) on 24 December 2026. Please check the Patient Portal for available sessions.",
+    },
+    {
+      notificationType: "APPOINTMENT_REMINDER_24H",
+      title: "Appointment Reminder – Tomorrow",
+      message:
+        "Your online consultation is scheduled for tomorrow, 10:00 AM - 10:30 AM. Log in to your Patient Portal before the scheduled time.",
+    },
+    {
+      notificationType: "APPOINTMENT_BOOKED",
+      title: "Offline Appointment Booked",
+      message:
+        "Your offline consultation on 2026-12-24 (10:00 AM - 1:30 PM) has been booked.",
+    },
+  ];
+
+  for (const item of cases) {
+    const titleTe = notificationText(item, "title");
+    const msgTe = notificationText(item, "message");
+    assert.notEqual(titleTe, item.title);
+    assert.notEqual(msgTe, item.message);
+    assert.match(titleTe, /[\u0C00-\u0C7F]/);
+    assert.match(msgTe, /[\u0C00-\u0C7F]/);
+  }
+
+  useLanguage.setState({ lang: "en" });
+  for (const item of cases) {
+    assert.equal(notificationText(item, "title"), item.title);
+    assert.equal(notificationText(item, "message"), item.message);
+  }
+  useLanguage.setState({ lang: "te" });
+});

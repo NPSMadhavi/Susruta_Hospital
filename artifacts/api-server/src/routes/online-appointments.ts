@@ -9,6 +9,7 @@ import { requirePatient } from "../lib/patient-auth";
 import { requireAdmin, verifyAdminSession } from "../lib/auth";
 import { requireDoctor, verifyDoctorSession } from "../lib/doctor-auth";
 import { sendAppointmentAckEmail, sendAppointmentEventEmail, sendAppointmentRescheduleEmail, sendDocumentOrPrescriptionEmail, sendOnlineRescheduleConfirmedEmail, sendOnlineNextNotifyEmail, sendOnlineCustomNotifyEmail } from "../lib/email";
+import { resolvePatientOnlineTimings } from "../lib/online-session-timings";
 import { getOpenWaStatus, sendWhatsAppText } from "../lib/openwa-client";
 import type { DocumentFile } from "@workspace/db";
 import { notifyPatientJoinEnabled, notifyPatientSessionEnded, notifyPatientPermissionRequest, notifyPatientAppointmentUpdated, notifyPatientNextUp } from "./patient";
@@ -490,6 +491,7 @@ router.post("/", requirePatient, async (req: any, res) => {
 
   const appt = bookingOutcome.appt!;
   slot = bookingOutcome.slot!;
+  const patientTimings = await resolvePatientOnlineTimings(slot, appt.schedulingType);
 
   // Send acknowledgement email (fire and forget)
   if (patient.email) {
@@ -499,8 +501,8 @@ router.post("/", requirePatient, async (req: any, res) => {
       patientName: patient.name,
       type: "online",
       date: slot.date,
-      slotStartTime: slot.startTime,
-      slotEndTime: slot.endTime,
+      slotStartTime: patientTimings.startTime,
+      slotEndTime: patientTimings.endTime,
       reason: reason,
     }).catch((err) => console.error("[email] ack failed:", err));
   }
@@ -534,7 +536,7 @@ router.post("/", requirePatient, async (req: any, res) => {
     appointmentType: "online",
     notificationType: "APPOINTMENT_BOOKED",
     title: "Online Appointment Booked",
-    message: `Your online consultation on ${slot.date} (${fmtTime(slot.startTime)} – ${fmtTime(slot.endTime)}) has been booked.`,
+    message: `Your online consultation on ${slot.date} (${patientTimings.formattedRange}) has been booked.`,
     relatedEntity: "appointment",
     navTarget: `appointments:${appt.id}`,
     dedupeKey: `appt_booked:online:${appt.id}`,
@@ -550,7 +552,7 @@ router.post("/", requirePatient, async (req: any, res) => {
     data: {
       patientName: patient.name,
       date: slot.date,
-      timeSlot: `${fmtTime(slot.startTime)} – ${fmtTime(slot.endTime)}`,
+      timeSlot: patientTimings.formattedRange,
       schedulingType: appt.schedulingType || "SLOT_BASED",
       sessionName: appt.sessionName,
       tokenNumber: appt.tokenNumber,
@@ -763,6 +765,7 @@ router.post("/admin/:id/next-notify", requireAdminOrDoctor, async (req, res) => 
   }
 
   // 2. Email delivery
+  const patientNotifyTimings = await resolvePatientOnlineTimings(slot, appt.schedulingType);
   let emailResult: { ok: boolean; error?: string } = { ok: false };
   if (patient.email && patient.email.includes("@")) {
     try {
@@ -773,8 +776,8 @@ router.post("/admin/:id/next-notify", requireAdminOrDoctor, async (req, res) => 
               patientName: patient.name || "Patient",
               doctorName,
               date: slot.date,
-              startTime: slot.startTime,
-              endTime: slot.endTime,
+              startTime: patientNotifyTimings.startTime,
+              endTime: patientNotifyTimings.endTime,
               customMessage,
             })
           : await sendOnlineNextNotifyEmail({
@@ -782,8 +785,8 @@ router.post("/admin/:id/next-notify", requireAdminOrDoctor, async (req, res) => 
               patientName: patient.name || "Patient",
               doctorName,
               date: slot.date,
-              startTime: slot.startTime,
-              endTime: slot.endTime,
+              startTime: patientNotifyTimings.startTime,
+              endTime: patientNotifyTimings.endTime,
             });
       if (!emailResult.ok) {
         console.error("[next-notify] Email delivery failed:", emailResult.error);
@@ -804,14 +807,9 @@ router.post("/admin/:id/next-notify", requireAdminOrDoctor, async (req, res) => 
         month: "short",
         year: "numeric",
       });
-      const fmtSlotTime = (t: string) => {
-        const [h, m] = t.split(":").map(Number);
-        if (isNaN(h) || isNaN(m)) return t;
-        return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`;
-      };
       const formattedTime =
-        slot.startTime && slot.endTime
-          ? `${fmtSlotTime(slot.startTime)} – ${fmtSlotTime(slot.endTime)} IST`
+        patientNotifyTimings.startTime && patientNotifyTimings.endTime
+          ? `${patientNotifyTimings.formattedRange} IST`
           : "";
 
       const waLines =
@@ -1723,12 +1721,13 @@ router.patch("/admin/:id/reschedule", requireAdmin, async (req, res) => {
 
   if (patient.email && patient.email.includes("@")) {
     try {
+      const rescheduleTimings = await resolvePatientOnlineTimings(targetSlot, updated.schedulingType);
       await sendOnlineRescheduleConfirmedEmail({
         to: patient.email,
         patientName: patient.name,
         slotDate: targetSlot.date,
-        startTime: targetSlot.startTime,
-        endTime: targetSlot.endTime,
+        startTime: rescheduleTimings.startTime,
+        endTime: rescheduleTimings.endTime,
       });
     } catch (emailErr) {
       console.error("[email] Failed to send online reschedule confirmation email:", emailErr);
@@ -1927,12 +1926,13 @@ router.patch("/:id/choose-reschedule", requirePatient, async (req: any, res) => 
   // Send ONE confirmation email to patient
   if (patient.email && patient.email.includes("@")) {
     try {
+      const rescheduleTimings = await resolvePatientOnlineTimings(targetSlot, updatedAppt.schedulingType);
       await sendOnlineRescheduleConfirmedEmail({
         to: patient.email,
         patientName: patient.name,
         slotDate: targetSlot.date,
-        startTime: targetSlot.startTime,
-        endTime: targetSlot.endTime,
+        startTime: rescheduleTimings.startTime,
+        endTime: rescheduleTimings.endTime,
       });
     } catch (emailErr) {
       console.error("[email] Failed to send reschedule confirmation email:", emailErr);

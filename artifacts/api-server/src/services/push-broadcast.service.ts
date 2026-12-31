@@ -15,7 +15,19 @@ import { isValidEmailAddress } from "../lib/notification-service";
 import { logAuditEvent } from "../lib/audit-logger";
 
 export type BroadcastChannel = "push" | "whatsapp" | "email";
-export type BroadcastRecipientType = "all_patients" | "by_location";
+export type BroadcastRecipientType = "all_patients" | "selected_patients" | "by_location";
+
+export interface LocationFilter {
+  country?: string;
+  state?: string;
+  city?: string;
+}
+
+export interface StructuredPatientLocations {
+  countries: string[];
+  statesByCountry: Record<string, string[]>;
+  citiesByCountryState: Record<string, string[]>;
+}
 
 function extractLocationTokens(address: string | null | undefined): string[] {
   if (!address) return [];
@@ -28,31 +40,107 @@ function extractLocationTokens(address: string | null | undefined): string[] {
   return last ? [last] : [];
 }
 
-export async function getAvailablePatientLocations(): Promise<string[]> {
-  const locationMap = new Map<string, string>();
-  const addLoc = (raw: string) => {
-    const clean = raw.trim();
-    if (!clean) return;
-    const key = clean.toLowerCase();
-    if (!locationMap.has(key)) locationMap.set(key, clean);
-  };
-
-  const [site] = await db.select().from(siteSettingsTable).limit(1);
-  if (site?.clinicAddress) {
-    extractLocationTokens(site.clinicAddress).forEach(addLoc);
-  }
+export async function getAvailablePatientLocations(): Promise<StructuredPatientLocations> {
+  const countriesMap = new Map<string, string>();
+  const statesMap = new Map<string, Map<string, string>>();
+  const citiesMap = new Map<string, Map<string, string>>();
 
   const rows = await db
-    .select({ address: patientsTable.address })
+    .select({
+      country: patientsTable.country,
+      state: patientsTable.state,
+      city: patientsTable.city,
+    })
     .from(patientsTable)
-    .where(and(eq(patientsTable.deleteColumn, 0), isNotNull(patientsTable.address)))
-    .limit(500);
+    .where(eq(patientsTable.deleteColumn, 0));
 
   for (const r of rows) {
-    extractLocationTokens(r.address).forEach(addLoc);
+    const country = r.country?.trim() || "";
+    const state = r.state?.trim() || "";
+    const city = r.city?.trim() || "";
+    if (!country) continue;
+
+    const cKey = country.toLowerCase();
+    if (!countriesMap.has(cKey)) countriesMap.set(cKey, country);
+
+    if (state) {
+      if (!statesMap.has(cKey)) statesMap.set(cKey, new Map());
+      const sMap = statesMap.get(cKey)!;
+      const sKey = state.toLowerCase();
+      if (!sMap.has(sKey)) sMap.set(sKey, state);
+
+      if (city) {
+        const csKey = `${cKey}|${sKey}`;
+        if (!citiesMap.has(csKey)) citiesMap.set(csKey, new Map());
+        const ciMap = citiesMap.get(csKey)!;
+        const ciKey = city.toLowerCase();
+        if (!ciMap.has(ciKey)) ciMap.set(ciKey, city);
+      }
+    }
   }
 
-  return Array.from(locationMap.values()).sort((a, b) => a.localeCompare(b));
+  const countries = Array.from(countriesMap.values()).sort((a, b) => a.localeCompare(b));
+  const statesByCountry: Record<string, string[]> = {};
+  for (const [k, m] of statesMap.entries()) {
+    statesByCountry[k] = Array.from(m.values()).sort((a, b) => a.localeCompare(b));
+  }
+  const citiesByCountryState: Record<string, string[]> = {};
+  for (const [k, m] of citiesMap.entries()) {
+    citiesByCountryState[k] = Array.from(m.values()).sort((a, b) => a.localeCompare(b));
+  }
+
+  return { countries, statesByCountry, citiesByCountryState };
+}
+
+export async function listBroadcastPatients(search?: string) {
+  await ensurePushNotificationsTables();
+  const rows = await db
+    .select({
+      id: patientsTable.id,
+      patientCode: patientsTable.patientCode,
+      name: patientsTable.name,
+      email: patientsTable.email,
+      phone: patientsTable.phone,
+      country: patientsTable.country,
+      state: patientsTable.state,
+      city: patientsTable.city,
+    })
+    .from(patientsTable)
+    .where(eq(patientsTable.deleteColumn, 0))
+    .orderBy(desc(patientsTable.id));
+
+  const subs = await db
+    .select({ patientId: pushSubscriptionsTable.patientId })
+    .from(pushSubscriptionsTable)
+    .where(eq(pushSubscriptionsTable.isActive, true));
+
+  const deviceCountByPatient = new Map<number, number>();
+  for (const s of subs) {
+    deviceCountByPatient.set(s.patientId, (deviceCountByPatient.get(s.patientId) || 0) + 1);
+  }
+
+  const term = search?.trim().toLowerCase() || "";
+  return rows
+    .filter((p) => {
+      if (!term) return true;
+      return (
+        p.name.toLowerCase().includes(term) ||
+        (p.patientCode || "").toLowerCase().includes(term) ||
+        (p.email || "").toLowerCase().includes(term) ||
+        (p.phone || "").toLowerCase().includes(term) ||
+        (p.city || "").toLowerCase().includes(term) ||
+        (p.state || "").toLowerCase().includes(term) ||
+        (p.country || "").toLowerCase().includes(term)
+      );
+    })
+    .map((p) => {
+      const activeDeviceCount = deviceCountByPatient.get(p.id) || 0;
+      return {
+        ...p,
+        activeDeviceCount,
+        hasPushToken: activeDeviceCount > 0,
+      };
+    });
 }
 
 function matchesLocations(address: string | null | undefined, locations: string[]): boolean {
@@ -62,24 +150,78 @@ function matchesLocations(address: string | null | undefined, locations: string[
   return locations.some((loc) => lower.includes(loc.trim().toLowerCase()));
 }
 
+function matchesLocationFilter(
+  patient: { country?: string | null; state?: string | null; city?: string | null },
+  filter: LocationFilter,
+): boolean {
+  const country = filter.country?.trim().toLowerCase();
+  const state = filter.state?.trim().toLowerCase();
+  const city = filter.city?.trim().toLowerCase();
+  if (!country) return false;
+  if ((patient.country?.trim().toLowerCase() || "") !== country) return false;
+  if (state && (patient.state?.trim().toLowerCase() || "") !== state) return false;
+  if (city && (patient.city?.trim().toLowerCase() || "") !== city) return false;
+  return true;
+}
+
 export async function resolveTargetPatients(params: {
   recipientType: BroadcastRecipientType;
+  selectedPatientIds?: number[];
+  locationFilter?: LocationFilter;
   locations?: string[];
 }) {
   await ensurePushNotificationsTables();
-  const locations = (params.locations || []).map((l) => l.trim()).filter(Boolean);
-  if (params.recipientType === "by_location" && locations.length === 0) {
-    return { patients: [], subscriptionsByPatient: new Map<number, Array<typeof pushSubscriptionsTable.$inferSelect>>(), subscribedDeviceCount: 0 };
+
+  const uniqueSelectedIds = Array.from(
+    new Set((params.selectedPatientIds || []).filter((id) => Number.isInteger(id) && id > 0)),
+  );
+  const locationFilter: LocationFilter = {
+    country: params.locationFilter?.country?.trim() || undefined,
+    state: params.locationFilter?.state?.trim() || undefined,
+    city: params.locationFilter?.city?.trim() || undefined,
+  };
+  const legacyLocations = (params.locations || []).map((l) => l.trim()).filter(Boolean);
+
+  if (params.recipientType === "selected_patients" && uniqueSelectedIds.length === 0) {
+    return {
+      patients: [],
+      subscriptionsByPatient: new Map<number, Array<typeof pushSubscriptionsTable.$inferSelect>>(),
+      subscribedDeviceCount: 0,
+      pushEligiblePatientCount: 0,
+    };
   }
 
-  const allPatients = await db
-    .select()
-    .from(patientsTable)
-    .where(eq(patientsTable.deleteColumn, 0));
+  if (params.recipientType === "by_location" && !locationFilter.country && legacyLocations.length === 0) {
+    return {
+      patients: [],
+      subscriptionsByPatient: new Map<number, Array<typeof pushSubscriptionsTable.$inferSelect>>(),
+      subscribedDeviceCount: 0,
+      pushEligiblePatientCount: 0,
+    };
+  }
 
-  const matched = allPatients.filter((p) =>
-    params.recipientType === "all_patients" ? true : matchesLocations(p.address, locations),
-  );
+  const baseRows =
+    params.recipientType === "selected_patients"
+      ? await db
+          .select()
+          .from(patientsTable)
+          .where(and(eq(patientsTable.deleteColumn, 0), inArray(patientsTable.id, uniqueSelectedIds)))
+      : await db
+          .select()
+          .from(patientsTable)
+          .where(eq(patientsTable.deleteColumn, 0));
+
+  const dedupedMap = new Map<number, typeof patientsTable.$inferSelect>();
+  for (const p of baseRows) {
+    if (params.recipientType === "all_patients" || params.recipientType === "selected_patients") {
+      dedupedMap.set(p.id, p);
+    } else if (locationFilter.country) {
+      if (matchesLocationFilter(p, locationFilter)) dedupedMap.set(p.id, p);
+    } else if (matchesLocations(p.address, legacyLocations)) {
+      dedupedMap.set(p.id, p);
+    }
+  }
+  const matched = Array.from(dedupedMap.values());
 
   const patientIds = matched.map((p) => p.id);
   const subs =
@@ -106,6 +248,7 @@ export async function resolveTargetPatients(params: {
     patients: matched,
     subscriptionsByPatient,
     subscribedDeviceCount: subs.length,
+    pushEligiblePatientCount: subscriptionsByPatient.size,
   };
 }
 
@@ -158,6 +301,8 @@ export async function createAndQueuePushBroadcast(input: {
   message: string;
   actionUrl?: string | null;
   recipientType: BroadcastRecipientType;
+  selectedPatientIds?: number[];
+  locationFilter?: LocationFilter;
   locations?: string[];
   channels: BroadcastChannel[];
   idempotencyKey?: string;
@@ -176,8 +321,13 @@ export async function createAndQueuePushBroadcast(input: {
   }
 
   const locations = (input.locations || []).map((l) => l.trim()).filter(Boolean);
+  const selectedPatientIds = Array.from(
+    new Set((input.selectedPatientIds || []).filter((id) => Number.isInteger(id) && id > 0)),
+  );
   const { patients, subscriptionsByPatient, subscribedDeviceCount } = await resolveTargetPatients({
     recipientType: input.recipientType,
+    selectedPatientIds,
+    locationFilter: input.locationFilter,
     locations,
   });
 
@@ -198,6 +348,8 @@ export async function createAndQueuePushBroadcast(input: {
       actionUrl: input.actionUrl?.trim() || "/portal/dashboard",
       recipientType: input.recipientType,
       locationsJson: locations.length > 0 ? JSON.stringify(locations) : null,
+      locationFilterJson: input.locationFilter?.country ? JSON.stringify(input.locationFilter) : null,
+      selectedPatientIdsJson: selectedPatientIds.length > 0 ? JSON.stringify(selectedPatientIds) : null,
       channelsJson: JSON.stringify(input.channels),
       targetedPatientCount: patients.length,
       subscribedDeviceCount,
@@ -208,7 +360,7 @@ export async function createAndQueuePushBroadcast(input: {
 
   const deliveries: Array<typeof pushBroadcastDeliveriesTable.$inferInsert> = [];
   for (const p of patients) {
-    const loc = extractLocationTokens(p.address)[0] || null;
+    const loc = [p.city, p.state, p.country].filter(Boolean).join(", ") || extractLocationTokens(p.address)[0] || null;
     if (input.channels.includes("push")) {
       const subs = subscriptionsByPatient.get(p.id) || [];
       for (const sub of subs) {

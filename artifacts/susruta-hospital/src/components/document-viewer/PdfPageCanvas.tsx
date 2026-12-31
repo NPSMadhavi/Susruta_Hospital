@@ -1,6 +1,7 @@
 import { pt, usePatientLanguage } from "@/lib/patient-i18n";
 import React, { useEffect, useRef, useState } from "react";
 import * as pdfjsLib from "pdfjs-dist";
+import { getSafeCanvasPixelRatio } from "@/hooks/use-document-zoom-pan";
 import { cn } from "@/lib/utils";
 
 if (typeof (Promise as any).withResolvers === "undefined") {
@@ -186,7 +187,7 @@ export function PdfCanvasPage({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const pixelRatio = Math.max(window.devicePixelRatio || 1, 1.5);
+    const pixelRatio = getSafeCanvasPixelRatio(cssWidth, cssHeight);
     const viewport = page.getViewport({ scale: scale * pixelRatio, rotation });
 
     canvas.width = viewport.width;

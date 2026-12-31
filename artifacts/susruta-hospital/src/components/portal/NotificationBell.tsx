@@ -1,5 +1,5 @@
 import { notificationText } from '@/lib/patient-notifications';
-import { patientLocale, pt, patientText, usePatientLanguage } from "@/lib/patient-i18n";
+import { patientLocale, patientLanguage, pt, patientText, usePatientLanguage } from "@/lib/patient-i18n";
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { subscribeSse } from "@/lib/sse-manager";
@@ -70,7 +70,7 @@ function formatRelativeOrIst(iso: string): string {
   return dt.toLocaleString(patientLocale("en-IN"), {
     timeZone: "Asia/Kolkata",
     day: "2-digit",
-    month: "short",
+    month: patientLanguage() === "te" ? "long" : "short",
     hour: "numeric",
     minute: "2-digit",
     hour12: true,

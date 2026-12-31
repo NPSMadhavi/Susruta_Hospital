@@ -18,8 +18,10 @@ export const pushBroadcastCampaignsTable = pgTable("push_broadcast_campaigns", {
   title: varchar("title", { length: 255 }).notNull(),
   message: text("message").notNull(),
   actionUrl: varchar("action_url", { length: 500 }),
-  recipientType: varchar("recipient_type", { length: 32 }).notNull(), // all_patients | by_location
+  recipientType: varchar("recipient_type", { length: 32 }).notNull(), // all_patients | selected_patients | by_location
   locationsJson: text("locations_json"),
+  locationFilterJson: text("location_filter_json"),
+  selectedPatientIdsJson: text("selected_patient_ids_json"),
   channelsJson: text("channels_json").notNull(),
   targetedPatientCount: integer("targeted_patient_count").notNull().default(0),
   subscribedDeviceCount: integer("subscribed_device_count").notNull().default(0),

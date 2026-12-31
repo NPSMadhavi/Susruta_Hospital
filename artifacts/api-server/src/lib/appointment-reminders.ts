@@ -10,6 +10,7 @@ import { and, eq, inArray, lte, sql } from "drizzle-orm";
 import { ensureNotificationsTables } from "../migrations/ensure_notifications_tables";
 import { createPatientNotification } from "./notification-service";
 import { sendAppointmentReminderEmail } from "./email";
+import { resolvePatientOnlineTimings } from "./online-session-timings";
 import { logAuditEvent } from "./audit-logger";
 import { sendWhatsAppNotification } from "../services/whatsapp/whatsapp.service";
 
@@ -292,7 +293,8 @@ async function processSingleReminder(reminder: typeof appointmentRemindersTable.
       if (slot) {
         rawDate = slot.date;
         appointmentDate = formatDateLong(slot.date);
-        appointmentTimings = `${formatTime12h(slot.startTime)} – ${formatTime12h(slot.endTime)}`;
+        const patientTimings = await resolvePatientOnlineTimings(slot, appt.schedulingType);
+        appointmentTimings = patientTimings.formattedRange;
       }
       tokenNumber = appt.tokenNumber ?? null;
       sessionName = appt.sessionName ?? null;

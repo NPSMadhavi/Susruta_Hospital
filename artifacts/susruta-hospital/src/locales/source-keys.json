@@ -1413,5 +1413,15 @@
   "Permission Denied": "push.permission_denied",
   "Notifications are blocked in your browser. Open your browser site settings for Susruta Hospital, set Notifications to Allow, and reload this page.": "push.notifications_are_blocked_in_your_browser_open_your_browser_site_settings_for_susruta_hospital_set_notifications_to_allow_and_reload_this_page",
   "Notifications provide appointment updates and important hospital announcements on this device.": "push.notifications_provide_appointment_updates_and_important_hospital_announcements_on_this_device",
-  "Notifications Enabled ({{count}} devices registered)": "push.notifications_enabled_devices_registered"
+  "Notifications Enabled ({{count}} devices registered)": "push.notifications_enabled_devices_registered",
+  "Offline Appointment Booked": "public.offline_appointment_booked",
+  "Online Appointment Booked": "public.online_appointment_booked",
+  "Appointment Rescheduled": "public.appointment_rescheduled",
+  "Appointment Schedule Update": "public.appointment_schedule_update",
+  "Consultation Session Blocked": "public.consultation_session_blocked",
+  "Consultation Timing Updated": "public.consultation_timing_updated",
+  "Online Consultation Update": "public.online_consultation_update",
+  "Appointment Reminder – In 2 Days": "public.appointment_reminder_in_2_days",
+  "Appointment Reminder – Tomorrow": "public.appointment_reminder_tomorrow",
+  "Appointment Reminder – In 2 Hours": "public.appointment_reminder_in_2_hours"
 }

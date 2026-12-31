@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useCallback, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useCallback, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { useGetAdminMe, useAdminLogout } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
@@ -28,6 +28,7 @@ function CarbonUserActivity({ size = 18, className, ...props }: React.SVGProps<S
 }
 
 const API = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/api`;
+let persistedAdminSidebarScrollTop = 0;
 
 async function adminFetch(path: string, init?: RequestInit) {
   const r = await fetch(`${API}${path}`, { credentials: "include", ...init });
@@ -184,6 +185,22 @@ export function AdminLayout({ children }: { children: React.ReactNode; title?: s
   }, [admin?.username, notify]);
 
   const queryClient = useQueryClient();
+  const navRef = useRef<HTMLElement>(null);
+
+  useLayoutEffect(() => {
+    const navEl = navRef.current;
+    if (!navEl) return;
+    navEl.scrollTop = persistedAdminSidebarScrollTop;
+    const activeEl = navEl.querySelector<HTMLElement>('[data-active="true"]');
+    if (activeEl) {
+      const navRect = navEl.getBoundingClientRect();
+      const activeRect = activeEl.getBoundingClientRect();
+      if (activeRect.top < navRect.top || activeRect.bottom > navRect.bottom) {
+        activeEl.scrollIntoView({ block: "nearest" });
+      }
+    }
+    persistedAdminSidebarScrollTop = navEl.scrollTop;
+  }, [location, isLoading, admin]);
 
   // Protect route
   if (isLoading) return <div className="min-h-screen flex items-center justify-center bg-background">Loading...</div>;
@@ -216,7 +233,7 @@ export function AdminLayout({ children }: { children: React.ReactNode; title?: s
     { href: "/admin/subscribers", icon: <Users size={18}/>, label: "Subscribers" },
     { href: "/admin/visitors", icon: <CarbonUserActivity size={18}/>, label: "Visitors" },
     { href: "/admin/audit-logs", icon: <ScrollText size={18}/>, label: "Audit Logs" },
-    { href: "/admin/notifications", icon: <Bell size={18}/>, label: "Notifications" },
+    { href: "/admin/notifications", icon: <Bell size={18}/>, label: "Push Notification" },
     { href: "/admin/settings", icon: <Settings size={18}/>, label: "Settings" },
   ];
 
@@ -228,6 +245,7 @@ export function AdminLayout({ children }: { children: React.ReactNode; title?: s
       <Link 
         key={item.href} 
         href={item.href}
+        data-active={isActive ? "true" : undefined}
         className={`flex items-center gap-3 px-6 py-2.5 text-sm transition-all duration-150 relative ${
           isActive 
             ? 'bg-[#D95B2F]/10 text-[#D95B2F] font-semibold border-r-[5px] border-[#D95B2F] shadow-[0_1px_2px_rgba(0,0,0,0.05)]' 
@@ -250,15 +268,21 @@ export function AdminLayout({ children }: { children: React.ReactNode; title?: s
   };
 
   return (
-    <div className="admin-panel min-h-screen flex bg-[#F8F9FA] font-sans">
+    <div className="admin-panel h-screen overflow-hidden flex bg-[#F8F9FA] font-sans">
       {/* Sidebar */}
-      <aside className="w-64 md:w-[282px] bg-white border-r border-[#EDEFEB] text-[#42493E] flex flex-col hidden md:flex shrink-0 h-screen sticky top-0">
+      <aside className="w-64 md:w-[282px] bg-white border-r border-[#EDEFEB] text-[#42493E] flex flex-col hidden md:flex shrink-0 h-screen">
         <div className="px-6 pt-3 pb-4 border-b border-[#EDEFEB] shrink-0">
           <img src={logoImg} alt="Susruta Hospital" className="h-9 w-auto max-w-[219px] object-contain" />
           <p className="text text-xs font-semibold uppercase tracking-widest mt-1">Admin Panel</p>
         </div>
         
-        <nav className="flex-1 py-2 overflow-y-auto space-y-0.5">
+        <nav
+          ref={navRef}
+          onScroll={(e) => {
+            persistedAdminSidebarScrollTop = e.currentTarget.scrollTop;
+          }}
+          className="flex-1 min-h-0 py-2 overflow-y-auto space-y-0.5"
+        >
           {dashboardGroup.map(renderNavItem)}
           {managementGroup.map(renderNavItem)}
         </nav>

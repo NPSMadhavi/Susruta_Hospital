@@ -54,6 +54,10 @@ export interface NewPatientInput {
   gender?: string | null;
   phone?: string | null;
   email?: string | null;
+  country?: string | null;
+  state?: string | null;
+  city?: string | null;
+  postalCode?: string | null;
   address?: string | null;
   passwordHash?: string | null;
   avatarUrl?: string | null;
@@ -125,6 +129,10 @@ export async function registerNewPatientWithNextId(
         gender: patientData.gender ? patientData.gender.trim() : null,
         phone: patientData.phone ? patientData.phone.trim() : null,
         email: patientData.email ? patientData.email.trim().toLowerCase() : null,
+        country: patientData.country ? patientData.country.trim() : null,
+        state: patientData.state ? patientData.state.trim() : null,
+        city: patientData.city ? patientData.city.trim() : null,
+        postalCode: patientData.postalCode ? patientData.postalCode.trim() : null,
         address: patientData.address ? patientData.address.trim() : null,
         passwordHash: patientData.passwordHash ?? null,
         avatarUrl: patientData.avatarUrl ?? null,

@@ -95,19 +95,19 @@ export default function AdminNotificationsHistory() {
   const totalPages = Math.max(1, Math.ceil(total / limit));
 
   return (
-    <AdminLayout title="Notification History">
+    <AdminLayout title="Push Notification History">
       <div className="space-y-5">
         <div className="text-xs text-[#6B7280] flex items-center gap-2">
-          <span>Notifications</span>
+          <span>Push Notification</span>
           <span>&gt;</span>
-          <span className="font-semibold text-[#1B3227]">Notification History</span>
+          <span className="font-semibold text-[#1B3227]">Push Notification History</span>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-xl font-bold text-[#1B3227] flex items-center gap-2">
               <History size={20} className="text-[#14533C]" />
-              Notification History
+              Push Notification History
             </h1>
             <p className="text-xs sm:text-sm text-[#6B7280] mt-0.5">
               Track Push, WhatsApp, and Email broadcasts sent to patients.

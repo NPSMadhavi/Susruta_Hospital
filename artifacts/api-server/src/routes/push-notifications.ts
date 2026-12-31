@@ -17,6 +17,7 @@ import { ensurePushNotificationsTables } from "../migrations/ensure_push_notific
 import {
   createAndQueuePushBroadcast,
   getAvailablePatientLocations,
+  listBroadcastPatients,
   resolveTargetPatients,
   retryCampaignFailedDeliveries,
   type BroadcastChannel,
@@ -182,8 +183,25 @@ adminPushBroadcastRouter.get("/locations", requireAdmin, async (_req, res) => {
   }
 });
 
+adminPushBroadcastRouter.get("/patients", requireAdmin, async (req, res) => {
+  try {
+    const search = typeof req.query.search === "string" ? req.query.search : undefined;
+    const patients = await listBroadcastPatients(search);
+    res.json({ patients });
+  } catch (err: any) {
+    console.error("[PushBroadcast] /patients error:", err);
+    res.status(500).json({ error: "patients_error", message: err?.message || "Failed to load patients." });
+  }
+});
+
 const EstimateOrSendBody = z.object({
-  recipientType: z.enum(["all_patients", "by_location"]),
+  recipientType: z.enum(["all_patients", "selected_patients", "by_location"]),
+  selectedPatientIds: z.array(z.number().int().positive()).optional(),
+  locationFilter: z.object({
+    country: z.string().trim().optional(),
+    state: z.string().trim().optional(),
+    city: z.string().trim().optional(),
+  }).optional(),
   locations: z.array(z.string()).optional(),
   channels: z.array(z.enum(["push", "whatsapp", "email"])).optional(),
   title: z.string().optional(),
@@ -200,14 +218,17 @@ adminPushBroadcastRouter.post("/estimate", requireAdmin, async (req, res) => {
   }
 
   try {
-    const { patients, subscribedDeviceCount } = await resolveTargetPatients({
+    const { patients, subscribedDeviceCount, pushEligiblePatientCount } = await resolveTargetPatients({
       recipientType: parsed.data.recipientType as BroadcastRecipientType,
+      selectedPatientIds: parsed.data.selectedPatientIds,
+      locationFilter: parsed.data.locationFilter,
       locations: parsed.data.locations,
     });
 
     res.json({
       targetedPatientCount: patients.length,
       subscribedDeviceCount,
+      pushEligiblePatientCount,
       withEmail: patients.filter((p) => Boolean(p.email)).length,
       withPhone: patients.filter((p) => Boolean(p.phone && p.whatsappOptIn !== false)).length,
     });
@@ -256,6 +277,8 @@ adminPushBroadcastRouter.post("/send", requireAdmin, async (req, res) => {
       message,
       actionUrl: parsed.data.actionUrl || "/portal/dashboard",
       recipientType: parsed.data.recipientType as BroadcastRecipientType,
+      selectedPatientIds: parsed.data.selectedPatientIds,
+      locationFilter: parsed.data.locationFilter,
       locations: parsed.data.locations,
       channels,
       idempotencyKey: parsed.data.idempotencyKey,

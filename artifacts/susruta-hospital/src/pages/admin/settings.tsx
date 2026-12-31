@@ -553,8 +553,8 @@ export default function AdminSettings() {
                 form.smtpConfigured ? "bg-green-50 text-green-700 border border-green-200" : "bg-amber-50 text-amber-700 border border-amber-200"
               )}>
                 {form.smtpConfigured
-                  ? <><CheckCircle2 size={15} /> SMTP configured — emails are active</>
-                  : <><AlertCircle size={15} /> Not yet configured — emails will only be logged to console</>}
+                  ? <><CheckCircle2 size={15} /> Admin SMTP configured — overriding .env for all outgoing emails</>
+                  : <><AlertCircle size={15} /> Admin SMTP not configured — .env fallback will be used if available</>}
               </div>
 
               <div>

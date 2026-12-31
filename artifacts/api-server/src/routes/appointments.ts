@@ -8,6 +8,7 @@ import { validatePatientPhone, detectCountryFromPhone } from "@workspace/patient
 import { requireAdmin } from "../lib/auth";
 import { verifyPatientSession } from "../lib/patient-auth";
 import { sendAppointmentAckEmail, sendAppointmentEventEmail, sendAppointmentRescheduleEmail, sendDocumentOrPrescriptionEmail, sendOnlineRescheduleConfirmedEmail, sendPaymentEventEmail } from "../lib/email";
+import { resolvePatientOnlineTimings } from "../lib/online-session-timings";
 import { findOrRegisterPatient, findExistingPatientByPhoneOrEmail, batchFindPatientsByPhoneOrEmail, registerNewPatientWithNextId } from "../lib/patient-id";
 import { logAuditEvent } from "../lib/audit-logger";
 import { sendWhatsAppNotification } from "../services/whatsapp/whatsapp.service";
@@ -3309,12 +3310,13 @@ router.patch("/:id/reschedule", requireAdmin, async (req, res) => {
 
     if (onlinePatient.email && onlinePatient.email.includes("@")) {
       try {
+        const rescheduleTimings = await resolvePatientOnlineTimings(targetSlot, onlineUpdated.schedulingType);
         await sendOnlineRescheduleConfirmedEmail({
           to: onlinePatient.email,
           patientName: onlinePatient.name,
           slotDate: targetSlot.date,
-          startTime: targetSlot.startTime,
-          endTime: targetSlot.endTime,
+          startTime: rescheduleTimings.startTime,
+          endTime: rescheduleTimings.endTime,
         });
       } catch (emailErr) {
         console.error("[email] Failed to send online reschedule confirmation email:", emailErr);

@@ -22,6 +22,15 @@ export function ensurePushNotificationsTables(): Promise<void> {
         ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true;
         ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS last_used_at TIMESTAMPTZ;
         ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+        DO $$
+        BEGIN
+          IF EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_name = 'push_subscriptions' AND column_name = 'subscriber_type'
+          ) THEN
+            ALTER TABLE push_subscriptions ALTER COLUMN subscriber_type DROP NOT NULL;
+          END IF;
+        END $$;
         UPDATE push_subscriptions SET patient_id = COALESCE(patient_id, 0) WHERE patient_id IS NULL;
         DELETE FROM push_subscriptions a
         USING push_subscriptions b
@@ -31,6 +40,10 @@ export function ensurePushNotificationsTables(): Promise<void> {
         CREATE INDEX IF NOT EXISTS idx_push_subscriptions_patient_active
           ON push_subscriptions (patient_id, is_active);
 
+        ALTER TABLE patients ADD COLUMN IF NOT EXISTS country VARCHAR(120);
+        ALTER TABLE patients ADD COLUMN IF NOT EXISTS state VARCHAR(120);
+        ALTER TABLE patients ADD COLUMN IF NOT EXISTS city VARCHAR(120);
+        ALTER TABLE patients ADD COLUMN IF NOT EXISTS postal_code VARCHAR(20);
         ALTER TABLE patients ADD COLUMN IF NOT EXISTS whatsapp_opt_in BOOLEAN NOT NULL DEFAULT true;
         ALTER TABLE patients ADD COLUMN IF NOT EXISTS whatsapp_consent_updated_at TIMESTAMPTZ;
 
@@ -42,6 +55,8 @@ export function ensurePushNotificationsTables(): Promise<void> {
           action_url VARCHAR(500),
           recipient_type VARCHAR(32) NOT NULL,
           locations_json TEXT,
+          location_filter_json TEXT,
+          selected_patient_ids_json TEXT,
           channels_json TEXT NOT NULL,
           targeted_patient_count INTEGER NOT NULL DEFAULT 0,
           subscribed_device_count INTEGER NOT NULL DEFAULT 0,
@@ -56,6 +71,8 @@ export function ensurePushNotificationsTables(): Promise<void> {
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           completed_at TIMESTAMPTZ
         );
+        ALTER TABLE push_broadcast_campaigns ADD COLUMN IF NOT EXISTS location_filter_json TEXT;
+        ALTER TABLE push_broadcast_campaigns ADD COLUMN IF NOT EXISTS selected_patient_ids_json TEXT;
         CREATE INDEX IF NOT EXISTS idx_push_broadcast_campaigns_created
           ON push_broadcast_campaigns (created_at DESC);
 

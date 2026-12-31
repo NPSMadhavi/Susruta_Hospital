@@ -3,7 +3,6 @@ import React, {
   useCallback,
   useEffect,
   useImperativeHandle,
-  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -24,6 +23,7 @@ import {
 import { cn } from "@/lib/utils";
 import { ViewerDocument, isViewerImage, isViewerPdf } from "./types";
 import { PdfCanvasPage, PdfPageSidebar, usePdfDocument } from "./PdfPageCanvas";
+import { DOC_MAX_ZOOM, DOC_MIN_ZOOM, useDocumentZoomPan } from "@/hooks/use-document-zoom-pan";
 
 export interface PreviewPaneHandle {
   zoomIn: () => void;
@@ -40,10 +40,6 @@ interface DocumentPreviewPaneProps {
   compactToolbar?: boolean;
   paneRef?: React.Ref<PreviewPaneHandle>;
 }
-
-const ZOOM_STEPS = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0] as const;
-const MIN_ZOOM = 0.5;
-const MAX_ZOOM = 3.0;
 
 export function DocumentPreviewPane({
   doc,
@@ -105,7 +101,6 @@ export function DocumentPreviewPane({
   const isPdf = !detectingType && !probeError && isViewerPdf(effectiveDoc);
   const isImg = !detectingType && !probeError && isViewerImage(effectiveDoc);
 
-  const [zoom, setZoom] = useState<number>(1.0);
   const [rotation, setRotation] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [showSidebar, setShowSidebar] = useState(!compactToolbar);
@@ -117,8 +112,6 @@ export function DocumentPreviewPane({
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const pageRefs = useRef<Map<number, HTMLDivElement>>(new Map());
-  const pendingScrollRatioYRef = useRef<number | null>(null);
-  const resetScrollOnNextLayoutRef = useRef(false);
   const currentPageRef = useRef(currentPage);
   currentPageRef.current = currentPage;
   const programmaticScrollUntilRef = useRef(0);
@@ -128,15 +121,27 @@ export function DocumentPreviewPane({
     retryKey
   );
 
+  const {
+    zoom,
+    zoomIn,
+    zoomOut,
+    resetZoom: fitToScreen,
+    captureFocalPoint,
+    resetScrollRef,
+    isPanning,
+  } = useDocumentZoomPan({
+    scrollRef,
+    layoutDeps: [rotation, containerSize.w, containerSize.h, pages.length, imgNatural],
+  });
+
   // Reset per-document state on document change (Default zoom = 100%)
   useEffect(() => {
-    setZoom(1.0);
+    resetScrollRef.current = true;
+    fitToScreen();
     setRotation(0);
     setCurrentPage(1);
     setImgError(false);
     setImgNatural(null);
-    pendingScrollRatioYRef.current = null;
-    resetScrollOnNextLayoutRef.current = true;
     if (scrollRef.current) {
       scrollRef.current.scrollTop = 0;
       scrollRef.current.scrollLeft = 0;
@@ -183,43 +188,12 @@ export function DocumentPreviewPane({
   }
 
   const fitScale = Math.min(containerSize.w / docBaseW, containerSize.h / docBaseH);
-  const maxWidthScale = containerSize.w / docBaseW;
-  const effectiveScale = Math.max(0.1, Math.min(maxWidthScale, fitScale * zoom));
-
-  const captureVerticalFocalPoint = useCallback(() => {
-    const el = scrollRef.current;
-    if (!el || el.scrollHeight <= 0) return;
-    pendingScrollRatioYRef.current = (el.scrollTop + el.clientHeight / 2) / el.scrollHeight;
-  }, []);
-
-  const fitToScreen = useCallback(() => {
-    resetScrollOnNextLayoutRef.current = true;
-    pendingScrollRatioYRef.current = null;
-    setZoom(1.0);
-  }, []);
-
-  const zoomIn = useCallback(() => {
-    captureVerticalFocalPoint();
-    setZoom((z) => {
-      const next = ZOOM_STEPS.find((s) => s > z + 0.001);
-      return next ?? MAX_ZOOM;
-    });
-  }, [captureVerticalFocalPoint]);
-
-  const zoomOut = useCallback(() => {
-    captureVerticalFocalPoint();
-    setZoom((z) => {
-      for (let i = ZOOM_STEPS.length - 1; i >= 0; i--) {
-        if (ZOOM_STEPS[i] < z - 0.001) return ZOOM_STEPS[i];
-      }
-      return MIN_ZOOM;
-    });
-  }, [captureVerticalFocalPoint]);
+  const effectiveScale = Math.max(0.1, fitScale * zoom);
 
   const rotate = useCallback(() => {
-    captureVerticalFocalPoint();
+    captureFocalPoint();
     setRotation((r) => (r + 90) % 360);
-  }, [captureVerticalFocalPoint]);
+  }, [captureFocalPoint]);
 
   const registerPageRef = useCallback((pageNum: number, el: HTMLDivElement | null) => {
     if (el) pageRefs.current.set(pageNum, el);
@@ -263,30 +237,6 @@ export function DocumentPreviewPane({
     prevPage,
     nextPage,
   ]);
-
-  // Clamp and restore vertical scroll position synchronously after zoom/rotation/resize
-  useLayoutEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-
-    el.scrollLeft = 0;
-
-    if (resetScrollOnNextLayoutRef.current) {
-      resetScrollOnNextLayoutRef.current = false;
-      el.scrollTop = 0;
-      return;
-    }
-
-    const maxT = Math.max(0, el.scrollHeight - el.clientHeight);
-    const ratioY = pendingScrollRatioYRef.current;
-    if (ratioY !== null) {
-      pendingScrollRatioYRef.current = null;
-      const nextT = ratioY * el.scrollHeight - el.clientHeight / 2;
-      el.scrollTop = Math.max(0, Math.min(maxT, nextT));
-    } else if (el.scrollTop > maxT) {
-      el.scrollTop = maxT;
-    }
-  }, [zoom, rotation, containerSize.w, containerSize.h, pages.length, imgNatural]);
 
   // Track visible page while scrolling
   useEffect(() => {
@@ -353,7 +303,7 @@ export function DocumentPreviewPane({
           <button
             type="button"
             onClick={zoomOut}
-            disabled={zoom <= MIN_ZOOM}
+            disabled={zoom <= DOC_MIN_ZOOM}
             title={pt("documents.zoom_out")}
             className="p-1.5 rounded-lg hover:bg-gray-100 disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
           >
@@ -367,7 +317,7 @@ export function DocumentPreviewPane({
           <button
             type="button"
             onClick={zoomIn}
-            disabled={zoom >= MAX_ZOOM}
+            disabled={zoom >= DOC_MAX_ZOOM}
             title={pt("documents.zoom_in")}
             className="p-1.5 rounded-lg hover:bg-gray-100 disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
           >
@@ -378,15 +328,15 @@ export function DocumentPreviewPane({
             type="button"
             onClick={fitToScreen}
             title={pt("documents.fit_to_screen_0")}
+            aria-label={pt("documents.fit_to_screen_0")}
             className={cn(
-              "inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer",
+              "p-1.5 rounded-lg transition-colors cursor-pointer",
               zoom === 1.0
                 ? "bg-[#FDF2EE] text-[#D95B2F]"
                 : "hover:bg-gray-100 text-gray-700"
             )}
           >
-            <Maximize size={13} />
-            {!compactToolbar && <span>{pt("documents.fit")}</span>}
+            <Maximize size={15} />
           </button>
 
           <button
@@ -436,7 +386,13 @@ export function DocumentPreviewPane({
           />
         )}
 
-        <div ref={scrollRef} className="flex-1 min-w-0 min-h-0 overflow-y-auto overflow-x-hidden p-4">
+        <div
+          ref={scrollRef}
+          className={cn(
+            "flex-1 min-w-0 min-h-0 overflow-auto p-4 touch-pan-x touch-pan-y",
+            isPanning ? "cursor-grabbing select-none" : zoom > 1.001 ? "cursor-grab" : ""
+          )}
+        >
           {detectingType ? (
             <div className="w-full h-full flex flex-col items-center justify-center gap-2.5 text-gray-300">
               <Loader2 size={28} className="animate-spin text-[#D95B2F]" />
@@ -491,7 +447,7 @@ export function DocumentPreviewPane({
                 </div>
               </div>
             ) : (
-              <div className="w-full min-h-full flex flex-col items-center gap-5 pb-6">
+              <div className="min-w-full w-max min-h-full mx-auto flex flex-col items-center gap-5 pb-6">
                 {pages.map((p) => (
                   <PdfCanvasPage
                     key={p.pageNum}
@@ -523,7 +479,7 @@ export function DocumentPreviewPane({
                   <RefreshCw size={13} />{" "}{pt("portal.retry")}</button>
               </div>
             ) : (
-              <div className="w-full min-h-full flex items-center justify-center relative">
+              <div className="min-w-full w-max min-h-full mx-auto flex items-center justify-center relative">
                 {imgLoading && (
                   <div className="absolute inset-0 flex items-center justify-center">
                     <Loader2 size={28} className="animate-spin text-[#D95B2F]" />
@@ -535,7 +491,7 @@ export function DocumentPreviewPane({
                       ? { width: imgBoxW, height: imgBoxH }
                       : undefined
                   }
-                  className="relative flex items-center justify-center shrink-0 max-w-full"
+                  className="relative flex items-center justify-center shrink-0"
                 >
                   <img
                     ref={imgRef}

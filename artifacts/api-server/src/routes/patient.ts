@@ -10,6 +10,7 @@ import {
   verifyPatientSession, hashPassword, verifyPassword,
 } from "../lib/patient-auth";
 import { sendMagicLink, sendPasswordResetEmail, sendProfileEmailOtp, sendProfilePhoneOtp, sendEmailChangeNotification, sendAppointmentAckEmail, sendAppointmentEventEmail, sendOnlineRescheduleConfirmedEmail } from "../lib/email";
+import { resolvePatientOnlineTimings } from "../lib/online-session-timings";
 import { sendMobileOtp, deliverMobileLoginOtp } from "../lib/sms";
 import { getOpenWaStatus } from "../lib/openwa-client";
 import { sendWhatsAppNotification } from "../services/whatsapp/whatsapp.service";
@@ -42,6 +43,7 @@ import { verifyRecaptcha } from "../lib/recaptcha";
 import { validateDonationAmount } from "../lib/donation-validation";
 import { normalizeDonationMessage, matchesDonationSubmission } from "../lib/donation-submission";
 import { computeNextDailyToken, formatToken } from "../lib/token-utils";
+import { lookupPostalCode } from "../lib/postal-lookup";
 import { parseTimeString, generateTimeSlots } from "./availability";
 import { ObjectStorageService } from "../lib/objectStorage";
 import { logAuditEvent, maskEmail, computeFieldChanges } from "../lib/audit-logger";
@@ -53,7 +55,13 @@ let dobColumnReadyPromise: Promise<void> | null = null;
 function ensurePatientDobColumn(): Promise<void> {
   if (!dobColumnReadyPromise) {
     dobColumnReadyPromise = pool
-      .query(`ALTER TABLE patients ADD COLUMN IF NOT EXISTS date_of_birth VARCHAR(10);`)
+      .query(`
+        ALTER TABLE patients ADD COLUMN IF NOT EXISTS date_of_birth VARCHAR(10);
+        ALTER TABLE patients ADD COLUMN IF NOT EXISTS country VARCHAR(120);
+        ALTER TABLE patients ADD COLUMN IF NOT EXISTS state VARCHAR(120);
+        ALTER TABLE patients ADD COLUMN IF NOT EXISTS city VARCHAR(120);
+        ALTER TABLE patients ADD COLUMN IF NOT EXISTS postal_code VARCHAR(20);
+      `)
       .then(() => undefined)
       .catch((err) => {
         dobColumnReadyPromise = null;
@@ -193,6 +201,10 @@ function serializePatient(p: any) {
     gender: p.gender ?? null,
     email: p.email,
     phone: p.phone,
+    country: p.country ?? null,
+    state: p.state ?? null,
+    city: p.city ?? null,
+    postalCode: p.postalCode ?? null,
     address: p.address ?? null,
     avatarUrl: p.avatarUrl,
     emailVerified: p.emailVerified,
@@ -254,12 +266,24 @@ export function getFrontendUrl(req: any) {
   return "https://demo.susrutahospital.com";
 }
 
+// ── Postal / PIN Code Lookup ───────────────────────────────────
+router.get("/location/postal-lookup", async (req, res) => {
+  const postalCode = typeof req.query.postalCode === "string" ? req.query.postalCode : "";
+  const countryCode = typeof req.query.countryCode === "string" ? req.query.countryCode : undefined;
+  const result = await lookupPostalCode(postalCode, countryCode);
+  res.json(result);
+});
+
 // ── Register ───────────────────────────────────────────────────
 const RegisterBody = z.object({
   name: z.string().trim().min(2).max(100),
   dateOfBirth: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, "Please enter a valid date of birth."),
   gender: z.string().trim().min(1),
-  address: z.string().trim().min(1, "Address is required"),
+  country: z.string().trim().min(1, "Country is required").max(120),
+  state: z.string().trim().min(1, "State / Province is required").max(120),
+  city: z.string().trim().min(1, "City is required").max(120),
+  postalCode: z.string().trim().max(20).optional().or(z.literal("")),
+  address: z.string().trim().max(500).optional().or(z.literal("")),
   email: z.string().trim().min(1),
   phone: z.string().trim().min(1),
   countryCode: z.string().trim().min(1),
@@ -272,11 +296,11 @@ router.post("/auth/register", verifyRecaptcha("patient_register"), async (req, r
   if (!parsed.success) {
     res.status(400).json({
       error: "validation_error",
-      message: "Name, date of birth, gender, address, email, country, phone number, and a password (min 6 chars) are required.",
+      message: "Name, date of birth, gender, country, state, city, email, phone number, and a password (min 6 chars) are required.",
     });
     return;
   }
-  const { name, dateOfBirth, gender, address, password } = parsed.data;
+  const { name, dateOfBirth, gender, country, state, city, postalCode, address, password } = parsed.data;
   const age = calculateAgeFromDob(dateOfBirth);
   if (age === null) {
     res.status(400).json({ error: "validation_error", message: "Please enter a valid date of birth." });
@@ -329,7 +353,11 @@ router.post("/auth/register", verifyRecaptcha("patient_register"), async (req, r
     dateOfBirth,
     age,
     gender,
-    address,
+    country,
+    state,
+    city,
+    postalCode: postalCode || null,
+    address: address || null,
     email,
     phone,
     passwordHash,
@@ -1349,11 +1377,11 @@ router.patch("/profile/name", requirePatient, async (req: any, res) => {
   res.json({ success: true, message: "Full name updated successfully!", patient: serializePatient(updated) });
 });
 
-// ── Profile: Update Date of Birth, Gender & Address ───────────
+// ── Profile: Update Date of Birth, Gender & Address Details ────
 router.patch("/profile/details", requirePatient, async (req: any, res) => {
   try {
     await ensurePatientDobColumn();
-    const { dateOfBirth, gender, address } = req.body;
+    const { dateOfBirth, gender, postalCode, country, state, city, address } = req.body;
     const updates: any = {};
     if (dateOfBirth !== undefined && dateOfBirth !== null && dateOfBirth !== "") {
       if (typeof dateOfBirth !== "string") {
@@ -1375,12 +1403,46 @@ router.patch("/profile/details", requirePatient, async (req: any, res) => {
       }
       updates.gender = gender.trim();
     }
-    if (address !== undefined && address !== null && address !== "") {
-      if (typeof address !== "string" || address.trim().length === 0) {
-        res.status(400).json({ error: "validation_error", message: "Address cannot be empty." });
+    if (postalCode !== undefined) {
+      if (postalCode === null || (typeof postalCode === "string" && postalCode.trim() === "")) {
+        updates.postalCode = null;
+      } else if (typeof postalCode !== "string" || postalCode.trim().length > 20) {
+        res.status(400).json({ error: "validation_error", message: "PIN Code / ZIP Code must be 20 characters or less." });
+        return;
+      } else {
+        updates.postalCode = postalCode.trim();
+      }
+    }
+    if (country !== undefined && country !== null) {
+      if (typeof country !== "string" || country.trim().length === 0 || country.trim().length > 120) {
+        res.status(400).json({ error: "validation_error", message: "Please select or enter a valid country." });
         return;
       }
-      updates.address = address.trim();
+      updates.country = country.trim();
+    }
+    if (state !== undefined && state !== null) {
+      if (typeof state !== "string" || state.trim().length === 0 || state.trim().length > 120) {
+        res.status(400).json({ error: "validation_error", message: "Please select or enter a valid state / province." });
+        return;
+      }
+      updates.state = state.trim();
+    }
+    if (city !== undefined && city !== null) {
+      if (typeof city !== "string" || city.trim().length === 0 || city.trim().length > 120) {
+        res.status(400).json({ error: "validation_error", message: "Please select or enter a valid city." });
+        return;
+      }
+      updates.city = city.trim();
+    }
+    if (address !== undefined) {
+      if (address === null || (typeof address === "string" && address.trim() === "")) {
+        updates.address = null;
+      } else if (typeof address !== "string" || address.trim().length > 500) {
+        res.status(400).json({ error: "validation_error", message: "Full address must be 500 characters or less." });
+        return;
+      } else {
+        updates.address = address.trim();
+      }
     }
     if (Object.keys(updates).length === 0) {
       res.status(400).json({ error: "validation_error", message: "Nothing to update." });
@@ -1393,7 +1455,7 @@ router.patch("/profile/details", requirePatient, async (req: any, res) => {
         .where(eq(patientsTable.id, req.patient.id))
         .returning();
 
-      const changes = computeFieldChanges(req.patient, row, ["dateOfBirth", "age", "gender", "address"]);
+      const changes = computeFieldChanges(req.patient, row, ["dateOfBirth", "age", "gender", "postalCode", "country", "state", "city", "address"]);
       res.locals.auditLogged = true;
       await logAuditEvent(
         {
@@ -1467,13 +1529,17 @@ router.patch("/profile/avatar", requirePatient, async (req: any, res) => {
 // ── Profile: Update Address ────────────────────────────────────
 router.patch("/profile/address", requirePatient, async (req: any, res) => {
   const { address } = req.body;
-  if (!address || typeof address !== "string" || address.trim().length === 0) {
-    res.status(400).json({ error: "validation_error", message: "Address is required." });
+  if (address !== null && address !== undefined && typeof address !== "string") {
+    res.status(400).json({ error: "validation_error", message: "Invalid address." });
     return;
   }
-  const trimmedAddress = address.trim();
+  const trimmedAddress = typeof address === "string" ? address.trim() : "";
+  if (trimmedAddress.length > 500) {
+    res.status(400).json({ error: "validation_error", message: "Full address must be 500 characters or less." });
+    return;
+  }
   const [updated] = await db.update(patientsTable)
-    .set({ address: trimmedAddress })
+    .set({ address: trimmedAddress || null })
     .where(eq(patientsTable.id, req.patient.id))
     .returning();
 
@@ -2464,12 +2530,13 @@ async function handleOnlineRescheduleChoice(req: any, res: any, patient: any, id
   // Send ONE confirmation email to patient
   if (patient.email && patient.email.includes("@")) {
     try {
+      const rescheduleTimings = await resolvePatientOnlineTimings(targetSlot, updatedAppt.schedulingType);
       await sendOnlineRescheduleConfirmedEmail({
         to: patient.email,
         patientName: patient.name,
         slotDate: targetSlot.date,
-        startTime: targetSlot.startTime,
-        endTime: targetSlot.endTime,
+        startTime: rescheduleTimings.startTime,
+        endTime: rescheduleTimings.endTime,
       });
     } catch (emailErr) {
       console.error("[email] Failed to send reschedule confirmation email:", emailErr);

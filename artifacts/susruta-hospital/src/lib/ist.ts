@@ -1,4 +1,4 @@
-import { patientLocale } from './patient-i18n';
+import { patientLocale, patientLanguage } from './patient-i18n';
 const TZ = "Asia/Kolkata";
 
 /** User's local IANA timezone from the browser */
@@ -54,9 +54,15 @@ export function todayIST(): string {
 /** Format a date-only string (YYYY-MM-DD) for display in IST locale */
 export function fmtDate(
   d: string,
-  opts: Intl.DateTimeFormatOptions = { weekday: "short", day: "numeric", month: "short", year: "numeric" }
+  opts?: Intl.DateTimeFormatOptions
 ): string {
-  return new Date(d + "T00:00:00+05:30").toLocaleDateString(patientLocale('en-IN'), { timeZone: TZ, ...opts });
+  const defaultOpts: Intl.DateTimeFormatOptions = {
+    weekday: "short",
+    day: "numeric",
+    month: patientLanguage() === "te" ? "long" : "short",
+    year: "numeric",
+  };
+  return new Date(d + "T00:00:00+05:30").toLocaleDateString(patientLocale('en-IN'), { timeZone: TZ, ...(opts ?? defaultOpts) });
 }
 
 /** Format a UTC ISO timestamp for donation display in Asia/Kolkata locale */
@@ -67,7 +73,7 @@ export function fmtDonationDateTime(iso: string | Date | null | undefined): stri
   return d.toLocaleDateString(patientLocale('en-IN'), {
     timeZone: TZ,
     day: "numeric",
-    month: "short",
+    month: patientLanguage() === "te" ? "long" : "short",
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
@@ -93,9 +99,13 @@ export function fmtTimeIST(
 /** Format a UTC timestamp — date only — in IST */
 export function fmtDateFromTs(
   ts: string | Date,
-  opts: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" }
+  opts?: Intl.DateTimeFormatOptions
 ): string {
-  return new Date(ts).toLocaleDateString(patientLocale('en-IN'), { timeZone: TZ, ...opts });
+  const defaultOpts: Intl.DateTimeFormatOptions = {
+    day: "numeric",
+    month: patientLanguage() === "te" ? "long" : "short",
+  };
+  return new Date(ts).toLocaleDateString(patientLocale('en-IN'), { timeZone: TZ, ...(opts ?? defaultOpts) });
 }
 
 /** Current time in IST in minutes from midnight (0 - 1439) */

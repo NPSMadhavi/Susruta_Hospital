@@ -8,6 +8,9 @@
 
 export {
   getSmtpConfig,
+  resolveSmtpConfig,
+  encryptSmtpPassword,
+  decryptSmtpPassword,
   getBaseUrl,
   getLogoUrl,
   getEmblemUrl,

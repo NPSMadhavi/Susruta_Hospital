@@ -1,12 +1,14 @@
 import { patientError } from '@/lib/patient-feedback';
-import { patientLocale, pt, patientText, usePatientLanguage } from "@/lib/patient-i18n";
+import { patientLocale, patientLanguage, pt, patientText, usePatientLanguage } from "@/lib/patient-i18n";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import {
   User, Mail, Phone, Hash, Pencil, CheckCircle2, AlertCircle,
   Loader2, ShieldCheck, X, RotateCcw, KeyRound, MapPin, Download, AlertTriangle, Clock,
-  Calendar, Settings, Shield, Trash2, Camera
+  Calendar, Settings, Shield, Trash2, Camera, Globe, Building2
 } from "lucide-react";
+import { Country, State, City } from "country-state-city";
+import { SearchableCombobox } from "@/components/SearchableCombobox";
 import { InputOTP, InputOTPGroup, InputOTPSlot, InputOTPSeparator } from "@/components/ui/input-otp";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useScrollLock } from "@/hooks/use-scroll-lock";
@@ -27,6 +29,10 @@ export interface PatientProfileData {
   dateOfBirth?: string | null;
   age?: number | null;
   gender?: string | null;
+  country?: string | null;
+  state?: string | null;
+  city?: string | null;
+  postalCode?: string | null;
   address?: string | null;
   avatarUrl?: string | null;
   email: string;
@@ -180,11 +186,60 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
   const [savingGender, setSavingGender] = useState(false);
   const [genderError, setGenderError] = useState("");
 
+  const [editPostalCodeModal, setEditPostalCodeModal] = useState(false);
+  const [postalCodeInput, setPostalCodeInput] = useState(patient.postalCode || "");
+  const [savingPostalCode, setSavingPostalCode] = useState(false);
+  const [postalCodeError, setPostalCodeError] = useState("");
+
+  const [editCountryModal, setEditCountryModal] = useState(false);
+  const [countryInput, setCountryInput] = useState(patient.country || "");
+  const [savingCountry, setSavingCountry] = useState(false);
+  const [countryError, setCountryError] = useState("");
+
+  const [editStateModal, setEditStateModal] = useState(false);
+  const [stateInput, setStateInput] = useState(patient.state || "");
+  const [savingState, setSavingState] = useState(false);
+  const [stateError, setStateError] = useState("");
+
+  const [editCityModal, setEditCityModal] = useState(false);
+  const [cityInput, setCityInput] = useState(patient.city || "");
+  const [savingCity, setSavingCity] = useState(false);
+  const [cityError, setCityError] = useState("");
+
   const [editAddressModal, setEditAddressModal] = useState(false);
   const [addressInput, setAddressInput] = useState(patient.address || "");
   const [savingAddress, setSavingAddress] = useState(false);
   const [addressError, setAddressError] = useState("");
   const [addressSuccess, setAddressSuccess] = useState("");
+
+  const allCountries = useMemo(() => Country.getAllCountries(), []);
+  const countryOptions = useMemo(
+    () => allCountries.map((c) => ({ value: c.name, label: c.name })),
+    [allCountries],
+  );
+  const matchedCountryObj = useMemo(
+    () => allCountries.find((c) => c.name.toLowerCase() === (patient.country || "").trim().toLowerCase()) || null,
+    [allCountries, patient.country],
+  );
+  const statesForPatientCountry = useMemo(
+    () => (matchedCountryObj ? State.getStatesOfCountry(matchedCountryObj.isoCode) : []),
+    [matchedCountryObj],
+  );
+  const stateOptions = useMemo(
+    () => statesForPatientCountry.map((s) => ({ value: s.name, label: s.name })),
+    [statesForPatientCountry],
+  );
+  const matchedStateObj = useMemo(
+    () => statesForPatientCountry.find((s) => s.name.toLowerCase() === (patient.state || "").trim().toLowerCase()) || null,
+    [statesForPatientCountry, patient.state],
+  );
+  const cityOptions = useMemo(() => {
+    if (!matchedCountryObj || !matchedStateObj) return [];
+    return City.getCitiesOfState(matchedCountryObj.isoCode, matchedStateObj.isoCode).map((ci) => ({
+      value: ci.name,
+      label: ci.name,
+    }));
+  }, [matchedCountryObj, matchedStateObj]);
 
   const [detailsSuccess, setDetailsSuccess] = useState("");
 
@@ -244,6 +299,10 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
     editNameModal ||
     editDobModal ||
     editGenderModal ||
+    editPostalCodeModal ||
+    editCountryModal ||
+    editStateModal ||
+    editCityModal ||
     editAddressModal ||
     showEmailModal ||
     showPhoneModal ||
@@ -279,6 +338,22 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
   useEffect(() => {
     if (!editGenderModal) setGenderInput(patient.gender || "");
   }, [patient.gender, editGenderModal]);
+
+  useEffect(() => {
+    if (!editPostalCodeModal) setPostalCodeInput(patient.postalCode || "");
+  }, [patient.postalCode, editPostalCodeModal]);
+
+  useEffect(() => {
+    if (!editCountryModal) setCountryInput(patient.country || "");
+  }, [patient.country, editCountryModal]);
+
+  useEffect(() => {
+    if (!editStateModal) setStateInput(patient.state || "");
+  }, [patient.state, editStateModal]);
+
+  useEffect(() => {
+    if (!editCityModal) setCityInput(patient.city || "");
+  }, [patient.city, editCityModal]);
 
   useEffect(() => {
     if (!editAddressModal) setAddressInput(patient.address || "");
@@ -345,7 +420,11 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
     const [y, m, d] = dob.split("-").map(Number);
     const dt = new Date(y, m - 1, d);
     if (isNaN(dt.getTime())) return dob;
-    return dt.toLocaleDateString(patientLocale("en-IN"), { day: "2-digit", month: "short", year: "numeric" });
+    return dt.toLocaleDateString(patientLocale("en-IN"), {
+      day: "2-digit",
+      month: patientLanguage() === "te" ? "long" : "short",
+      year: "numeric",
+    });
   }
 
   const computedAge = patient.dateOfBirth ? calculateAgeFromDob(patient.dateOfBirth) : (patient.age ?? null);
@@ -398,18 +477,110 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
     }
   }
 
+  // Save PIN Code / ZIP Code
+  async function handleSavePostalCode() {
+    setPostalCodeError("");
+    const trimmed = postalCodeInput.trim();
+    if (trimmed.length > 20) {
+      setPostalCodeError(pt("public.postal_code_must_be_20_characters_or_less"));
+      return;
+    }
+    setSavingPostalCode(true);
+    try {
+      const res = await patientApi.updateDetails({ postalCode: trimmed || null });
+      if (res.patient) {
+        onPatientUpdate(res.patient);
+        toast({ title: pt("profile.postal_code_updated_successfully") });
+        setEditPostalCodeModal(false);
+      }
+    } catch (err: any) {
+      setPostalCodeError(patientError(err?.message || pt("public.failed_to_update_postal_code_please_try_again"), err));
+    } finally {
+      setSavingPostalCode(false);
+    }
+  }
+
+  // Save Country
+  async function handleSaveCountry() {
+    setCountryError("");
+    const trimmed = countryInput.trim();
+    if (!trimmed) {
+      setCountryError(pt("public.please_select_your_country"));
+      return;
+    }
+    setSavingCountry(true);
+    try {
+      const res = await patientApi.updateDetails({ country: trimmed });
+      if (res.patient) {
+        onPatientUpdate(res.patient);
+        toast({ title: pt("profile.country_updated_successfully") });
+        setEditCountryModal(false);
+      }
+    } catch (err: any) {
+      setCountryError(patientError(err?.message || pt("public.failed_to_update_country_please_try_again"), err));
+    } finally {
+      setSavingCountry(false);
+    }
+  }
+
+  // Save State / Province
+  async function handleSaveState() {
+    setStateError("");
+    const trimmed = stateInput.trim();
+    if (!trimmed) {
+      setStateError(pt("public.please_select_or_enter_your_state_province"));
+      return;
+    }
+    setSavingState(true);
+    try {
+      const res = await patientApi.updateDetails({ state: trimmed });
+      if (res.patient) {
+        onPatientUpdate(res.patient);
+        toast({ title: pt("profile.state_province_updated_successfully") });
+        setEditStateModal(false);
+      }
+    } catch (err: any) {
+      setStateError(patientError(err?.message || pt("public.failed_to_update_state_province_please_try_again"), err));
+    } finally {
+      setSavingState(false);
+    }
+  }
+
+  // Save City
+  async function handleSaveCity() {
+    setCityError("");
+    const trimmed = cityInput.trim();
+    if (!trimmed) {
+      setCityError(pt("public.please_select_or_enter_your_city"));
+      return;
+    }
+    setSavingCity(true);
+    try {
+      const res = await patientApi.updateDetails({ city: trimmed });
+      if (res.patient) {
+        onPatientUpdate(res.patient);
+        toast({ title: pt("profile.city_updated_successfully") });
+        setEditCityModal(false);
+      }
+    } catch (err: any) {
+      setCityError(patientError(err?.message || pt("public.failed_to_update_city_please_try_again"), err));
+    } finally {
+      setSavingCity(false);
+    }
+  }
+
   // Save Address
   async function handleSaveAddress() {
     setAddressError("");
     setAddressSuccess("");
     const trimmed = addressInput.trim();
-    if (!trimmed) {
-      setAddressError("Please enter your address.");
+    if (trimmed.length > 500) {
+      setAddressError("Full address must be 500 characters or less.");
       return;
     }
     setSavingAddress(true);
     try {
-      const res = await patientApi.updateAddress(trimmed);
+      const res = await patientApi.updateDetails({ address: trimmed || null });
       if (res.patient) {
         onPatientUpdate(res.patient);
         toast({ title: pt("profile.address_updated_successfully") });
@@ -1021,7 +1192,151 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
               </div>
             </div>
 
-            {/* 4. Address */}
+            {/* 5. PIN Code / ZIP Code */}
+            <div className="py-3.5">
+              <div className="flex items-start gap-3">
+                <div className="w-8 h-8 rounded-xl bg-slate-100 flex items-center justify-center text-slate-500 shrink-0 mt-0.5">
+                  <MapPin size={16} />
+                </div>
+
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-gray-500">{pt("profile.postal_code")}</span>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPostalCodeInput(patient.postalCode || "");
+                        setPostalCodeError("");
+                        setEditPostalCodeModal(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-bold text-[#D95B2F] bg-[#FFF2EC] border border-[#FCD9C8] hover:bg-[#FEE5D8] transition-colors shrink-0 active:scale-95 cursor-pointer font-sans"
+                    >
+                      <Pencil size={12} />{pt("profile.edit")}</button>
+                  </div>
+
+                  <p className="mt-1">
+                    <span className="font-bold text-sm text-gray-900 break-words">
+                      {patient.postalCode && patient.postalCode.trim() ? (
+                        patient.postalCode.trim()
+                      ) : (
+                        <span className="text-gray-400 font-normal italic">{pt("profile.not_provided")}</span>
+                      )}
+                    </span>
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* 6. Country */}
+            <div className="py-3.5">
+              <div className="flex items-start gap-3">
+                <div className="w-8 h-8 rounded-xl bg-slate-100 flex items-center justify-center text-slate-500 shrink-0 mt-0.5">
+                  <Globe size={16} />
+                </div>
+
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-gray-500">{pt("profile.country")}</span>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCountryInput(patient.country || "");
+                        setCountryError("");
+                        setEditCountryModal(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-bold text-[#D95B2F] bg-[#FFF2EC] border border-[#FCD9C8] hover:bg-[#FEE5D8] transition-colors shrink-0 active:scale-95 cursor-pointer font-sans"
+                    >
+                      <Pencil size={12} />{pt("profile.edit")}</button>
+                  </div>
+
+                  <p className="mt-1">
+                    <span className="font-bold text-sm text-gray-900 break-words">
+                      {patient.country && patient.country.trim() ? (
+                        patient.country.trim()
+                      ) : (
+                        <span className="text-gray-400 font-normal italic">{pt("profile.not_provided")}</span>
+                      )}
+                    </span>
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* 7. State / Province */}
+            <div className="py-3.5">
+              <div className="flex items-start gap-3">
+                <div className="w-8 h-8 rounded-xl bg-slate-100 flex items-center justify-center text-slate-500 shrink-0 mt-0.5">
+                  <MapPin size={16} />
+                </div>
+
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-gray-500">{pt("profile.state_province")}</span>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStateInput(patient.state || "");
+                        setStateError("");
+                        setEditStateModal(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-bold text-[#D95B2F] bg-[#FFF2EC] border border-[#FCD9C8] hover:bg-[#FEE5D8] transition-colors shrink-0 active:scale-95 cursor-pointer font-sans"
+                    >
+                      <Pencil size={12} />{pt("profile.edit")}</button>
+                  </div>
+
+                  <p className="mt-1">
+                    <span className="font-bold text-sm text-gray-900 break-words">
+                      {patient.state && patient.state.trim() ? (
+                        patient.state.trim()
+                      ) : (
+                        <span className="text-gray-400 font-normal italic">{pt("profile.not_provided")}</span>
+                      )}
+                    </span>
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* 8. City */}
+            <div className="py-3.5">
+              <div className="flex items-start gap-3">
+                <div className="w-8 h-8 rounded-xl bg-slate-100 flex items-center justify-center text-slate-500 shrink-0 mt-0.5">
+                  <Building2 size={16} />
+                </div>
+
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-gray-500">{pt("profile.city")}</span>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCityInput(patient.city || "");
+                        setCityError("");
+                        setEditCityModal(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-bold text-[#D95B2F] bg-[#FFF2EC] border border-[#FCD9C8] hover:bg-[#FEE5D8] transition-colors shrink-0 active:scale-95 cursor-pointer font-sans"
+                    >
+                      <Pencil size={12} />{pt("profile.edit")}</button>
+                  </div>
+
+                  <p className="mt-1">
+                    <span className="font-bold text-sm text-gray-900 break-words">
+                      {patient.city && patient.city.trim() ? (
+                        patient.city.trim()
+                      ) : (
+                        <span className="text-gray-400 font-normal italic">{pt("profile.not_provided")}</span>
+                      )}
+                    </span>
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* 9. Full Address */}
             <div className="py-3.5 last:pb-0">
               <div className="flex items-start gap-3">
                 <div className="w-8 h-8 rounded-xl bg-slate-100 flex items-center justify-center text-slate-500 shrink-0 mt-0.5">
@@ -1030,7 +1345,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
 
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-gray-500">{pt("contact.address")}</span>
+                    <span className="text-xs font-semibold text-gray-500">{pt("profile.full_address")}</span>
 
                     <button
                       type="button"
@@ -1394,6 +1709,202 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
         </DialogContent>
       </Dialog>
 
+      {/* ── EDIT PIN CODE / ZIP CODE MODAL ── */}
+      <Dialog open={editPostalCodeModal} onOpenChange={setEditPostalCodeModal}>
+        <DialogContent className="max-w-md rounded-3xl bg-white p-6 font-sans border-0 shadow-2xl">
+          <div className="space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-orange-100 flex items-center justify-center text-[#D95B2F] shrink-0">
+                <MapPin size={20} />
+              </div>
+              <div>
+                <DialogTitle className="text-lg font-bold text-gray-900" style={{ fontFamily: "'DM Sans'"}}>{pt("profile.edit_postal_code")}</DialogTitle>
+                <DialogDescription className="text-xs text-gray-500">{pt("profile.update_your_postal_code")}</DialogDescription>
+              </div>
+            </div>
+
+            <div className="space-y-2 pt-2">
+              <label className="text-xs font-bold text-gray-600 block">{pt("profile.postal_code")}</label>
+              <input
+                type="text"
+                value={postalCodeInput}
+                onChange={(e) => setPostalCodeInput(e.target.value)}
+                placeholder={pt("profile.postal_code_placeholder")}
+                maxLength={20}
+                className="w-full px-4 py-2.5 bg-white border border-gray-300 rounded-xl text-sm font-semibold text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#D95B2F]/20 focus:border-[#D95B2F] transition-all"
+              />
+              {postalCodeError && (
+                <p className="text-xs font-medium text-red-600 flex items-center gap-1.5">
+                  <AlertCircle size={13} /> {patientText(postalCodeError)}
+                </p>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-3">
+              <button
+                type="button"
+                onClick={() => setEditPostalCodeModal(false)}
+                className="px-4 py-2.5 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-100 transition-colors"
+              >{pt("btn.cancel")}</button>
+              <button
+                type="button"
+                onClick={handleSavePostalCode}
+                disabled={savingPostalCode}
+                className="px-5 py-2.5 rounded-xl bg-[#D95B2F] hover:bg-[#C84F27] text-xs font-bold text-white transition-colors flex items-center gap-1.5 shadow-sm active:scale-95 disabled:opacity-50"
+              >
+                {savingPostalCode ? <Loader2 size={13} className="animate-spin" /> : null}{pt("profile.save")}</button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── EDIT COUNTRY MODAL ── */}
+      <Dialog open={editCountryModal} onOpenChange={setEditCountryModal}>
+        <DialogContent className="max-w-md rounded-3xl bg-white p-6 font-sans border-0 shadow-2xl">
+          <div className="space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-orange-100 flex items-center justify-center text-[#D95B2F] shrink-0">
+                <Globe size={20} />
+              </div>
+              <div>
+                <DialogTitle className="text-lg font-bold text-gray-900" style={{ fontFamily: "'DM Sans'"}}>{pt("profile.edit_country")}</DialogTitle>
+                <DialogDescription className="text-xs text-gray-500">{pt("profile.update_your_country")}</DialogDescription>
+              </div>
+            </div>
+
+            <div className="space-y-2 pt-2">
+              <label className="text-xs font-bold text-gray-600 block">{pt("profile.country")}</label>
+              <SearchableCombobox
+                value={countryInput}
+                onChange={setCountryInput}
+                options={countryOptions}
+                placeholder={pt("profile.select_country")}
+                searchPlaceholder={pt("profile.search_countries")}
+                icon={<Globe size={15} />}
+              />
+              {countryError && (
+                <p className="text-xs font-medium text-red-600 flex items-center gap-1.5">
+                  <AlertCircle size={13} /> {patientText(countryError)}
+                </p>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-3">
+              <button
+                type="button"
+                onClick={() => setEditCountryModal(false)}
+                className="px-4 py-2.5 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-100 transition-colors"
+              >{pt("btn.cancel")}</button>
+              <button
+                type="button"
+                onClick={handleSaveCountry}
+                disabled={savingCountry || !countryInput.trim()}
+                className="px-5 py-2.5 rounded-xl bg-[#D95B2F] hover:bg-[#C84F27] text-xs font-bold text-white transition-colors flex items-center gap-1.5 shadow-sm active:scale-95 disabled:opacity-50"
+              >
+                {savingCountry ? <Loader2 size={13} className="animate-spin" /> : null}{pt("profile.save")}</button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── EDIT STATE / PROVINCE MODAL ── */}
+      <Dialog open={editStateModal} onOpenChange={setEditStateModal}>
+        <DialogContent className="max-w-md rounded-3xl bg-white p-6 font-sans border-0 shadow-2xl">
+          <div className="space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-orange-100 flex items-center justify-center text-[#D95B2F] shrink-0">
+                <MapPin size={20} />
+              </div>
+              <div>
+                <DialogTitle className="text-lg font-bold text-gray-900" style={{ fontFamily: "'DM Sans'"}}>{pt("profile.edit_state_province")}</DialogTitle>
+                <DialogDescription className="text-xs text-gray-500">{pt("profile.update_your_state_province")}</DialogDescription>
+              </div>
+            </div>
+
+            <div className="space-y-2 pt-2">
+              <label className="text-xs font-bold text-gray-600 block">{pt("profile.state_province")}</label>
+              <SearchableCombobox
+                value={stateInput}
+                onChange={setStateInput}
+                options={stateOptions}
+                placeholder={pt("profile.select_or_type_state")}
+                searchPlaceholder={pt("profile.search_or_type_state")}
+                creatable
+              />
+              {stateError && (
+                <p className="text-xs font-medium text-red-600 flex items-center gap-1.5">
+                  <AlertCircle size={13} /> {patientText(stateError)}
+                </p>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-3">
+              <button
+                type="button"
+                onClick={() => setEditStateModal(false)}
+                className="px-4 py-2.5 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-100 transition-colors"
+              >{pt("btn.cancel")}</button>
+              <button
+                type="button"
+                onClick={handleSaveState}
+                disabled={savingState || !stateInput.trim()}
+                className="px-5 py-2.5 rounded-xl bg-[#D95B2F] hover:bg-[#C84F27] text-xs font-bold text-white transition-colors flex items-center gap-1.5 shadow-sm active:scale-95 disabled:opacity-50"
+              >
+                {savingState ? <Loader2 size={13} className="animate-spin" /> : null}{pt("profile.save")}</button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── EDIT CITY MODAL ── */}
+      <Dialog open={editCityModal} onOpenChange={setEditCityModal}>
+        <DialogContent className="max-w-md rounded-3xl bg-white p-6 font-sans border-0 shadow-2xl">
+          <div className="space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-orange-100 flex items-center justify-center text-[#D95B2F] shrink-0">
+                <Building2 size={20} />
+              </div>
+              <div>
+                <DialogTitle className="text-lg font-bold text-gray-900" style={{ fontFamily: "'DM Sans'"}}>{pt("profile.edit_city")}</DialogTitle>
+                <DialogDescription className="text-xs text-gray-500">{pt("profile.update_your_city")}</DialogDescription>
+              </div>
+            </div>
+
+            <div className="space-y-2 pt-2">
+              <label className="text-xs font-bold text-gray-600 block">{pt("profile.city")}</label>
+              <SearchableCombobox
+                value={cityInput}
+                onChange={setCityInput}
+                options={cityOptions}
+                placeholder={pt("profile.select_or_type_city")}
+                searchPlaceholder={pt("profile.search_or_type_city")}
+                creatable
+              />
+              {cityError && (
+                <p className="text-xs font-medium text-red-600 flex items-center gap-1.5">
+                  <AlertCircle size={13} /> {patientText(cityError)}
+                </p>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-3">
+              <button
+                type="button"
+                onClick={() => setEditCityModal(false)}
+                className="px-4 py-2.5 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-100 transition-colors"
+              >{pt("btn.cancel")}</button>
+              <button
+                type="button"
+                onClick={handleSaveCity}
+                disabled={savingCity || !cityInput.trim()}
+                className="px-5 py-2.5 rounded-xl bg-[#D95B2F] hover:bg-[#C84F27] text-xs font-bold text-white transition-colors flex items-center gap-1.5 shadow-sm active:scale-95 disabled:opacity-50"
+              >
+                {savingCity ? <Loader2 size={13} className="animate-spin" /> : null}{pt("profile.save")}</button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
       {/* ── EDIT ADDRESS MODAL ── */}
       <Dialog open={editAddressModal} onOpenChange={setEditAddressModal}>
         <DialogContent className="max-w-md rounded-3xl bg-white p-6 font-sans border-0 shadow-2xl">
@@ -1409,11 +1920,14 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
             </div>
 
             <div className="space-y-2 pt-2">
-              <label className="text-xs font-bold text-gray-600 block">{pt("profile.residential_address")}</label>
+              <label className="text-xs font-bold text-gray-600 block">
+                {pt("profile.residential_address")} <span className="font-normal text-gray-400">{pt("auth.optional")}</span>
+              </label>
               <textarea
                 rows={3}
                 value={addressInput}
                 onChange={(e) => setAddressInput(e.target.value)}
+                maxLength={500}
                 placeholder={pt("profile.enter_full_address")}
                 className="w-full px-4 py-2.5 bg-white border border-gray-300 rounded-xl text-sm font-semibold text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#D95B2F]/20 focus:border-[#D95B2F] transition-all resize-none"
               />
@@ -1433,7 +1947,7 @@ export default function PatientProfile({ patient, onPatientUpdate }: PatientProf
               <button
                 type="button"
                 onClick={handleSaveAddress}
-                disabled={savingAddress || !addressInput.trim()}
+                disabled={savingAddress}
                 className="px-5 py-2.5 rounded-xl bg-[#D95B2F] hover:bg-[#C84F27] text-xs font-bold text-white transition-colors flex items-center gap-1.5 shadow-sm active:scale-95 disabled:opacity-50"
               >
                 {savingAddress ? <Loader2 size={13} className="animate-spin" /> : null}{pt("profile.save")}</button>

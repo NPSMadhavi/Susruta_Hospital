@@ -19,7 +19,21 @@ async function req(path: string, opts: RequestInit = {}, recaptchaToken?: string
 
 export const patientApi = {
   register: (
-    body: { name: string; dateOfBirth: string; gender: string; address: string; email: string; phone: string; countryCode: string; password: string; recaptchaToken?: string },
+    body: {
+      name: string;
+      dateOfBirth: string;
+      gender: string;
+      country: string;
+      state: string;
+      city: string;
+      postalCode?: string;
+      address?: string;
+      email: string;
+      phone: string;
+      countryCode: string;
+      password: string;
+      recaptchaToken?: string;
+    },
     recaptchaToken?: string
   ) =>
     req(
@@ -68,6 +82,15 @@ export const patientApi = {
       recaptchaToken || body.recaptchaToken
     ),
 
+  postalLookup: (postalCode: string, countryCode?: string): Promise<{
+    found: boolean;
+    suggestions: Array<{ countryCode: string; country: string; state: string; city: string; label: string }>;
+  }> => {
+    const params = new URLSearchParams({ postalCode });
+    if (countryCode) params.set("countryCode", countryCode);
+    return req(`/location/postal-lookup?${params.toString()}`, { method: "GET" });
+  },
+
   logout: () => req("/logout", { method: "POST" }),
 
   forgotPassword: (email: string, recaptchaToken?: string) =>
@@ -108,10 +131,10 @@ export const patientApi = {
   updateName: (name: string) =>
     req("/profile/name", { method: "PATCH", body: JSON.stringify({ name }) }),
 
-  updateDetails: (body: { dateOfBirth?: string; gender?: string; address?: string }) =>
+  updateDetails: (body: { dateOfBirth?: string; gender?: string; postalCode?: string | null; country?: string; state?: string; city?: string; address?: string | null }) =>
     req("/profile/details", { method: "PATCH", body: JSON.stringify(body) }),
 
-  updateAddress: (address: string) =>
+  updateAddress: (address: string | null) =>
     req("/profile/address", { method: "PATCH", body: JSON.stringify({ address }) }),
 
   updateAvatar: (avatarUrl: string | null) =>

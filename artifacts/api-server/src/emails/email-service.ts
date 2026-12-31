@@ -174,7 +174,9 @@ export async function sendMailSafely(opts: EmailSendOptions): Promise<EmailSendR
     });
     return { ok: true, subject: opts.subject };
   } catch (err: any) {
-    return { ok: false, error: err?.message || "Email delivery failed", subject: opts.subject };
+    const message = err?.message || "Email delivery failed";
+    console.error("[email] Failed to send email:", { subject: opts.subject, error: message });
+    return { ok: false, error: message, subject: opts.subject };
   }
 }
 

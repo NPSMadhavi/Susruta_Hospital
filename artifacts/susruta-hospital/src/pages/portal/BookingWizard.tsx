@@ -13,6 +13,7 @@ import { DotLottieReact } from "@lottiefiles/dotlottie-react";
 import successLottieUrl from "@/assets/success.lottie?url";
 import { patientApi } from "@/lib/patient-api";
 import { dualSlotTime, isSlotExceeded, isOfflineSessionExceeded, getDefaultOfflineSession } from "@/lib/ist";
+import { formatOnlineSessionRange } from "@/lib/online-session-range";
 import { MedicalDocumentUploader } from "@/components/MedicalDocumentUploader";
 import { useScrollLock } from "@/hooks/use-scroll-lock";
 import {
@@ -430,6 +431,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
   const [assignedOnlineToken, setAssignedOnlineToken] = useState<string | null>(null);
   const [assignedOnlineTokenNumber, setAssignedOnlineTokenNumber] = useState<number | null>(null);
   const [onlineSlot, setOnlineSlot] = useState<OnlineSlot | null>(null);
+  const [selectedOnlineSessionRange, setSelectedOnlineSessionRange] = useState<string>("");
   const [docs, setDocs] = useState<UploadedDoc[]>([]);
   const [uploading, setUploading] = useState(false);
   const [onlineReason, setOnlineReason] = useState("");
@@ -468,6 +470,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
     setAssignedOnlineToken(null);
     setAssignedOnlineTokenNumber(null);
     setOnlineSlot(null);
+    setSelectedOnlineSessionRange("");
     setDocs([]);
     setUploading(false);
     setOnlineReason("");
@@ -523,6 +526,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
         setSelectedOnlineSessionRecord(null);
         setSelectedOnlineSession(null);
         setOnlineSlot(null);
+        setSelectedOnlineSessionRange("");
       })
       .catch(() => setOnlineError("Failed to load slots."))
       .finally(() => setOnlineLoading(false));
@@ -1270,9 +1274,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                         {dateGroups.map(group => {
                           const availableSlots = group.slots.filter(s => !s.isBooked && !isSlotExceeded(group.date, s.startTime) && !s.isExceeded);
                           const allUnavailable = availableSlots.length === 0;
-                          const sessionTimeRange = group.slots.length > 0
-                            ? `${fmtTime(group.slots[0].startTime)} – ${fmtTime(group.slots[group.slots.length - 1].endTime)}`
-                            : "Online Session";
+                          const sessionTimeRange = formatOnlineSessionRange(group.slots, fmtTime);
                           const isSelected = Boolean(onlineSlot && onlineSlot.date === group.date);
 
                           return (
@@ -1305,6 +1307,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                                   onClick={() => {
                                     if (!allUnavailable) {
                                       setOnlineSlot(availableSlots[0]);
+                                      setSelectedOnlineSessionRange(sessionTimeRange);
                                     }
                                   }}
                                   className={`patient-session-option w-full p-3.5 sm:p-4 rounded-xl border text-left transition-all flex items-center justify-between gap-3 ${
@@ -1358,7 +1361,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
             {/* ONLINE: Docs step */}
             {wizType === "online" && onlineStep === "docs" && (
               <motion.div key="online-docs" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
-                <StepBar steps={["Choose Slot", "Documents", "Confirm"]} current={1} />
+                <StepBar steps={["Choose Session", "Documents", "Confirm"]} current={1} />
                 <p className="text-base sm:text-lg font-bold text-gray-900 mb-0.5 flex items-center gap-2">
                   <FileText size={18} className="text-[#D95B2F]" />{" "}{pt("booking.medical_documents")}</p>
 
@@ -1414,7 +1417,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
             {/* ONLINE: Confirm */}
             {wizType === "online" && onlineStep === "confirm" && (onlineSchedulingType === "TOKEN_BASED" ? Boolean((selectedOnlineSessionRecord || selectedOnlineSession) && selectedSessionDate) : Boolean(onlineSlot)) && (
               <motion.div key="online-confirm" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
-                <StepBar steps={[onlineSchedulingType === "TOKEN_BASED" ? "Choose Session" : "Choose Slot", "Documents", "Confirm"]} current={2} />
+                <StepBar steps={["Choose Session", "Documents", "Confirm"]} current={2} />
                 <p className="text-base sm:text-lg font-bold text-gray-900 mb-2.5 flex items-center gap-2">
                   <CheckCircle2 size={18} className="text-[#D95B2F]" />{" "}{pt("booking.confirm_booking")}</p>
 
@@ -1428,8 +1431,8 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                   </p>
                   <p className="text-xs sm:text-sm font-semibold text-gray-700 ml-5">
                     {onlineSchedulingType === "TOKEN_BASED"
-                      ? pt("booking.online_token_consultation_v0", {v0: patientText(selectedOnlineSessionRecord?.label || (selectedOnlineSession === "evening" ? "06:00 PM – 10:00 PM" : "10:00 AM – 01:30 PM"))})
-                      : pt("booking.v0_v1_15_mins_duration", {v0: fmtTime(onlineSlot!.startTime), v1: fmtTime(onlineSlot!.endTime)})}
+                      ? patientText(selectedOnlineSessionRecord?.label || (selectedOnlineSession === "evening" ? "06:00 PM – 10:00 PM" : "10:00 AM – 01:30 PM"))
+                      : patientText(selectedOnlineSessionRange || `${fmtTime(onlineSlot!.startTime)} – ${fmtTime(onlineSlot!.endTime)}`)}
                   </p>
                   <p className="text-[11px] sm:text-xs text-gray-500 ml-5">
                     {docs.length > 0
@@ -1502,7 +1505,7 @@ export function BookingWizard({ patient, onClose, onSuccess }: Props) {
                   ) : onlineSlot ? (
                     <>{pt("booking.at")}{" "}
                       <strong className="text-gray-800">
-                        {fmtTime(onlineSlot.startTime)} – {fmtTime(onlineSlot.endTime)}{" "}{pt("booking.15_mins")}</strong>{" "}{pt("booking.has_been_confirmed")}</>
+                        {patientText(selectedOnlineSessionRange || `${fmtTime(onlineSlot.startTime)} – ${fmtTime(onlineSlot.endTime)}`)}</strong>{" "}{pt("booking.has_been_confirmed")}</>
                   ) : null
                 }
                 onBackToDashboard={() => {

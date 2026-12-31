@@ -17,7 +17,7 @@ import {
 } from "../lib/admin-notification-center";
 import { ensureSiteSettingsAndInhouseSchema } from "../migrations/ensure_site_settings_and_inhouse_schema";
 import { deleteAllInHouseAdminSessions } from "../lib/inhouse-admin-auth";
-import { sendMagicLink, sendPasswordResetEmail, testSmtpConnection, sendDonationThankYou, sendAccountDeletionConfirmationEmail, type SmtpConfig } from "../lib/email";
+import { sendMagicLink, sendPasswordResetEmail, testSmtpConnection, sendDonationThankYou, sendAccountDeletionConfirmationEmail, encryptSmtpPassword, decryptSmtpPassword, type SmtpConfig } from "../lib/email";
 import { addDonationSseClient, broadcastDonationUpdate } from "../lib/donationSse";
 import { findExistingFile } from "../lib/prescription-service";
 import { ObjectStorageService } from "../lib/objectStorage";
@@ -226,7 +226,30 @@ router.patch("/settings", requireAdmin, async (req, res) => {
     const updates: Record<string, unknown> = {};
     for (const key of SETTINGS_FIELDS) {
       if (req.body[key] !== undefined) {
-        if (key === "smtpPass" && req.body[key] === "••••••••") continue;
+        if (key === "smtpPass") {
+          if (req.body[key] === "••••••••") continue;
+          const rawPass = typeof req.body[key] === "string" ? req.body[key].trim() : "";
+          updates[key] = rawPass ? encryptSmtpPassword(rawPass) : null;
+          continue;
+        }
+        if (key === "smtpPort") {
+          const parsedPort = parseInt(String(req.body[key]), 10);
+          if (isNaN(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
+            res.status(400).json({ error: "invalid_smtp_port", message: "SMTP port must be between 1 and 65535." });
+            return;
+          }
+          updates[key] = parsedPort;
+          continue;
+        }
+        if (key === "smtpHost" || key === "smtpUser" || key === "smtpFromName" || key === "smtpFromEmail" || key === "smtpSubscriberFrom") {
+          const val = typeof req.body[key] === "string" ? req.body[key].trim() : "";
+          if ((key === "smtpFromEmail" || key === "smtpSubscriberFrom") && val && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val)) {
+            res.status(400).json({ error: "invalid_smtp_email", message: `Invalid email address for ${key}.` });
+            return;
+          }
+          updates[key] = val || null;
+          continue;
+        }
         updates[key] = req.body[key];
       }
     }
@@ -299,6 +322,18 @@ router.patch("/settings", requireAdmin, async (req, res) => {
     updates.updatedAt = new Date();
 
     const existing = await getOrCreateSettings();
+
+    const effectiveHost = (updates.smtpHost !== undefined ? updates.smtpHost : existing.smtpHost) as string | null;
+    const effectiveUser = (updates.smtpUser !== undefined ? updates.smtpUser : existing.smtpUser) as string | null;
+    const effectivePass = (updates.smtpPass !== undefined ? updates.smtpPass : existing.smtpPass) as string | null;
+    if ((effectiveUser || effectivePass) && (!effectiveHost || !effectiveUser || !effectivePass)) {
+      res.status(400).json({
+        error: "incomplete_smtp",
+        message: "SMTP Host, Username, and Password are all required when configuring Admin SMTP.",
+      });
+      return;
+    }
+
     const updated = await db.transaction(async (tx) => {
       const [row] = await tx
         .update(siteSettingsTable)
@@ -344,38 +379,71 @@ router.patch("/settings", requireAdmin, async (req, res) => {
 // ── SMTP Test ─────────────────────────────────────────────────
 router.post("/smtp-test", requireAdmin, async (req, res) => {
   const { host, port, user, pass, secure, fromName, fromEmail, subscriberFrom, testTo } = req.body;
-  if (!host || !user || !testTo) {
+  const trimmedHost = typeof host === "string" ? host.trim() : "";
+  const trimmedUser = typeof user === "string" ? user.trim() : "";
+  const trimmedTestTo = typeof testTo === "string" ? testTo.trim() : "";
+  const trimmedFromEmail = typeof fromEmail === "string" ? fromEmail.trim() : "";
+  const trimmedSubFrom = typeof subscriberFrom === "string" ? subscriberFrom.trim() : "";
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+  if (!trimmedHost || !trimmedUser || !trimmedTestTo) {
     res.status(400).json({ error: "missing_fields", message: "Host, username, and test recipient email are required." });
     return;
   }
+  if (!emailRegex.test(trimmedTestTo)) {
+    res.status(400).json({ error: "invalid_test_email", message: "Please enter a valid test recipient email address." });
+    return;
+  }
+  if (trimmedFromEmail && !emailRegex.test(trimmedFromEmail)) {
+    res.status(400).json({ error: "invalid_from_email", message: "Please enter a valid From Email address." });
+    return;
+  }
+  if (trimmedSubFrom && !emailRegex.test(trimmedSubFrom)) {
+    res.status(400).json({ error: "invalid_subscriber_email", message: "Please enter a valid Subscriber From email address." });
+    return;
+  }
+  const parsedPort = port !== undefined && port !== null && port !== "" ? parseInt(String(port), 10) : 587;
+  if (isNaN(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
+    res.status(400).json({ error: "invalid_port", message: "SMTP port must be between 1 and 65535." });
+    return;
+  }
 
-  // If the password is the masked placeholder, use the stored password from DB
-  let resolvedPass = pass;
+  // If the password is the masked placeholder, use the stored encrypted password from DB
+  let resolvedPass = typeof pass === "string" ? pass.trim() : "";
   if (!resolvedPass || resolvedPass === "••••••••") {
     const settings = await getOrCreateSettings();
-    resolvedPass = settings.smtpPass;
-    if (!resolvedPass) {
+    if (!settings.smtpPass) {
       res.status(400).json({ error: "missing_password", message: "No SMTP password saved yet. Please enter your password and save settings first." });
+      return;
+    }
+    try {
+      resolvedPass = decryptSmtpPassword(settings.smtpPass);
+    } catch (decErr: any) {
+      res.status(400).json({ error: "smtp_password_error", message: decErr?.message || "Failed to read stored SMTP password." });
       return;
     }
   }
 
+  const resolvedFromEmail = trimmedFromEmail || trimmedUser;
   const cfg: SmtpConfig = {
-    host,
-    port: parseInt(port) || 587,
-    user,
-    pass: resolvedPass,
+    host: trimmedHost,
+    port: parsedPort,
+    user: trimmedUser,
+    pass: resolvedPass.replace(/\s+/g, ""),
     secure: !!secure,
-    fromName: fromName || "Susruta Hospital",
-    fromEmail: fromEmail || "noreply@susrutahospital.com",
-    subscriberFrom: subscriberFrom || "updates@susrutahospital.com",
+    fromName: (typeof fromName === "string" ? fromName.trim() : "") || "Susruta Hospital",
+    fromEmail: resolvedFromEmail,
+    subscriberFrom: trimmedSubFrom || resolvedFromEmail,
   };
 
   try {
-    await testSmtpConnection(cfg, testTo);
-    res.json({ success: true, message: `Test email sent to ${testTo}. Check your inbox!` });
+    await testSmtpConnection(cfg, trimmedTestTo);
+    res.json({
+      success: true,
+      message: `Test email sent to ${trimmedTestTo} from ${cfg.fromEmail} via ${cfg.host}:${cfg.port}.`,
+    });
   } catch (err: any) {
-    res.status(400).json({ error: "smtp_error", message: err.message || "SMTP connection failed." });
+    res.status(400).json({ error: "smtp_error", message: err?.message || "SMTP connection failed." });
   }
 });
 

@@ -1,5 +1,5 @@
 import { patientError } from '@/lib/patient-feedback';
-import { patientLocale, pt, patientText, usePatientLanguage } from "@/lib/patient-i18n";
+import { patientLocale, patientLanguage, pt, patientText, usePatientLanguage } from "@/lib/patient-i18n";
 
 import React, { useEffect, useState, useRef, useCallback } from "react";
 import { useLocation } from "wouter";
@@ -102,7 +102,7 @@ type PhysicalAppt = {
   prescription?: { photoObjectPath: string | null; notes: string | null; updatedAt: string } | null;
   documents?: DocFile[];
 };
-type Patient = { id: number; patientCode: string | null; name: string; dateOfBirth?: string | null; age?: number | null; gender?: string | null; address?: string | null; avatarUrl?: string | null; email: string; phone?: string; emailVerified: boolean };
+type Patient = { id: number; patientCode: string | null; name: string; dateOfBirth?: string | null; age?: number | null; gender?: string | null; country?: string | null; state?: string | null; city?: string | null; postalCode?: string | null; address?: string | null; avatarUrl?: string | null; email: string; phone?: string; emailVerified: boolean };
 type DirectCall = {
   id: number;
   status: string;
@@ -123,7 +123,12 @@ function fmtDate(d: string) {
   return new Date(d + "T00:00:00+05:30").toLocaleDateString(patientLocale("en-IN"), { timeZone: IST, weekday: "long", day: "numeric", month: "long", year: "numeric" });
 }
 function fmtDateShort(d: string) {
-  return new Date(d + "T00:00:00+05:30").toLocaleDateString(patientLocale("en-IN"), { timeZone: IST, day: "numeric", month: "short", year: "numeric" });
+  return new Date(d + "T00:00:00+05:30").toLocaleDateString(patientLocale("en-IN"), {
+    timeZone: IST,
+    day: "numeric",
+    month: patientLanguage() === "te" ? "long" : "short",
+    year: "numeric",
+  });
 }
 // Clinical exports and their filenames retain the original English date format.
 function fmtPrescriptionDate(d: string) {
@@ -1725,13 +1730,13 @@ export default function PatientDashboard() {
 
               <div className="mt-3 pt-3 border-t border-[#EDEFEB] space-y-2.5">
                 <div className="bg-[#FAF7F4] rounded-xl p-3 border border-[#EDEFEB] flex items-center justify-between gap-2.5">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-7 h-7 rounded-full bg-rose-100 flex items-center justify-center shrink-0">
+                  <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                    <div className="w-7 h-7 rounded-full bg-rose-100 flex items-center justify-center shrink-0 mt-0.5">
                       <Heart size={14} className="text-rose-500" fill="currentColor" />
                     </div>
-                    <div className="min-w-0">
-                      <p className="font-bold text-xs text-gray-900 leading-snug truncate">{pt("portal.support_dr_murali_krishna")}</p>
-                      <p className="text-[11px] text-gray-500 leading-tight truncate">{pt("portal.help_extend_free_care_to_those_in_need")}</p>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-bold text-xs text-gray-900 leading-snug break-words">{pt("portal.support_dr_murali_krishna")}</p>
+                      <p className="text-[11px] text-gray-500 leading-snug mt-0.5 break-words">{pt("portal.help_extend_free_care_to_those_in_need")}</p>
                     </div>
                   </div>
                   <button
@@ -2566,7 +2571,7 @@ export default function PatientDashboard() {
                       </div>
                       <div className="min-w-0 flex-1">
                         <p title={doc.name} className="line-clamp-2 sm:truncate text-[15px] sm:text-[16px] font-bold leading-5 sm:leading-6 text-[#172238] break-words">{doc.name}</p>
-                        <p className="mt-1 text-[12px] leading-3 text-[#7c8ca4]">{pt("portal.uploaded")}{" "}<span className="text-[#27364c]">{doc.createdAt ? new Date(doc.createdAt).toLocaleDateString(patientLocale("en-IN"), { timeZone: IST, day: "numeric", month: "short", year: "numeric" }) : pt("portal.date_unavailable")}</span></p>
+                        <p className="mt-1 text-[12px] leading-3 text-[#7c8ca4]">{pt("portal.uploaded")}{" "}<span className="text-[#27364c]">{doc.createdAt ? new Date(doc.createdAt).toLocaleDateString(patientLocale("en-IN"), { timeZone: IST, day: "numeric", month: patientLanguage() === "te" ? "long" : "short", year: "numeric" }) : pt("portal.date_unavailable")}</span></p>
                       </div>
                     </div>
                     <div className="ml-auto flex shrink-0 items-center gap-2 self-end sm:self-auto pt-1 sm:pt-0">
@@ -2616,6 +2621,10 @@ export default function PatientDashboard() {
               dateOfBirth: patient.dateOfBirth ?? null,
               age: patient.age ?? null,
               gender: patient.gender ?? null,
+              country: patient.country ?? null,
+              state: patient.state ?? null,
+              city: patient.city ?? null,
+              postalCode: patient.postalCode ?? null,
               address: patient.address ?? null,
               avatarUrl: patient.avatarUrl ?? null,
               email: patient.email,
@@ -2631,6 +2640,10 @@ export default function PatientDashboard() {
                   dateOfBirth: updated.dateOfBirth ?? null,
                   age: updated.age,
                   gender: updated.gender,
+                  country: updated.country ?? null,
+                  state: updated.state ?? null,
+                  city: updated.city ?? null,
+                  postalCode: updated.postalCode ?? null,
                   address: updated.address ?? null,
                   avatarUrl: updated.avatarUrl ?? null,
                   email: updated.email,

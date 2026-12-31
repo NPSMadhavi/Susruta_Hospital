@@ -2,10 +2,12 @@ import { patientError } from '@/lib/patient-feedback';
 import { pt, patientText, usePatientLanguage } from "@/lib/patient-i18n";
 import { t } from "@/lib/i18n";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { useLocation, useSearch } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import { Leaf, Mail, Lock, Eye, EyeOff, User, ArrowRight, Sparkles, Globe, CheckCircle2, KeyRound, ChevronDown, MapPin, Loader2 } from "lucide-react";
+import { Country, State, City } from "country-state-city";
+import { SearchableCombobox } from "@/components/SearchableCombobox";
 import logoImg from "@assets/logo_1773840200056.png";
 import { patientApi } from "@/lib/patient-api";
 import { COUNTRIES, normalizePatientEmail, validatePatientPhone, checkPasswordRequirements, validatePatientPassword } from "@workspace/patient-contact";
@@ -14,7 +16,21 @@ import { executeRecaptcha, RecaptchaLegalNotice } from "@/lib/recaptcha";
 type Mode = "login" | "register" | "forgot" | "reset";
 type LoginMethod = "email" | "mobile";
 
-const defaultForm = { name: "", dateOfBirth: "", gender: "", address: "", email: "", phone: "", countryCode: "IN", confirmPassword: "", password: "" };
+const defaultForm = {
+  name: "",
+  dateOfBirth: "",
+  gender: "",
+  country: "India",
+  state: "",
+  city: "",
+  postalCode: "",
+  address: "",
+  email: "",
+  phone: "",
+  countryCode: "IN",
+  confirmPassword: "",
+  password: "",
+};
 
 async function detectCountryCode(): Promise<string> {
   try {
@@ -79,8 +95,94 @@ export default function PortalLogin() {
   const [agreeDisclaimer, setAgreeDisclaimer] = useState(false);
   const [agreeTerms, setAgreeTerms] = useState(false);
 
-  const selectedCountry = COUNTRIES.find(c => c.code === form.countryCode) ?? COUNTRIES[0];
   const selectedMobileCountry = COUNTRIES.find(c => c.code === mobileCountryCode) ?? COUNTRIES[0];
+
+  const [postalLookupLoading, setPostalLookupLoading] = useState(false);
+  const [postalSuggestions, setPostalSuggestions] = useState<Array<{ countryCode: string; country: string; state: string; city: string; label: string }>>([]);
+  const [postalStatusMsg, setPostalStatusMsg] = useState("");
+
+  const allCountries = useMemo(() => Country.getAllCountries(), []);
+  const countryOptions = useMemo(
+    () => allCountries.map((c) => ({ value: c.name, label: c.name })),
+    [allCountries],
+  );
+  const selectedLocationCountryObj = useMemo(
+    () => allCountries.find((c) => c.name.toLowerCase() === (form.country || "").trim().toLowerCase()) || null,
+    [allCountries, form.country],
+  );
+  const activeCountryIso = selectedLocationCountryObj?.isoCode || form.countryCode || "IN";
+  const selectedCountry = COUNTRIES.find(c => c.code === activeCountryIso) ?? null;
+  const phoneDialPrefix =
+    selectedCountry?.dial ||
+    (selectedLocationCountryObj?.phonecode ? `+${selectedLocationCountryObj.phonecode.replace(/^\+/, "")}` : "+91");
+  const phoneFlag = selectedCountry?.flag || selectedLocationCountryObj?.flag || "🌐";
+  const phoneMaxLength = selectedCountry?.maxLength ?? 15;
+  const phonePlaceholder = selectedCountry?.placeholder ?? "Enter phone number";
+  const statesForSelectedCountry = useMemo(
+    () => (selectedLocationCountryObj ? State.getStatesOfCountry(selectedLocationCountryObj.isoCode) : []),
+    [selectedLocationCountryObj],
+  );
+  const stateOptions = useMemo(
+    () => statesForSelectedCountry.map((s) => ({ value: s.name, label: s.name })),
+    [statesForSelectedCountry],
+  );
+  const selectedStateObj = useMemo(
+    () => statesForSelectedCountry.find((s) => s.name.toLowerCase() === (form.state || "").trim().toLowerCase()) || null,
+    [statesForSelectedCountry, form.state],
+  );
+  const cityOptions = useMemo(() => {
+    if (!selectedLocationCountryObj || !selectedStateObj) return [];
+    return City.getCitiesOfState(selectedLocationCountryObj.isoCode, selectedStateObj.isoCode).map((ci) => ({
+      value: ci.name,
+      label: ci.name,
+    }));
+  }, [selectedLocationCountryObj, selectedStateObj]);
+
+  async function runPostalLookup(rawCode: string, explicitIso?: string) {
+    const code = rawCode.trim();
+    if (code.length < 4) {
+      setPostalSuggestions([]);
+      setPostalStatusMsg("");
+      return;
+    }
+    setPostalLookupLoading(true);
+    setPostalStatusMsg("");
+    try {
+      const iso = explicitIso || selectedLocationCountryObj?.isoCode || (/^\d{6}$/.test(code) ? "IN" : undefined);
+      const res = await patientApi.postalLookup(code, iso);
+      if (res.found && res.suggestions.length > 0) {
+        setPostalSuggestions(res.suggestions);
+        if (res.suggestions.length === 1) {
+          const first = res.suggestions[0];
+          setForm((f) => ({
+            ...f,
+            country: first.country || f.country,
+            countryCode: first.countryCode || f.countryCode,
+            state: first.state || f.state,
+            city: first.city || f.city,
+          }));
+          setPostalStatusMsg(pt("auth.postal_autofilled"));
+        } else {
+          const first = res.suggestions[0];
+          setForm((f) => ({
+            ...f,
+            country: first.country || f.country,
+            countryCode: first.countryCode || f.countryCode,
+            state: first.state || f.state,
+          }));
+          setPostalStatusMsg(pt("auth.postal_multiple_cities"));
+        }
+      } else {
+        setPostalSuggestions([]);
+        setPostalStatusMsg(pt("auth.postal_no_match"));
+      }
+    } catch {
+      setPostalSuggestions([]);
+      setPostalStatusMsg(pt("auth.postal_lookup_unavailable"));
+    } finally {
+      setPostalLookupLoading(false);
+    }
+  }
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -97,8 +199,15 @@ export default function PortalLogin() {
       }).catch(() => {});
     }
     detectCountryCode().then(code => {
+      const cscMatch = allCountries.find(c => c.isoCode === code);
       const match = COUNTRIES.find(c => c.code === code);
-      if (match) setForm(f => ({ ...f, countryCode: match.code }));
+      if (match || cscMatch) {
+        setForm(f => ({
+          ...f,
+          countryCode: cscMatch?.isoCode || match?.code || f.countryCode,
+          country: cscMatch?.name || match?.name || f.country,
+        }));
+      }
     });
   }, []);
 
@@ -339,8 +448,16 @@ export default function PortalLogin() {
         setError(pt("auth.please_select_your_gender"));
         return;
       }
-      if (!form.address || !form.address.trim()) {
-        setError(pt("auth.please_enter_your_address"));
+      if (!form.country || !form.country.trim()) {
+        setError(pt("public.please_select_your_country"));
+        return;
+      }
+      if (!form.state || !form.state.trim()) {
+        setError(pt("public.please_select_or_enter_your_state_province"));
+        return;
+      }
+      if (!form.city || !form.city.trim()) {
+        setError(pt("public.please_select_or_enter_your_city"));
         return;
       }
       const passwordValidation = validatePatientPassword(form.password);
@@ -351,7 +468,7 @@ export default function PortalLogin() {
 
       const normalizedEmail = normalizePatientEmail(form.email);
       if (!normalizedEmail) { setError(pt("auth.please_enter_a_valid_email_address")); return; }
-      const phoneValidation = validatePatientPhone(form.phone, selectedCountry.code);
+      const phoneValidation = validatePatientPhone(form.phone, activeCountryIso);
       if (!phoneValidation.valid) { setError(phoneValidation.message); return; }
 
       setLoading(true);
@@ -361,10 +478,14 @@ export default function PortalLogin() {
           name: form.name.trim(),
           dateOfBirth: form.dateOfBirth,
           gender: form.gender,
-          address: form.address.trim(),
+          country: form.country.trim(),
+          state: form.state.trim(),
+          city: form.city.trim(),
+          postalCode: form.postalCode.trim() || undefined,
+          address: form.address.trim() || undefined,
           email: normalizedEmail,
           phone: phoneValidation.e164,
-          countryCode: selectedCountry.code,
+          countryCode: activeCountryIso,
           password: form.password,
         }, recaptchaToken);
         navigate(nextUrl, { replace: true });
@@ -738,14 +859,137 @@ export default function PortalLogin() {
                           </div>
                         </div>
 
-                        {/* Address */}
+                        {/* PIN Code / ZIP Code (Optional) */}
                         <div>
-                          <label className="block text-sm font-medium text-foreground/80 mb-1.5">{pt("auth.address")}</label>
+                          <label className="block text-sm font-medium text-foreground/80 mb-1.5">
+                            {pt("auth.postal_code")} <span className="text-xs font-normal text-muted-foreground">{pt("auth.postal_code_optional_hint")}</span>
+                          </label>
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              value={form.postalCode ?? ""}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setForm((f) => ({ ...f, postalCode: val }));
+                                if (/^\d{6}$/.test(val.trim()) && (selectedLocationCountryObj?.isoCode === "IN" || !form.country)) {
+                                  runPostalLookup(val, "IN");
+                                }
+                              }}
+                              onBlur={(e) => {
+                                if (e.target.value.trim().length >= 4 && postalSuggestions.length === 0) {
+                                  runPostalLookup(e.target.value);
+                                }
+                              }}
+                              placeholder={pt("profile.postal_code_placeholder")}
+                              className="flex-1 px-3.5 py-2.5 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all"
+                              style={inputStyle}
+                            />
+                            <button
+                              type="button"
+                              disabled={postalLookupLoading || (form.postalCode ?? "").trim().length < 4}
+                              onClick={() => runPostalLookup(form.postalCode ?? "")}
+                              className="px-3.5 py-2.5 rounded-xl border border-border bg-white hover:bg-muted/40 text-xs font-semibold text-foreground disabled:opacity-50 cursor-pointer shrink-0 inline-flex items-center gap-1.5"
+                            >
+                              {postalLookupLoading ? <Loader2 size={13} className="animate-spin" /> : null}
+                              {pt("auth.lookup")}
+                            </button>
+                          </div>
+                          {postalStatusMsg && (
+                            <p className="mt-1 text-xs text-muted-foreground">{postalStatusMsg}</p>
+                          )}
+                          {postalSuggestions.length > 1 && (
+                            <div className="mt-2 flex flex-wrap gap-1.5">
+                              {postalSuggestions.map((s, idx) => (
+                                <button
+                                  key={`${s.label}-${idx}`}
+                                  type="button"
+                                  onClick={() => {
+                                    setForm((f) => ({
+                                      ...f,
+                                      country: s.country || f.country,
+                                      state: s.state || f.state,
+                                      city: s.city || f.city,
+                                    }));
+                                    setPostalSuggestions([]);
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-medium cursor-pointer"
+                                >
+                                  {s.label}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Country, State, City */}
+                        <div>
+                          <label className="block text-sm font-medium text-foreground/80 mb-1.5">{pt("auth.country")}</label>
+                          <SearchableCombobox
+                            value={form.country ?? ""}
+                            onChange={(nextCountry) => {
+                              const matched = allCountries.find(
+                                (c) => c.name.toLowerCase() === nextCountry.trim().toLowerCase(),
+                              );
+                              const nextIso = matched?.isoCode || form.countryCode;
+                              const isSame = nextCountry.toLowerCase() === (form.country || "").toLowerCase();
+                              setForm((f) => ({
+                                ...f,
+                                country: nextCountry,
+                                countryCode: nextIso,
+                                state: isSame ? f.state : "",
+                                city: isSame ? f.city : "",
+                                phone: isSame ? f.phone : "",
+                              }));
+                            }}
+                            options={countryOptions}
+                            placeholder={pt("profile.select_country")}
+                            searchPlaceholder={pt("profile.search_countries")}
+                            icon={<Globe size={15} />}
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-sm font-medium text-foreground/80 mb-1.5">{pt("auth.state_province")}</label>
+                            <SearchableCombobox
+                              value={form.state ?? ""}
+                              onChange={(nextState) => {
+                                setForm((f) => ({
+                                  ...f,
+                                  state: nextState,
+                                  city: nextState.toLowerCase() === (f.state || "").toLowerCase() ? f.city : "",
+                                }));
+                              }}
+                              options={stateOptions}
+                              placeholder={pt("profile.select_or_type_state")}
+                              searchPlaceholder={pt("profile.search_or_type_state")}
+                              creatable
+                              disabled={!form.country}
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-sm font-medium text-foreground/80 mb-1.5">{pt("auth.city")}</label>
+                            <SearchableCombobox
+                              value={form.city ?? ""}
+                              onChange={(nextCity) => setForm((f) => ({ ...f, city: nextCity }))}
+                              options={cityOptions}
+                              placeholder={pt("profile.select_or_type_city")}
+                              searchPlaceholder={pt("profile.search_or_type_city")}
+                              creatable
+                              disabled={!form.country || !form.state}
+                            />
+                          </div>
+                        </div>
+
+                        {/* Full Address (Optional) */}
+                        <div>
+                          <label className="block text-sm font-medium text-foreground/80 mb-1.5">
+                            {pt("auth.full_address")} <span className="text-xs font-normal text-muted-foreground">{pt("auth.optional")}</span>
+                          </label>
                           <div className="relative">
                             <MapPin size={15} className="absolute left-3.5 top-3.5 text-muted-foreground pointer-events-none z-10" />
                             <textarea
                               rows={2}
-                              required
                               value={form.address ?? ""}
                               onChange={(e) => setForm(f => ({ ...f, address: e.target.value }))}
                               placeholder={pt("auth.enter_your_full_address")}
@@ -755,46 +999,37 @@ export default function PortalLogin() {
                           </div>
                         </div>
 
-                        {/* Country */}
-                        <div>
-                          <label className="block text-sm font-medium text-foreground/80 mb-1.5">{pt("auth.country")}</label>
-                          <div className="relative">
-                            <Globe size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none z-10" />
-                            <select value={form.countryCode ?? "IN"} onChange={handleCountryChange} className={selectCls} required style={inputStyle}>
-                              {COUNTRIES.map(c => (
-                                <option key={c.code} value={c.code}>
-                                  {c.flag} {patientText(c.name)} ({c.dial})
-                                </option>
-                              ))}
-                            </select>
-                            <ChevronDown size={15} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none z-10" />
-                          </div>
-                        </div>
-
-                        {/* Phone with dial code */}
+                        {/* Phone with read-only dial code prefix */}
                         <div>
                           <label className="block text-sm font-medium text-foreground/80 mb-1.5">{pt("auth.phone_number")}</label>
                           <div className="flex border border-border rounded-xl overflow-hidden focus-within:ring-2 focus-within:ring-primary/30 focus-within:border-primary transition-all" style={inputStyle}>
-                            <div className="flex items-center gap-1.5 px-3 bg-muted/40 border-r border-border shrink-0 text-sm font-medium text-foreground/70 select-none">
-                              <span>{selectedCountry.flag}</span>
-                              <span>{selectedCountry.dial}</span>
+                            <div
+                              aria-readonly="true"
+                              className="flex items-center gap-1.5 px-3 bg-muted/40 border-r border-border shrink-0 text-sm font-medium text-foreground/70 select-none"
+                            >
+                              <span>{phoneFlag}</span>
+                              <span>{phoneDialPrefix}</span>
                             </div>
                             <input
                               type="tel"
                               required
                               value={form.phone ?? ""}
                               onChange={(e) => {
-                                const val = e.target.value.replace(/\D/g, "").slice(0, selectedCountry.maxLength);
+                                const val = e.target.value.replace(/\D/g, "").slice(0, phoneMaxLength);
                                 setForm(f => ({ ...f, phone: val }));
                               }}
-                              maxLength={selectedCountry.maxLength}
-                              placeholder={selectedCountry.placeholder}
+                              maxLength={phoneMaxLength}
+                              placeholder={phonePlaceholder}
                               autoComplete="tel"
                               inputMode="numeric"
                               className="flex-1 px-3 py-3 bg-transparent text-sm focus:outline-none tracking-wider"
                             />
                           </div>
-                          <p className="mt-1.5 text-xs text-muted-foreground">{pt("auth.enter")}{" "}{patientText(selectedCountry.localFormat)}{" "}{pt("auth.after")}{" "}{selectedCountry.dial} ({(form.phone ?? "").length}/{selectedCountry.maxLength}{" "}{pt("auth.numbers")}</p>
+                          {selectedCountry ? (
+                            <p className="mt-1.5 text-xs text-muted-foreground">{pt("auth.enter")}{" "}{patientText(selectedCountry.localFormat)}{" "}{pt("auth.after")}{" "}{phoneDialPrefix} ({(form.phone ?? "").length}/{phoneMaxLength}{" "}{pt("auth.numbers")}</p>
+                          ) : (
+                            <p className="mt-1.5 text-xs text-muted-foreground">Enter your mobile number after {phoneDialPrefix}</p>
+                          )}
                         </div>
                       </motion.div>
                     )}

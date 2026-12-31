@@ -300,7 +300,7 @@ test("Telugu booking retains English API values; notifications, donation and leg
   await page
     .getByRole("button", { name: "అపాయింట్‌మెంట్ బుక్ చేయండి", exact: true })
     .click();
-  await page.getByRole("button", { name: /ఆసుపత్రిలో కన్సల్టేషన్/ }).click();
+  await page.getByRole("button", { name: /ఆఫ్‌లైన్ కన్సల్టేషన్/ }).click();
   // Select the last day in the current month, which is always later than the test's clock.
   await page.getByRole("button", { name: "31", exact: true }).click();
   await page.getByRole("button", { name: "తర్వాత", exact: true }).click();

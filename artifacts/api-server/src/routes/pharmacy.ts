@@ -4,9 +4,8 @@ import { db, siteSettingsTable, medicineOrdersTable, medicineOrderItemsTable, pa
 import { eq, desc, inArray, and } from "drizzle-orm";
 import { z } from "zod/v4";
 import { requirePharmacy, createPharmacySession, deletePharmacySession, verifyPharmacySession } from "../lib/pharmacy-auth";
-import { getSmtpConfig } from "../lib/email";
+import { sendMailSafely } from "../lib/email";
 import { verifyRecaptcha } from "../lib/recaptcha";
-import nodemailer from "nodemailer";
 import { ensureSiteSettingsAndInhouseSchema } from "../migrations/ensure_site_settings_and_inhouse_schema";
 
 const router = Router();
@@ -171,7 +170,9 @@ router.patch("/orders/:id/availability", requirePharmacy, async (req, res) => {
   if (hasUnavailable) {
     const [patient] = await db.select().from(patientsTable).where(and(eq(patientsTable.id, order.patientId), eq(patientsTable.deleteColumn, 0)));
     if (patient && patient.email) {
-      sendPartialEmail(patient.email, patient.name, id).catch(() => {});
+      sendPartialEmail(patient.email, patient.name, id).catch((err) => {
+        console.error("[pharmacy] Failed to send partial availability email:", err);
+      });
     }
   }
 
@@ -234,20 +235,16 @@ router.get("/settings", requirePharmacy, async (_req, res) => {
 
 // ── Helper: send partial availability email to patient ────────
 async function sendPartialEmail(to: string, name: string, orderId: number) {
-  const cfg = await getSmtpConfig();
-  if (!cfg) return;
-  const transport = nodemailer.createTransport({
-    host: cfg.host, port: cfg.port, secure: cfg.secure,
-    auth: { user: cfg.user, pass: cfg.pass },
-    tls: { rejectUnauthorized: false },
-  });
-  await transport.sendMail({
-    from: `${cfg.fromName} <${cfg.fromEmail}>`,
+  const result = await sendMailSafely({
     to,
     subject: "Susruta Hospital — Medicine Order Update (Action Required)",
     text: `Dear ${name},\n\nSome medicines in your order #${orderId} are currently unavailable. Our pharmacy has updated your order. Please log in to your patient portal to review and approve the updated order.\n\nSusruta Hospital · Tirupati`,
     html: `<p>Dear <strong>${name}</strong>,</p><p>Some medicines in your <strong>Order #${orderId}</strong> are currently unavailable at our pharmacy. Please <a href="https://susrutahospital.com/portal">log in to your portal</a> to review and approve the updated order before we proceed.</p><p>— Susruta Hospital, Tirupati</p>`,
+    attachments: [],
   });
+  if (!result.ok) {
+    console.error("[pharmacy] Partial availability email not sent:", result.error);
+  }
 }
 
 export default router;
